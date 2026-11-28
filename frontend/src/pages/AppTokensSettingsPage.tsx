@@ -7,7 +7,7 @@ import {
   CreateAppTokenResponse,
   getErrorMessage,
 } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import { useToast } from "../contexts/ToastContext";
 import { formatDate } from "../lib/format";
 import panel from "../components/common/Panel.module.css";
@@ -201,5 +201,5 @@ export default function AppTokensSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

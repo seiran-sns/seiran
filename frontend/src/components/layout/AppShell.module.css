@@ -223,8 +223,13 @@
   object-fit: cover;
 }
 
-.logoutBtn {
+.settingsWrap {
+  position: relative;
   flex: 0 0 auto;
+}
+
+.settingsBtn {
+  position: relative;
   background: none;
   border: 1px solid var(--border);
   color: var(--text-dim);
@@ -236,9 +241,57 @@
   transition: border-color 0.15s, color 0.15s;
 }
 
-.logoutBtn:hover {
+.settingsBtn .navDot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  margin: 0;
+}
+
+.settingsBtn:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+/* 下端に置くボタンなので上へ開く。アイコンのみ幅でも項目名が読めるよう最小幅を持たせる。 */
+.settingsPopover {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 220px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(22, 32, 58, 0.15);
+  padding: 6px;
+}
+
+.settingsItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settingsItem:hover {
+  background: var(--bg-elev);
+}
+
+.settingsItemDanger {
+  color: var(--danger);
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
 }
 
 /* 左メニュー最下部の「このサイトについて」「Powered by Seiran」。flex-wrap で、幅が足りない

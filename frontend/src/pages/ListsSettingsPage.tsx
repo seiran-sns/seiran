@@ -1,4 +1,4 @@
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import ListsPanel from "../components/lists/ListsPanel";
 import ListDetailPanel from "../components/lists/ListDetailPanel";
 import { useIsNarrowViewport } from "../hooks/useIsNarrowViewport";
@@ -84,7 +84,7 @@ export default function ListsSettingsPage() {
   );
 
   return (
-    <AppShell
+    <SettingsShell
       center={
         <>
           {center}

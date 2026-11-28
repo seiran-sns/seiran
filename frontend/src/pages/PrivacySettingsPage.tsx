@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
 import type { ActivitySubscriptionAllowance, BlueskyPrivacy } from "../api/types";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import SwitchField from "../components/common/SwitchField";
 import { isEditConflict } from "../lib/editDiff";
 import styles from "./PrivacySettings.module.css";
@@ -208,5 +208,5 @@ export default function PrivacySettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, getErrorMessage, MutedOrBlockedActor } from "../api/client";
 import Tabs from "../components/common/Tabs";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import Avatar from "../components/note/Avatar";
 import { useToast } from "../contexts/ToastContext";
 import { profilePath, profileQuery } from "../lib/format";
@@ -139,5 +139,5 @@ export default function MutesBlocksSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

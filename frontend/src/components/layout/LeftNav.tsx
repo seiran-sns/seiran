@@ -1,5 +1,5 @@
-import { Fragment, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../contexts/AuthContext";
 import { useSiteMeta } from "../../contexts/SiteMetaContext";
@@ -9,6 +9,7 @@ import ServerInfoDialog from "../common/ServerInfoDialog";
 import UiIcon from "../common/UiIcon";
 import { useMigrationImportActive } from "../../hooks/useMigrationImport";
 import styles from "./AppShell.module.css";
+import { SETTINGS_MENU_ITEMS } from "../settings/settingsMenuItems";
 import { useBackgroundImports } from "../../contexts/BackgroundImportsContext";
 
 interface NavItem {
@@ -29,7 +30,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/messages", icon: "✉️", labelKey: "leftNav.messages" },
   { to: "/settings/lists", icon: "📋", labelKey: "leftNav.lists" },
   { to: "/features", icon: "🧰", labelKey: "leftNav.features" },
-  { to: "/settings", icon: "⚙️", labelKey: "leftNav.settings" },
 ];
 
 interface LeftNavProps {
@@ -46,6 +46,9 @@ export default function LeftNav({ onCompose, onOpenTarget, onItemClick }: LeftNa
     useStreamingContext();
   const { followImportActive, emojiImportActive } = useBackgroundImports();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsWrapRef = useRef<HTMLDivElement>(null);
   const [serverInfoOpen, setServerInfoOpen] = useState(false);
   // Bluesky からの転入の取り込みが裏で続いている間は、設定 > インポートへ誘う印を出す。
   const migrationImportActive = useMigrationImportActive();
@@ -62,16 +65,32 @@ export default function LeftNav({ onCompose, onOpenTarget, onItemClick }: LeftNa
         clock: scheduledPostCounts.pending > 0,
       };
     }
-    if (item.to === "/settings") {
-      return { ...item, dot: migrationImportActive || followImportActive };
-    }
     return item;
   });
+  const settingsDot = migrationImportActive || followImportActive;
   const navItems = canAccessAdminPage(user?.role)
     ? [...baseItems, { to: "/admin", icon: "🛡️", labelKey: "leftNav.admin", badge: openReportCount, dot: emojiImportActive }]
     : baseItems;
 
+  // ポップアップは外側のクリック・Escで閉じる。
+  useEffect(() => {
+    if (!settingsOpen) return;
+    function onDown(e: MouseEvent) {
+      if (!settingsWrapRef.current?.contains(e.target as Node)) setSettingsOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setSettingsOpen(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [settingsOpen]);
+
   function handleLogout() {
+    setSettingsOpen(false);
     onItemClick?.();
     // preserveRedirect: false により、未認証化を検知したRequireAuthが
     // `?redirect=`無しの`/login`へ遷移する（明示的なログアウトなのでホームへ
@@ -169,9 +188,52 @@ export default function LeftNav({ onCompose, onOpenTarget, onItemClick }: LeftNa
               </span>
               <span className={styles.navLabel}>@{user.username}</span>
             </Link>
-            <button className={styles.logoutBtn} onClick={handleLogout} title={t("nav:leftNav.logoutTitle")}>
-              ⏻
-            </button>
+            <div className={styles.settingsWrap} ref={settingsWrapRef}>
+              <button
+                type="button"
+                className={styles.settingsBtn}
+                onClick={() => setSettingsOpen((v) => !v)}
+                title={t("nav:leftNav.settings")}
+                aria-label={t("nav:leftNav.settings")}
+                aria-haspopup="menu"
+                aria-expanded={settingsOpen}
+              >
+                <UiIcon emoji="⚙️" />
+                {settingsDot && <span className={styles.navDot} aria-hidden="true" />}
+              </button>
+              {settingsOpen && (
+                <div className={styles.settingsPopover} role="menu">
+                  {SETTINGS_MENU_ITEMS.map((item) => (
+                    <button
+                      key={item.labelKey}
+                      type="button"
+                      role="menuitem"
+                      className={styles.settingsItem}
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onItemClick?.();
+                        if (item.to) navigate(item.to);
+                      }}
+                    >
+                      <UiIcon emoji={item.icon} />
+                      <span>{t(`account:${item.labelKey}`)}</span>
+                      {item.to === "/settings/follow-import" && settingsDot && (
+                        <span className={styles.navDot} aria-hidden="true" />
+                      )}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.settingsItem} ${styles.settingsItemDanger}`}
+                    onClick={handleLogout}
+                  >
+                    <UiIcon emoji="⏻" />
+                    <span>{t("nav:leftNav.logoutTitle")}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         ) : (
           // 未ログイン状態でポスト詳細等を閲覧中の場合、現在の画面を`redirect`に載せてログインへ誘導する。

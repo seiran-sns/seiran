@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, AppPasswordRow, CreateAppPasswordResponse, getErrorMessage } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import { useToast } from "../contexts/ToastContext";
 import { formatDate } from "../lib/format";
 import panel from "../components/common/Panel.module.css";
@@ -155,5 +155,5 @@ export default function AppPasswordsSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

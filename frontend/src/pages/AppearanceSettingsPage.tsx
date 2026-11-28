@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import SwitchField from "../components/common/SwitchField";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
@@ -232,5 +232,5 @@ export default function AppearanceSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

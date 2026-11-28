@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { api, getErrorMessage, type PasskeySummary } from "../api/client";
 import type { UserProfile } from "../api/types";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import { useAuth } from "../contexts/AuthContext";
 import panel from "../components/common/Panel.module.css";
 import styles from "./AccountSettings.module.css";
@@ -433,5 +433,5 @@ export default function AccountSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

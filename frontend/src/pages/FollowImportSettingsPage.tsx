@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
 import type { FollowImportStatusResponse } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import MigrationImportSection from "./MigrationImportSection";
 import styles from "./FollowImportSettings.module.css";
 import { useBackgroundImports } from "../contexts/BackgroundImportsContext";
@@ -220,5 +220,5 @@ export default function FollowImportSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }
