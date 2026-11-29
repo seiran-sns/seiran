@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage, isMigrationResume, isTotpRequired } from "../../api/client";
+import type { TotpRequiredResponse } from "../../api/types";
 import { useAuth } from "../../contexts/AuthContext";
 import { storeMigrationRequest } from "../migrationStorage";
 import styles from "../Auth.module.css";
@@ -25,9 +26,12 @@ export default function LoginPanel() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  // #65: TOTP有効化済みユーザーの場合、パスワード検証後にこのstateへ切り替わり
+  // 二段階認証が有効なユーザーの場合、パスワード検証後にこのstateへ切り替わり
   // 二段階目（コード入力）を表示する。
-  const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [pending, setPending] = useState<TotpRequiredResponse | null>(null);
+  const pendingToken = pending?.pending_token ?? null;
+  const [rememberDevice, setRememberDevice] = useState(false);
+  const [emailResent, setEmailResent] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [totpError, setTotpError] = useState("");
   const [totpLoading, setTotpLoading] = useState(false);
@@ -52,7 +56,9 @@ export default function LoginPanel() {
     try {
       const res = await api.auth.login(identifier, password);
       if (isTotpRequired(res)) {
-        setPendingToken(res.pending_token);
+        setPending(res);
+        setEmailResent(false);
+        setRememberDevice(false);
       } else if (isMigrationResume(res)) {
         // 希望したユーザー名と転入用のパスワードで入った、途中の DID 転入。転入画面で続きから進める。
         storeMigrationRequest({
@@ -88,12 +94,23 @@ export default function LoginPanel() {
     setTotpError("");
     setTotpLoading(true);
     try {
-      const res = await api.auth.totp.verify(pendingToken, totpCode);
+      const res = await api.auth.totp.verify(pendingToken, totpCode, rememberDevice);
       finishLogin(res);
     } catch (err) {
       setTotpError(getErrorMessage(err) || t("auth:totpVerify.invalidCode"));
     } finally {
       setTotpLoading(false);
+    }
+  }
+
+  async function handleResendEmail() {
+    if (!pendingToken) return;
+    setTotpError("");
+    try {
+      await api.auth.totp.resendEmailCode(pendingToken);
+      setEmailResent(true);
+    } catch (err) {
+      setTotpError(getErrorMessage(err) || t("auth:login.genericError"));
     }
   }
 
@@ -161,11 +178,13 @@ export default function LoginPanel() {
     );
   }
 
-  if (pendingToken) {
+  if (pending) {
+    const descriptionKey = pending.totp && pending.email ? "descriptionBoth" : pending.email ? "descriptionEmail" : "description";
     return (
       <>
         <h3 className={styles.subtitle}>{t("auth:totpVerify.title")}</h3>
-        <p>{t("auth:totpVerify.description")}</p>
+        <p>{t(`auth:totpVerify.${descriptionKey}`)}</p>
+        {pending.email && (pending.email_code_sent || emailResent) && <p>{t("auth:totpVerify.emailSent")}</p>}
         <form onSubmit={handleTotpSubmit} className={styles.form}>
           <label className={styles.label}>
             {t("auth:totpVerify.codeLabel")}
@@ -180,11 +199,22 @@ export default function LoginPanel() {
               autoFocus
             />
           </label>
+          <label>
+            <input type="checkbox" checked={rememberDevice} onChange={(e) => setRememberDevice(e.target.checked)} />{" "}
+            {t("auth:totpVerify.rememberDevice")}
+          </label>
           {totpError && <p className={styles.error}>{totpError}</p>}
           <button type="submit" className={styles.button} disabled={totpLoading}>
             {totpLoading ? t("auth:totpVerify.submitting") : t("auth:totpVerify.submit")}
           </button>
         </form>
+        {pending.email && (
+          <p className={styles.link}>
+            <button type="button" className={styles.linkButton} onClick={handleResendEmail}>
+              {t("auth:totpVerify.resendEmail")}
+            </button>
+          </p>
+        )}
         {disableEmailSent ? (
           <p className={styles.link}>{t("auth:totpVerify.disableEmailSent")}</p>
         ) : (
@@ -195,7 +225,7 @@ export default function LoginPanel() {
           </p>
         )}
         <p className={styles.link}>
-          <button type="button" className={styles.linkButton} onClick={() => setPendingToken(null)}>
+          <button type="button" className={styles.linkButton} onClick={() => setPending(null)}>
             {t("auth:totpVerify.backToLoginLink")}
           </button>
         </p>

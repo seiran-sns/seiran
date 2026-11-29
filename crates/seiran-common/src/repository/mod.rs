@@ -72,6 +72,7 @@ pub mod site_settings;
 pub mod storage_provider;
 pub mod terms_of_service;
 pub mod totp;
+pub mod two_factor;
 pub mod user;
 
 pub use actor::{

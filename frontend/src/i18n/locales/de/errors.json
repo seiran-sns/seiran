@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "Die App-Informationen konnten nicht geladen werden. Bitte versuche es später erneut.",
   "OAUTH_INVALID_SCOPE": "Die von der App angeforderten Berechtigungen sind ungültig",
   "OAUTH_SESSION_NOT_FOUND": "Autorisierung nicht gefunden",
-  "EDIT_CONFLICT": "Diese Einstellungen wurden anscheinend in einem anderen Fenster geändert. Bitte laden Sie die Seite neu"
+  "EDIT_CONFLICT": "Diese Einstellungen wurden anscheinend in einem anderen Fenster geändert. Bitte laden Sie die Seite neu",
+  "EMAIL_SEND_FAILED": "Die E-Mail mit dem Bestätigungscode konnte nicht gesendet werden",
+  "EMAIL_2FA_NOT_ENABLED": "Die Zwei-Faktor-Authentifizierung per E-Mail ist nicht aktiviert"
 }

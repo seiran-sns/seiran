@@ -19,9 +19,9 @@
     "subject": "seiran — Reset your password",
     "body": "seiran — We received a request to reset your password.\n\nClick the link below to set a new password:\n\n{{url}}\n\nThis link is valid for 1 hour.\n\nIf you didn't request this, you can ignore this email."
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — Sign-in confirmation code",
-    "body": "seiran — Here is your sign-in confirmation code.\n\nTo finish signing in with your AT Protocol client (such as the official Bluesky app),\nenter the following code:\n\n{{code}}\n\nThis code is valid for 15 minutes.\n\nIf you didn't try to sign in, you can ignore this email."
+    "body": "seiran — Here is your sign-in confirmation code.\n\nTo finish signing in, enter the following code:\n\n{{code}}\n\nThis code is valid for 15 minutes.\n\nIf you didn't try to sign in, you can ignore this email."
   },
   "plcOperationCode": {
     "subject": "seiran — Confirmation code for changing your DID information",

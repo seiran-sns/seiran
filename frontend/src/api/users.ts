@@ -5,6 +5,16 @@ import { normalizeNote, normalizeProfileFeedItem } from "./types";
 import { credentialJson, registrationOptions } from "./webauthn";
 import type { RegistrationOptionsJson, WebAuthnEnvelope } from "./webauthn";
 
+/** 二段階認証の設定状態（`GET /account/totp/status`）。 */
+export interface TwoFactorStatus {
+  /** 認証アプリによる二段階認証が有効か。 */
+  enabled: boolean;
+  email_enabled: boolean;
+  /** このインスタンスがメールを送れるか。 */
+  email_available: boolean;
+  trusted_devices: number;
+}
+
 export const users = {
   async profile(q: string) {
     const raw = await request<
@@ -314,9 +324,20 @@ export const account = {
     return request<void>("POST", "/account/email/confirm-change", { token });
   },
   totp: {
-    /** 設定画面「二段階認証」の現在の状態（#65）。 */
+    /** 設定画面「二段階認証」の現在の状態。 */
     status() {
-      return request<{ enabled: boolean }>("GET", "/account/totp/status");
+      return request<TwoFactorStatus>("GET", "/account/totp/status");
+    },
+    /** メールによる二段階認証の切り替え。無効にするときだけ現在のパスワードが要る。 */
+    setEmail(enabled: boolean, currentPassword?: string) {
+      return request<void>("POST", "/account/two-factor/email", {
+        enabled,
+        current_password: currentPassword,
+      });
+    },
+    /** 「このデバイスを記憶する」で記憶したデバイスをすべて解除する。 */
+    revokeTrustedDevices() {
+      return request<void>("POST", "/account/two-factor/trusted-devices/revoke");
     },
     /** シークレットを新規生成する（未確定、`enable`で確認コード検証するまで有効にならない）。 */
     setup() {

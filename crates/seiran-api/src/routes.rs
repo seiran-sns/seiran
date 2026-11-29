@@ -387,6 +387,10 @@ fn auth_account_routes() -> Router<AppState> {
         // TOTP（二段階認証、#65）: ログイン2段階目・認証アプリ紛失時のメール解除
         .route("/api/auth/totp/verify", post(handlers::totp::totp_verify))
         .route(
+            "/api/auth/two-factor/resend-email",
+            post(handlers::totp::email_code_resend),
+        )
+        .route(
             "/api/auth/totp/request-disable-email",
             post(handlers::totp::totp_request_disable_email),
         )
@@ -473,6 +477,15 @@ fn auth_account_routes() -> Router<AppState> {
         )
         // TOTP（二段階認証、#65）: 設定画面での有効化・無効化
         .route("/api/account/totp/status", get(handlers::totp::totp_status))
+        // メールによる二段階認証・記憶したデバイスの解除
+        .route(
+            "/api/account/two-factor/email",
+            post(handlers::totp::email_two_factor_set),
+        )
+        .route(
+            "/api/account/two-factor/trusted-devices/revoke",
+            post(handlers::totp::trusted_devices_revoke),
+        )
         .route("/api/account/totp/setup", post(handlers::totp::totp_setup))
         .route(
             "/api/account/totp/enable",

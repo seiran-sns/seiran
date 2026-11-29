@@ -19,9 +19,9 @@
     "subject": "seiran — Restablece tu contraseña",
     "body": "seiran — Hemos recibido una solicitud para restablecer tu contraseña.\n\nHaz clic en el siguiente enlace para establecer una nueva contraseña:\n\n{{url}}\n\nEste enlace es válido durante 1 hora.\n\nSi no has sido tú, puedes ignorar este correo."
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — Código de confirmación de inicio de sesión",
-    "body": "seiran — Este es tu código de confirmación de inicio de sesión.\n\nPara terminar de iniciar sesión en tu cliente de AT Protocol (como la app oficial de Bluesky),\nintroduce el siguiente código:\n\n{{code}}\n\nEste código es válido durante 15 minutos.\n\nSi no has intentado iniciar sesión, puedes ignorar este correo."
+    "body": "seiran — Este es tu código de confirmación de inicio de sesión.\n\nPara terminar de iniciar sesión, introduce el siguiente código:\n\n{{code}}\n\nEste código es válido durante 15 minutos.\n\nSi no has intentado iniciar sesión, puedes ignorar este correo."
   },
   "plcOperationCode": {
     "subject": "seiran — Código de confirmación para cambiar la información de tu DID",

@@ -19,9 +19,9 @@
     "subject": "seiran — Réinitialisation du mot de passe",
     "body": "seiran — Nous avons reçu une demande de réinitialisation de votre mot de passe.\n\nCliquez sur le lien ci-dessous pour définir un nouveau mot de passe :\n\n{{url}}\n\nCe lien est valable 1 heure.\n\nSi vous n’êtes pas à l’origine de cette demande, vous pouvez ignorer cet e-mail."
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — Code de confirmation de connexion",
-    "body": "seiran — Voici votre code de confirmation de connexion.\n\nPour terminer la connexion dans votre client AT Protocol (comme l’application officielle Bluesky),\nsaisissez le code suivant :\n\n{{code}}\n\nCe code est valable 15 minutes.\n\nSi vous n’avez pas tenté de vous connecter, vous pouvez ignorer cet e-mail."
+    "body": "seiran — Voici votre code de confirmation de connexion.\n\nPour terminer la connexion, saisissez le code suivant :\n\n{{code}}\n\nCe code est valable 15 minutes.\n\nSi vous n’avez pas tenté de vous connecter, vous pouvez ignorer cet e-mail."
   },
   "plcOperationCode": {
     "subject": "seiran — Code de confirmation pour modifier les informations de votre DID",

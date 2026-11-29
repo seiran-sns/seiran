@@ -52,8 +52,9 @@ ID の採番は2系統:
 | `instance_domain` | 自ホストドメインの確定値（1行、不変） |
 | `remote_instance_meta` | リモートインスタンスの nodeinfo キャッシュ |
 | `email_verifications` / `email_changes` / `password_resets` | 認証系のワンタイムトークン |
-| `email_short_codes` | ATP セッション2FA・PLC 操作署名のメール6桁コード |
+| `email_short_codes` | 二段階認証（Web ログイン・ATP セッション共通）・PLC 操作署名のメール6桁コード |
 | `user_totp` / `user_totp_recovery_codes` / `totp_disable_requests` | TOTP |
+| `user_trusted_devices` | 「このデバイスで二段階認証は不要」で二段階認証を省くデバイス |
 | `user_passkeys` / `passkey_challenges` | パスキー |
 | `app_tokens` | MiAuth/Mastodon OAuth/設定画面で発行したアプリトークン |
 | `oauth_apps` / `oauth_authorization_codes` | Mastodon 互換 OAuth・Misskey 旧来 app 認証フロー共用のクライアント登録・認可コード |
@@ -153,6 +154,8 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 - `user_totp`: ユーザーごとに最大1行。セットアップ開始時は `enabled=false` で暗号化済みシークレットを保存し、初回コードの検証と10件のリカバリーコード発行が成功したトランザクションで `enabled=true` にする。
 - `user_totp_recovery_codes`: Argon2 ハッシュだけを保存し、使用時に `used_at` を原子的に設定する。
 - `totp_disable_requests`: 登録メールへ送る1時間有効のワンタイムトークン。消費時に行を消してから `user_totp` を消す。
+- `users.email_2fa_enabled`: メールによる二段階認証の設定（既定 false）。TOTP とは独立に切り替える。
+- `user_trusted_devices`: ブラウザが持つトークンの SHA-256（`token_hash`、UNIQUE）・`last_used_at`。期限は無い。ユーザー削除で CASCADE。パスワード変更・全セッション失効・二段階認証の無効化で、そのユーザーの行を全部消す。
 - いずれも `users` の削除で CASCADE。
 
 ### パスキー（`user_passkeys` / `passkey_challenges`）
@@ -376,7 +379,7 @@ Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本�
 - 通常登録は `create_local_account` と同じトランザクションで作成し、既存DID転入フローは `materialize_local_account` がアカウント確定と同じトランザクションで作成する（`insert_local_user`）。
 
 ### メール短命コード（`email_short_codes`）
-ATP セッションのメール2FA（`purpose='atp_session_2fa'`）と PLC 操作署名の確認（`purpose='plc_operation_signature'`）が共有する6桁コード。リンク型（`email_verifications` 等）と違いユーザーが手入力する値なので、コードをハッシュ化して保存する。消費時は一致・不一致を問わず同じ `actor_id`+`purpose` の行を全部消す（古いコードの再利用防止）。
+二段階認証のメールコード（`purpose='two_factor'`、Web ログインと ATP `createSession` で共通）と PLC 操作署名の確認（`purpose='plc_operation_signature'`）が共有する6桁コード。リンク型（`email_verifications` 等）と違いユーザーが手入力する値なので、コードをハッシュ化して保存する。PLC 操作署名の消費は一致・不一致を問わず同じ `actor_id`+`purpose` の行を全部消す（古いコードの再利用防止）。二段階認証の消費は一致したときだけ、同じ `actor_id`+`purpose` の行を1文で全部消す（不一致では消さない）。
 
 ### アンケート（`poll_votes`・`posts.poll`）
 - `posts.poll`: `{multiple, options:[{name,votes}], endTime}`。AP の `Question`（`oneOf`/`anyOf`・票数・締切）もローカル作成も同じ形。CW は `posts.content_warning`（AP の `summary`）。

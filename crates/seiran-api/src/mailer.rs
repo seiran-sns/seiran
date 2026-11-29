@@ -39,9 +39,8 @@ pub enum MailError {
 const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// SMTPが設定済みかどうかを判定する（`build_transport`と同じ判定基準）。
-/// ATPセッション2FA（`com.atproto.server.createSession`のauthFactorToken）は、
-/// SMTP未設定のインスタンスではコード送信自体が不可能なため、この判定で2FAを
-/// 常にスキップする。
+/// メールによる二段階認証は、SMTP未設定のインスタンスではコード送信自体が不可能なため、
+/// この判定で常に無効として扱う。
 pub fn is_smtp_configured(settings: &HashMap<String, String>) -> bool {
     settings.get("smtp_host").is_some_and(|v| !v.is_empty())
 }
@@ -234,14 +233,15 @@ pub async fn send_password_reset_email(
     .await
 }
 
-/// `com.atproto.server.createSession`（ATPセッション作成）の`authFactorToken`確認コード。
-pub async fn send_atp_session_2fa_code(
+/// 二段階認証のメールコード（Web のログインと `com.atproto.server.createSession` の
+/// `authFactorToken` で共通）。
+pub async fn send_two_factor_code(
     settings: &HashMap<String, String>,
     language: &str,
     to: &str,
     code: &str,
 ) -> Result<(), MailError> {
-    send_message(settings, language, to, "atpLoginCode", &[("code", code)]).await
+    send_message(settings, language, to, "twoFactorCode", &[("code", code)]).await
 }
 
 /// `com.atproto.identity.requestPlcOperationSignature`のPLCオペレーション署名確認コード。

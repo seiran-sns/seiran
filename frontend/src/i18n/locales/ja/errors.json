@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "アプリの情報を取得できませんでした。しばらくしてからやり直してください。",
   "OAUTH_INVALID_SCOPE": "アプリが求めた権限が不正です",
   "OAUTH_SESSION_NOT_FOUND": "連携が見つかりません",
-  "EDIT_CONFLICT": "他の画面から変更されているようです。リロードしてください"
+  "EDIT_CONFLICT": "他の画面から変更されているようです。リロードしてください",
+  "EMAIL_SEND_FAILED": "確認コードのメールを送信できませんでした",
+  "EMAIL_2FA_NOT_ENABLED": "メールによる二段階認証は有効になっていません"
 }

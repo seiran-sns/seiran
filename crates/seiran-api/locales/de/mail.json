@@ -19,9 +19,9 @@
     "subject": "seiran — Passwort zurücksetzen",
     "body": "seiran — Wir haben eine Anfrage zum Zurücksetzen deines Passworts erhalten.\n\nKlicke auf den folgenden Link, um ein neues Passwort festzulegen:\n\n{{url}}\n\nDieser Link ist 1 Stunde gültig.\n\nWenn du das nicht angefordert hast, kannst du diese E-Mail ignorieren."
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — Bestätigungscode für die Anmeldung",
-    "body": "seiran — Hier ist dein Bestätigungscode für die Anmeldung.\n\nUm die Anmeldung in deinem AT-Protocol-Client (z. B. der offiziellen Bluesky-App) abzuschließen,\ngib den folgenden Code ein:\n\n{{code}}\n\nDieser Code ist 15 Minuten gültig.\n\nWenn du dich nicht anmelden wolltest, kannst du diese E-Mail ignorieren."
+    "body": "seiran — Hier ist dein Bestätigungscode für die Anmeldung.\n\nUm die Anmeldung abzuschließen, gib den folgenden Code ein:\n\n{{code}}\n\nDieser Code ist 15 Minuten gültig.\n\nWenn du dich nicht anmelden wolltest, kannst du diese E-Mail ignorieren."
   },
   "plcOperationCode": {
     "subject": "seiran — Bestätigungscode zum Ändern deiner DID-Informationen",

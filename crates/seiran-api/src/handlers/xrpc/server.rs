@@ -5,7 +5,6 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use sha2::Digest;
 
 use seiran_common::atp::resolve_external_handle;
 use seiran_common::LocalAuthProvider;
@@ -144,7 +143,7 @@ pub struct CreateSessionRequest {
 fn auth_factor_token_required_error() -> axum::response::Response {
     (
         StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({"error": "AuthFactorTokenRequired", "message": "メールで送信した確認コードを入力してください"})),
+        Json(serde_json::json!({"error": "AuthFactorTokenRequired", "message": "認証アプリのコード、またはメールで送信した確認コードを入力してください"})),
     )
         .into_response()
 }
@@ -278,77 +277,50 @@ pub async fn xrpc_create_session(
         matched_app_password_id
     };
 
-    // メール2FA。SMTP設定済みインスタンスのみ有効（コード送信自体が不可能なインスタンスでは
-    // 常にスキップする）。標準ATPクライアント（Bluesky公式アプリ等）の`authFactorToken`UIは
-    // 「メールを確認してください」という文言のため、TOTPではなくメール送信コードで統一する。
-    // アプリパスワードでのログインには求めない（公式PDSと同じ）。アプリパスワードは本人が
-    // seiranにログインして発行したランダムな値で、確認コードの入力欄を持たないクライアント
-    // （アプリパスワード前提のサードパーティクライアント）でも使えるようにするためのもの。
-    let smtp_settings = state.site_settings.get_all().await.unwrap_or_default();
-    if main_password_ok && crate::mailer::is_smtp_configured(&smtp_settings) {
-        const PURPOSE: &str = "atp_session_2fa";
-        // bsky.app はコード入力欄を出す前の初回ログインでも `authFactorToken: ""` を送る。
-        // 空文字を「コード入力あり」と扱うと照合に失敗して AuthenticationRequired になり、
-        // コード入力欄に進めないままログインできなくなるため、未指定と同じに扱う（公式PDS準拠）。
-        match req
-            .auth_factor_token
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-        {
-            None => {
-                let code = format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000);
-                let code_hash = hex::encode(sha2::Sha256::digest(code.as_bytes()));
-                let now = chrono::Utc::now();
-                let id = seiran_common::generate_snowflake_id(now);
-                if let Err(e) = state
-                    .email_short_codes
-                    .issue(
-                        id,
-                        actor.id,
-                        PURPOSE,
-                        &code_hash,
-                        now + chrono::Duration::minutes(15),
-                        now,
-                    )
-                    .await
+    // 二段階認証。Web のログインと同じ設定（認証アプリ・メール）と同じコード照合
+    // （`crate::two_factor`）を使い、`authFactorToken` に認証アプリのコードもメールのコードも
+    // 受け付ける。アプリパスワードでのログインには求めない（公式PDSと同じ）。アプリパスワードは
+    // 本人が seiran にログインして発行したランダムな値で、確認コードの入力欄を持たない
+    // クライアント（アプリパスワード前提のサードパーティクライアント）でも使えるようにするためのもの。
+    if main_password_ok {
+        if let Some(login) = &login_row {
+            let methods = match crate::two_factor::methods(&state, login.id).await {
+                Ok(m) => m,
+                Err(e) => return e.into_response(),
+            };
+            if methods.required() {
+                let subject = crate::two_factor::TwoFactorSubject {
+                    user_id: login.id,
+                    actor_id: actor.id,
+                    username: actor.username.clone(),
+                    email: login.email.clone(),
+                };
+                // bsky.app はコード入力欄を出す前の初回ログインでも `authFactorToken: ""` を送る。
+                // 空文字を「コード入力あり」と扱うと照合に失敗して AuthenticationRequired になり、
+                // コード入力欄に進めないままログインできなくなるため、未指定と同じに扱う（公式PDS準拠）。
+                match req
+                    .auth_factor_token
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
                 {
-                    return ApiError::Internal(format!(
-                        "[createSession] 確認コード発行失敗: {}",
-                        e
-                    ))
-                    .into_response();
-                }
-                if let Some(login) = &login_row {
-                    let language = atp_mail_language(&state, login.id, &headers).await;
-                    if let Err(e) = crate::mailer::send_atp_session_2fa_code(
-                        &smtp_settings,
-                        language,
-                        &login.email,
-                        &code,
-                    )
-                    .await
-                    {
-                        tracing::error!("[createSession] 確認コード送信失敗: {}", e);
+                    None => {
+                        if methods.email {
+                            let language = atp_mail_language(&state, login.id, &headers).await;
+                            if let Err(e) =
+                                crate::two_factor::send_email_code(&state, &subject, language).await
+                            {
+                                tracing::error!("[createSession] 確認コード送信失敗: {:?}", e);
+                            }
+                        }
+                        return auth_factor_token_required_error();
                     }
-                }
-                return auth_factor_token_required_error();
-            }
-            Some(token) => {
-                let code_hash = hex::encode(sha2::Sha256::digest(token.as_bytes()));
-                match state
-                    .email_short_codes
-                    .consume(actor.id, PURPOSE, &code_hash)
-                    .await
-                {
-                    Ok(true) => {}
-                    Ok(false) => return auth_required_error(),
-                    Err(e) => {
-                        return ApiError::Internal(format!(
-                            "[createSession] 確認コード検証失敗: {}",
-                            e
-                        ))
-                        .into_response()
+                    Some(token) => {
+                        match crate::two_factor::verify_code(&state, &ip, &subject, token).await {
+                            Ok(true) => {}
+                            Ok(false) => return auth_required_error(),
+                            Err(e) => return e.into_response(),
+                        }
                     }
                 }
             }
