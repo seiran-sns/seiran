@@ -21,6 +21,7 @@ pub mod notifications;
 pub mod oauth;
 pub mod scheduled_statuses;
 pub mod search;
+pub mod search_dates;
 pub mod statuses;
 pub mod streaming;
 pub mod timelines;

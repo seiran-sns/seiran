@@ -220,6 +220,12 @@ pub trait UserRepository: Send + Sync {
     /// 種類数カウントをリセットするため、パスワード認証成功時・TOTP検証成功時の両方で呼ぶ。
     async fn touch_last_login_success(&self, user_id: i64) -> Result<(), sqlx::Error>;
 
+    /// ブラウザのタイムゾーン（IANA 名。呼び出し側が名前を確かめてから渡す）を記録する。
+    async fn set_time_zone(&self, user_id: i64, time_zone: &str) -> Result<(), sqlx::Error>;
+
+    /// 記録したタイムゾーン（IANA 名）。未記録なら `None`。
+    async fn find_time_zone(&self, user_id: i64) -> Result<Option<String>, sqlx::Error>;
+
     /// アカウントが凍結中かを返す（`extract_auth` の全API拒否判定、プロフィールページの
     /// 【凍結中】インジケーター用。実体は対応するローカル `actors.suspended_at`）。
     async fn is_suspended_by_user_id(&self, user_id: i64) -> Result<bool, sqlx::Error>;
@@ -583,6 +589,23 @@ impl UserRepository for PgUserRepository {
             .execute(&self.pool)
             .await
             .map(|_| ())
+    }
+
+    async fn set_time_zone(&self, user_id: i64, time_zone: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE users SET time_zone = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(time_zone)
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+    }
+
+    async fn find_time_zone(&self, user_id: i64) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT time_zone FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map(Option::flatten)
     }
 
     async fn is_suspended_by_user_id(&self, user_id: i64) -> Result<bool, sqlx::Error> {

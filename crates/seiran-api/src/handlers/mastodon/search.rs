@@ -57,13 +57,21 @@ async fn search_statuses(
         return Ok(Vec::new());
     }
     let viewer = Some(user.actor_id);
-    let search = crate::handlers::search::PostSearch {
-        query: q,
-        filters: seiran_common::repository::post_search::PostSearchFilters {
-            actor_id: params.account_id,
-            ..Default::default()
-        },
+    let mut filters = seiran_common::repository::post_search::PostSearchFilters {
+        actor_id: params.account_id,
+        ..Default::default()
     };
+    // 日付の指定子はユーザーの暦の日付で解釈する（Mastodon クライアントはタイムゾーンを
+    // 送らないので、Web 画面のログインで記録したもの。未記録・読めない値なら UTC）。
+    let time_zone = state
+        .users
+        .find_time_zone(user.user_id)
+        .await
+        .map_err(internal)?
+        .and_then(|tz| tz.parse().ok())
+        .unwrap_or(chrono_tz::Tz::UTC);
+    let q = super::search_dates::extract_date_operators(q, time_zone, &mut filters);
+    let search = crate::handlers::search::PostSearch { query: &q, filters };
     let ids = crate::handlers::search::search_post_ids_by_cursor(
         state,
         &search,
