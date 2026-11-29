@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "앱 정보를 불러오지 못했습니다. 잠시 후 다시 시도하세요.",
   "OAUTH_INVALID_SCOPE": "앱이 요청한 권한이 올바르지 않습니다",
   "OAUTH_SESSION_NOT_FOUND": "연동을 찾을 수 없습니다",
-  "EDIT_CONFLICT": "다른 화면에서 변경된 것 같습니다. 페이지를 새로고침하세요"
+  "EDIT_CONFLICT": "다른 화면에서 변경된 것 같습니다. 페이지를 새로고침하세요",
+  "EMAIL_SEND_FAILED": "확인 코드 메일을 보내지 못했습니다",
+  "EMAIL_2FA_NOT_ENABLED": "이메일 2단계 인증이 켜져 있지 않습니다"
 }

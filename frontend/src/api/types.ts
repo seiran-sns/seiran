@@ -269,10 +269,16 @@ export interface AuthResponse {
   user: User;
 }
 
-/** #65: TOTP有効化済みユーザーのログイン応答。`totp_required`の有無で`AuthResponse`と判別する。 */
+/** 二段階認証が必要なユーザーのログイン応答。`totp_required`の有無で`AuthResponse`と判別する。 */
 export interface TotpRequiredResponse {
   totp_required: true;
   pending_token: string;
+  /** 認証アプリのコードを受け付けるか。 */
+  totp: boolean;
+  /** メールのコードを受け付けるか。 */
+  email: boolean;
+  /** このログインでメールのコードを送ったか。 */
+  email_code_sent: boolean;
 }
 
 /** ログインの識別子とパスワードが、アカウントのまだできていない DID 転入と一致したときの応答。

@@ -19,9 +19,9 @@
     "subject": "seiran — 重置密码",
     "body": "seiran — 我们已收到重置密码的请求。\n\n请点击下方链接重新设置密码：\n\n{{url}}\n\n此链接 1 小时内有效。\n\n如果这不是您本人的操作，请忽略此邮件。"
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — 登录验证码",
-    "body": "seiran — 这是您的登录验证码。\n\n要完成在 AT Protocol 客户端（如 Bluesky 官方应用）上的登录，\n请输入以下验证码：\n\n{{code}}\n\n此验证码 15 分钟内有效。\n\n如果这不是您本人的操作，请忽略此邮件。"
+    "body": "seiran — 这是您的登录验证码。\n\n要完成登录，请输入以下验证码：\n\n{{code}}\n\n此验证码 15 分钟内有效。\n\n如果这不是您本人的操作，请忽略此邮件。"
   },
   "plcOperationCode": {
     "subject": "seiran — DID 管理信息变更验证码",

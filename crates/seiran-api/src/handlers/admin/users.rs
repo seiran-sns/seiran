@@ -151,6 +151,7 @@ pub async fn disable_user_totp(
         .delete(id)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
+    crate::two_factor::revoke_trusted_devices(&state, id).await;
 
     Ok(StatusCode::NO_CONTENT)
 }

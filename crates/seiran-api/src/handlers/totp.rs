@@ -1,14 +1,18 @@
-//! TOTP（二段階認証）: 設定画面での有効化・無効化、ログイン時の検証、
+//! 二段階認証: TOTP の設定画面での有効化・無効化、メールによる二段階認証の切り替え、
+//! ログイン時のコード検証（認証アプリ・メール・リカバリーコード共通、`crate::two_factor`）、
 //! メール経由の強制解除（#65）。
 
 use axum::{extract::State, http::HeaderMap, Json};
 use serde::{Deserialize, Serialize};
 
-use seiran_common::{crypto, generate_snowflake_id, totp as totp_util, LocalAuthProvider};
+use seiran_common::{
+    crypto, generate_snowflake_id, repository::two_factor as two_factor_repo, totp as totp_util,
+    LocalAuthProvider,
+};
 
 use crate::handlers::auth::{finish_login, AuthResponse};
 use crate::mailer::send_totp_disable_email;
-use crate::rate_limit::{self, AttemptKind};
+use crate::rate_limit;
 use crate::{
     error::ApiError,
     middleware::{extract_auth, ClientIp},
@@ -19,7 +23,14 @@ const RECOVERY_CODE_COUNT: usize = 10;
 
 #[derive(Serialize)]
 pub struct TotpStatusResponse {
+    /// 認証アプリによる二段階認証が有効か。
     pub enabled: bool,
+    /// メールによる二段階認証が有効か（設定値。SMTP が無いときは実際には働かない）。
+    pub email_enabled: bool,
+    /// このインスタンスがメールを送れるか（メールによる二段階認証を有効にできるか）。
+    pub email_available: bool,
+    /// 「このデバイスを記憶する」で記憶中のデバイスの数。
+    pub trusted_devices: i64,
 }
 
 /// `GET /api/account/totp/status`
@@ -34,14 +45,98 @@ pub async fn totp_status(
         state.users.as_ref(),
     )
     .await?;
+    let internal = |e: sqlx::Error| ApiError::Internal(e.to_string());
     let enabled = state
         .totp
         .find_by_user_id(auth_user.user_id)
         .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(internal)?
         .map(|(_, enabled)| enabled)
         .unwrap_or(false);
-    Ok(Json(TotpStatusResponse { enabled }))
+    Ok(Json(TotpStatusResponse {
+        enabled,
+        email_enabled: two_factor_repo::email_2fa_enabled(&state.db, auth_user.user_id)
+            .await
+            .map_err(internal)?,
+        email_available: crate::two_factor::email_available(&state).await,
+        trusted_devices: two_factor_repo::count_trusted_devices(&state.db, auth_user.user_id)
+            .await
+            .map_err(internal)?,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct EmailTwoFactorRequest {
+    pub enabled: bool,
+    /// 無効にするときだけ必要（現在のパスワード）。
+    pub current_password: Option<String>,
+}
+
+/// `POST /api/account/two-factor/email`
+/// メールによる二段階認証の有効化・無効化。無効にするときは現在のパスワードを確認する
+/// （TOTP の無効化と同水準）。
+pub async fn email_two_factor_set(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Json(req): Json<EmailTwoFactorRequest>,
+) -> Result<Json<()>, ApiError> {
+    let auth_user = extract_auth(
+        &headers,
+        &state.local_auth,
+        state.app_tokens.as_ref(),
+        state.users.as_ref(),
+    )
+    .await?;
+    let internal = |e: sqlx::Error| ApiError::Internal(e.to_string());
+
+    if req.enabled {
+        if !crate::two_factor::email_available(&state).await {
+            return Err(ApiError::ServiceUnavailable("SMTP_NOT_CONFIGURED"));
+        }
+    } else {
+        let hash = seiran_common::repository::user::password_hash_of(&state.db, auth_user.user_id)
+            .await
+            .map_err(internal)?
+            .flatten()
+            .ok_or(ApiError::BadRequest("USER_NOT_FOUND".to_owned()))?;
+        let ok = LocalAuthProvider::verify_password(
+            req.current_password.as_deref().unwrap_or_default(),
+            &hash,
+        )
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+        if !ok {
+            return Err(ApiError::BadRequest(
+                "CURRENT_PASSWORD_INCORRECT".to_owned(),
+            ));
+        }
+    }
+
+    two_factor_repo::set_email_2fa_enabled(&state.db, auth_user.user_id, req.enabled)
+        .await
+        .map_err(internal)?;
+    if !req.enabled {
+        crate::two_factor::revoke_trusted_devices(&state, auth_user.user_id).await;
+    }
+    Ok(Json(()))
+}
+
+/// `POST /api/account/two-factor/trusted-devices/revoke`
+/// 「このデバイスを記憶する」で記憶したデバイスをすべて解除する。
+pub async fn trusted_devices_revoke(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<()>, ApiError> {
+    let auth_user = extract_auth(
+        &headers,
+        &state.local_auth,
+        state.app_tokens.as_ref(),
+        state.users.as_ref(),
+    )
+    .await?;
+    two_factor_repo::delete_trusted_devices(&state.db, auth_user.user_id)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(()))
 }
 
 async fn find_username(state: &AppState, user_id: i64) -> Result<String, ApiError> {
@@ -221,6 +316,7 @@ pub async fn totp_disable(
         .delete(auth_user.user_id)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
+    crate::two_factor::revoke_trusted_devices(&state, auth_user.user_id).await;
 
     Ok(Json(()))
 }
@@ -229,92 +325,79 @@ pub async fn totp_disable(
 pub struct TotpVerifyRequest {
     pub pending_token: String,
     pub code: String,
+    /// `true` ならこのデバイスを記憶し、以後のログインで二段階目を省く。
+    #[serde(default)]
+    pub remember_device: bool,
+}
+
+#[derive(Serialize)]
+pub struct TotpVerifyResponse {
+    #[serde(flatten)]
+    pub auth: AuthResponse,
+    /// `remember_device` を指定したときに発行する、ブラウザが保存する信頼済みデバイスのトークン。
+    pub trusted_device_token: Option<String>,
+}
+
+fn pending_user(state: &AppState, pending_token: &str) -> Result<i64, ApiError> {
+    state
+        .local_auth
+        .verify_pending_totp_token(pending_token)
+        .map_err(|_| ApiError::Unauthorized("INVALID_PENDING_TOKEN"))
 }
 
 /// `POST /api/auth/totp/verify`
-/// ログイン2段階目。`code`は6桁のTOTPコード、または`nnnn-nnnn`形式のリカバリーコード。
+/// ログイン2段階目。`code`は認証アプリの6桁コード、メールで届いた6桁コード、または
+/// `nnnn-nnnn`形式のリカバリーコード（`crate::two_factor::verify_code`）。
 pub async fn totp_verify(
     State(state): State<AppState>,
     ip: ClientIp,
     Json(req): Json<TotpVerifyRequest>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<Json<TotpVerifyResponse>, ApiError> {
     rate_limit::check_ip_not_blocked(&state, &ip).await?;
 
-    let user_id = state
-        .local_auth
-        .verify_pending_totp_token(&req.pending_token)
-        .map_err(|_| ApiError::Unauthorized("INVALID_PENDING_TOKEN"))?;
+    let user_id = pending_user(&state, &req.pending_token)?;
+    let subject = crate::two_factor::find_subject(&state, user_id).await?;
 
-    let (secret_encrypted, enabled) = state
-        .totp
-        .find_by_user_id(user_id)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .ok_or(ApiError::Unauthorized("TOTP_NOT_ENABLED"))?;
-    if !enabled {
-        return Err(ApiError::Unauthorized("TOTP_NOT_ENABLED"));
-    }
-
-    let (email, username) =
-        seiran_common::repository::user::email_and_local_username(&state.db, user_id)
-            .await
-            .map_err(|e| ApiError::Internal(e.to_string()))?
-            .ok_or(ApiError::Unauthorized("INVALID_CREDENTIALS"))?;
-
-    // ログインと同じ「試行種類数」ベースのブルートフォース対策をTOTPコード/リカバリー
-    // コードにも適用する（issue #223: パラメータ共用）。
-    let window_reset_at = rate_limit::window_reset_at(&state, user_id).await;
-    rate_limit::check_and_record_credential_attempt(
-        &state,
-        AttemptKind::Totp,
-        &ip,
-        &username,
-        &req.code,
-        window_reset_at,
-    )
-    .await?;
-
-    let code_trimmed = req.code.trim();
-    // 6桁の数字のみ = TOTPコード、それ以外（"nnnn-nnnn"形式含む）はリカバリーコードとして扱う。
-    let is_totp_format =
-        code_trimmed.len() == 6 && code_trimmed.chars().all(|c| c.is_ascii_digit());
-
-    let verified = if is_totp_format {
-        let secret = decrypt_secret(&state, &secret_encrypted)?;
-        totp_util::verify_code(&secret, &username, code_trimmed)
-    } else {
-        // リカバリーコード照合: Argon2ハッシュは非決定的なため、未使用コードを
-        // 全件取得して1件ずつ照合する（1ユーザー最大10件なのでコスト上問題ない）。
-        let candidates = state
-            .totp
-            .list_unused_recovery_codes(user_id)
-            .await
-            .map_err(|e| ApiError::Internal(e.to_string()))?;
-        let mut matched_id = None;
-        for (id, hash) in candidates {
-            if LocalAuthProvider::verify_password(code_trimmed, &hash).unwrap_or(false) {
-                matched_id = Some(id);
-                break;
-            }
-        }
-        if let Some(id) = matched_id {
-            let consumed = state
-                .totp
-                .mark_recovery_code_used(id)
-                .await
-                .map_err(|e| ApiError::Internal(e.to_string()))?;
-            consumed
-        } else {
-            false
-        }
-    };
-
-    if !verified {
+    if !crate::two_factor::verify_code(&state, &ip, &subject, &req.code).await? {
         return Err(ApiError::Unauthorized("TOTP_CODE_INVALID"));
     }
 
-    let auth = finish_login(&state, user_id, email).await?;
-    Ok(Json(auth))
+    let trusted_device_token = if req.remember_device {
+        Some(crate::two_factor::trust_device(&state, user_id).await?)
+    } else {
+        None
+    };
+    let auth = finish_login(&state, user_id, subject.email).await?;
+    Ok(Json(TotpVerifyResponse {
+        auth,
+        trusted_device_token,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct EmailCodeResendRequest {
+    pub pending_token: String,
+    pub language: Option<String>,
+}
+
+/// `POST /api/auth/two-factor/resend-email`
+/// ログイン2段階目のメールコードを送り直す。メールによる二段階認証が有効なユーザーだけ。
+/// 直前に送ったばかりなら送り直さない（コードはまだ有効）。
+pub async fn email_code_resend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ip: ClientIp,
+    Json(req): Json<EmailCodeResendRequest>,
+) -> Result<Json<()>, ApiError> {
+    rate_limit::check_ip_not_blocked(&state, &ip).await?;
+    let user_id = pending_user(&state, &req.pending_token)?;
+    if !crate::two_factor::methods(&state, user_id).await?.email {
+        return Err(ApiError::BadRequest("EMAIL_2FA_NOT_ENABLED".to_owned()));
+    }
+    let subject = crate::two_factor::find_subject(&state, user_id).await?;
+    let language = crate::i18n::request_language(req.language.as_deref(), &headers);
+    crate::two_factor::send_email_code(&state, &subject, language).await?;
+    Ok(Json(()))
 }
 
 #[derive(Deserialize)]
@@ -407,6 +490,7 @@ pub async fn totp_confirm_disable(
         .delete(user_id)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
+    crate::two_factor::revoke_trusted_devices(&state, user_id).await;
 
     Ok(Json(()))
 }

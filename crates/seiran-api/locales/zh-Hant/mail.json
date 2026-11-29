@@ -19,9 +19,9 @@
     "subject": "seiran — 重設密碼",
     "body": "seiran — 我們已收到重設密碼的請求。\n\n請點擊下方連結重新設定密碼：\n\n{{url}}\n\n此連結的有效期限為 1 小時。\n\n若這不是您本人的操作，請忽略此郵件。"
   },
-  "atpLoginCode": {
+  "twoFactorCode": {
     "subject": "seiran — 登入驗證碼",
-    "body": "seiran — 這是您的登入驗證碼。\n\n若要完成在 AT Protocol 用戶端（如 Bluesky 官方應用程式）上的登入，\n請輸入以下驗證碼：\n\n{{code}}\n\n此驗證碼的有效期限為 15 分鐘。\n\n若這不是您本人的操作，請忽略此郵件。"
+    "body": "seiran — 這是您的登入驗證碼。\n\n若要完成登入，請輸入以下驗證碼：\n\n{{code}}\n\n此驗證碼的有效期限為 15 分鐘。\n\n若這不是您本人的操作，請忽略此郵件。"
   },
   "plcOperationCode": {
     "subject": "seiran — DID 管理資訊變更驗證碼",

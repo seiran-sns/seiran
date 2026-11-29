@@ -490,6 +490,7 @@ pub async fn change_password(
         .update_password_hash(auth_user.user_id, &password_hash)
         .await
         .map_err(|e| ApiError::Internal(format!("[change-password] users UPDATE 失敗: {}", e)))?;
+    crate::two_factor::revoke_trusted_devices(&state, auth_user.user_id).await;
 
     Ok(Json(()))
 }
@@ -519,6 +520,7 @@ pub async fn revoke_all_sessions(
         .map_err(|e| {
             ApiError::Internal(format!("[revoke-all-sessions] users UPDATE 失敗: {}", e))
         })?;
+    crate::two_factor::revoke_trusted_devices(&state, auth_user.user_id).await;
 
     Ok(Json(()))
 }

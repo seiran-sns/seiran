@@ -64,6 +64,7 @@
 ### 認証・アカウント
 
 - [x] **TOTP二段階認証・複数パスキー（#65）** — `docs/architecture.md` 4節
+- [x] **メールによる二段階認証・このデバイスで二段階認証は不要** — TOTP とメールのコードを共通に受理（Web ログインと ATP `createSession`）、記憶したデバイスは二段階目を省く。`docs/architecture.md` 4節
 - [x] **メールアドレス変更（#59）** — `docs/database.md`
 - [x] **アプリトークン（#60）** — `docs/database.md`
 - [x] **アプリパスワード（Bluesky クライアント向け）** — 設定画面での発行・無効化、無効化したパスワードのセッション失効。`docs/protocols.md` 3節

@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { api, getErrorMessage, type PasskeySummary } from "../api/client";
 import type { UserProfile } from "../api/types";
 import SettingsShell from "../components/settings/SettingsShell";
+import SwitchField from "../components/common/SwitchField";
 import { useAuth } from "../contexts/AuthContext";
 import panel from "../components/common/Panel.module.css";
 import styles from "./AccountSettings.module.css";
@@ -24,6 +25,12 @@ export default function AccountSettingsPage() {
   const [totpPassword, setTotpPassword] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [totpBusy, setTotpBusy] = useState(false);
+  // メールによる二段階認証。無効にするときは現在のパスワードを確認する。
+  const [emailTwoFactor, setEmailTwoFactor] = useState(false);
+  const [emailAvailable, setEmailAvailable] = useState(true);
+  const [emailDisabling, setEmailDisabling] = useState(false);
+  const [emailPassword, setEmailPassword] = useState("");
+  const [trustedDevices, setTrustedDevices] = useState(0);
   const [totpError, setTotpError] = useState("");
   const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
   const [passkeyName, setPasskeyName] = useState("");
@@ -65,7 +72,13 @@ export default function AccountSettingsPage() {
         setDidStatus(p.did_status);
       })
       .finally(() => !cancelled && setLoading(false));
-    api.account.totp.status().then(({ enabled }) => !cancelled && setTotpEnabled(enabled));
+    api.account.totp.status().then((st) => {
+      if (cancelled) return;
+      setTotpEnabled(st.enabled);
+      setEmailTwoFactor(st.email_enabled);
+      setEmailAvailable(st.email_available);
+      setTrustedDevices(st.trusted_devices);
+    });
     api.account.passkeys.list().then((items) => !cancelled && setPasskeys(items));
     return () => {
       cancelled = true;
@@ -95,6 +108,51 @@ export default function AccountSettingsPage() {
       setPasskeys((current) => current.filter((item) => item.id !== id));
     } catch (err) {
       setPasskeyError(getErrorMessage(err));
+    }
+  }
+
+  async function toggleEmailTwoFactor(next: boolean) {
+    setTotpError("");
+    if (!next) {
+      // 無効にするときはパスワード確認の欄を出す（確定は confirmDisableEmailTwoFactor）。
+      setEmailDisabling(true);
+      return;
+    }
+    setTotpBusy(true);
+    try {
+      await api.account.totp.setEmail(true);
+      setEmailTwoFactor(true);
+    } catch (err) {
+      setTotpError(getErrorMessage(err));
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function confirmDisableEmailTwoFactor(e: FormEvent) {
+    e.preventDefault();
+    setTotpBusy(true);
+    setTotpError("");
+    try {
+      await api.account.totp.setEmail(false, emailPassword);
+      setEmailTwoFactor(false);
+      setEmailDisabling(false);
+      setEmailPassword("");
+      setTrustedDevices(0);
+    } catch (err) {
+      setTotpError(getErrorMessage(err));
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function revokeTrustedDevices() {
+    setTotpError("");
+    try {
+      await api.account.totp.revokeTrustedDevices();
+      setTrustedDevices(0);
+    } catch (err) {
+      setTotpError(getErrorMessage(err));
     }
   }
 
@@ -319,6 +377,28 @@ export default function AccountSettingsPage() {
 
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>{t("account:accountSettings.totpTitle")}</h3>
+        <SwitchField
+          checked={emailTwoFactor || emailDisabling}
+          onChange={toggleEmailTwoFactor}
+          disabled={totpBusy || (!emailAvailable && !emailTwoFactor)}
+        >
+          {t("account:accountSettings.emailTwoFactorLabel")}
+        </SwitchField>
+        <p>{t(emailAvailable ? "account:accountSettings.emailTwoFactorDescription" : "account:accountSettings.emailTwoFactorUnavailable")}</p>
+        {emailDisabling && (
+          <form onSubmit={confirmDisableEmailTwoFactor}>
+            <label className={styles.label}>
+              {t("account:accountSettings.currentPasswordLabel")}
+              <input className={styles.input} type="password" value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} autoComplete="current-password" required />
+            </label>
+            <button className={styles.dangerBtn} type="submit" disabled={totpBusy}>
+              {t("account:accountSettings.emailTwoFactorDisableButton")}
+            </button>{" "}
+            <button type="button" onClick={() => { setEmailDisabling(false); setEmailPassword(""); }}>
+              {t("common:cancel")}
+            </button>
+          </form>
+        )}
         <p>{t(totpEnabled ? "account:accountSettings.totpEnabled" : "account:accountSettings.totpDisabled")}</p>
         {totpError && <p className={styles.error}>{totpError}</p>}
         {recoveryCodes.length > 0 && (
@@ -356,6 +436,14 @@ export default function AccountSettingsPage() {
               {t("account:accountSettings.totpDisableButton")}
             </button>
           </form>
+        )}
+        {trustedDevices > 0 && (
+          <div>
+            <p>{t("account:accountSettings.trustedDevicesDescription", { count: trustedDevices })}</p>
+            <button className={styles.dangerBtn} type="button" onClick={revokeTrustedDevices}>
+              {t("account:accountSettings.trustedDevicesRevokeButton")}
+            </button>
+          </div>
         )}
       </section>
 

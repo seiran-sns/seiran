@@ -220,6 +220,8 @@ pub struct LoginRequest {
     /// 画面に出ている表示言語。途中の転入へ戻ったとき、以後の案内メールをこの言語で送る
     /// （`at_migration_requests.language`）。無い・非対応なら `Accept-Language` から決める。
     pub language: Option<String>,
+    /// 「このデバイスを記憶する」で受け取った信頼済みデバイスのトークン。有効なら二段階認証を省く。
+    pub device_token: Option<String>,
 }
 
 /// 登録リクエストの形式検証（パスワード長・ユーザー名の書式・予約語）。
@@ -609,8 +611,16 @@ pub struct MigrationResumeResponse {
 
 #[derive(Serialize)]
 pub struct TotpRequiredResponse {
+    /// 二段階目が必要なことを表す。名前は旧版のフロントエンドとの互換のために残している
+    /// （認証アプリ以外の方式でも `true`）。
     pub totp_required: bool,
     pub pending_token: String,
+    /// 認証アプリのコードを受け付けるか。
+    pub totp: bool,
+    /// メールのコードを受け付けるか。
+    pub email: bool,
+    /// このログインでメールのコードを送ったか（直前に送ったばかりで送り直さなかった場合も `true`）。
+    pub email_code_sent: bool,
 }
 
 /// アカウントが見つからなかったログイン。識別子が DID 転入中の名前（またはメール）で、
@@ -723,17 +733,13 @@ pub async fn login(
         _ => return Err(ApiError::Unauthorized("INVALID_CREDENTIALS")),
     }
 
-    // TOTP（#65）: 有効化済みなら本トークンではなく、TOTPコード検証待ちの
-    // 短命トークンだけを返す（本トークンは totp_verify で発行する）。
-    let totp_enabled = state
-        .totp
-        .find_by_user_id(user_id)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map(|(_, enabled)| enabled)
-        .unwrap_or(false);
-
-    if totp_enabled {
+    // 二段階認証（認証アプリ・メール）が有効なら本トークンではなく、コード検証待ちの
+    // 短命トークンだけを返す（本トークンは totp_verify で発行する）。記憶済みデバイスなら省く。
+    let methods = crate::two_factor::methods(&state, user_id).await?;
+    if methods.required()
+        && !crate::two_factor::is_trusted_device(&state, user_id, req.device_token.as_deref())
+            .await?
+    {
         let pending_token = state
             .local_auth
             .generate_pending_totp_token(user_id)
@@ -741,9 +747,22 @@ pub async fn login(
                 tracing::error!("[login] pending totp token 生成失敗: {}", e);
                 ApiError::Internal("トークン生成エラー".to_string())
             })?;
+        let mut email_code_sent = false;
+        if methods.email {
+            let subject = crate::two_factor::find_subject(&state, user_id).await?;
+            let language = crate::i18n::request_language(req.language.as_deref(), &headers);
+            // 認証アプリでも入れるので、メールが送れなくてもコード入力画面へは進める。
+            match crate::two_factor::send_email_code(&state, &subject, language).await {
+                Ok(_) => email_code_sent = true,
+                Err(e) => tracing::error!("[login] 確認コード送信失敗: {:?}", e),
+            }
+        }
         return Ok(Json(LoginResponse::TotpRequired(TotpRequiredResponse {
             totp_required: true,
             pending_token,
+            totp: methods.totp,
+            email: methods.email,
+            email_code_sent,
         })));
     }
 

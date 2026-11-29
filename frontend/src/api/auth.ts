@@ -1,4 +1,5 @@
 import { mailLanguage, request } from "./core";
+import { getTrustedDeviceToken, setTrustedDeviceToken } from "../lib/trustedDevice";
 import type {
   AtprotoOAuthRequestInfo,
   AtprotoOAuthSession,
@@ -86,6 +87,7 @@ export const auth = {
       identifier,
       password,
       language: mailLanguage(),
+      device_token: getTrustedDeviceToken(),
     });
   },
   async loginWithPasskey() {
@@ -130,11 +132,22 @@ export const auth = {
     });
   },
   totp: {
-    /** ログイン2段階目（#65）。`code`はTOTPコード（6桁数字）またはリカバリーコード（`nnnn-nnnn`）。 */
-    verify(pendingToken: string, code: string) {
-      return request<AuthResponse>("POST", "/auth/totp/verify", {
+    /** ログイン2段階目。`code`は認証アプリの6桁コード、メールで届いた6桁コード、
+     * またはリカバリーコード（`nnnn-nnnn`）。`rememberDevice`なら以後このデバイスでは省く。 */
+    async verify(pendingToken: string, code: string, rememberDevice: boolean) {
+      const res = await request<AuthResponse & { trusted_device_token?: string | null }>(
+        "POST",
+        "/auth/totp/verify",
+        { pending_token: pendingToken, code, remember_device: rememberDevice },
+      );
+      if (res.trusted_device_token) setTrustedDeviceToken(res.trusted_device_token);
+      return res;
+    },
+    /** ログイン2段階目のメールコードを送り直す。 */
+    resendEmailCode(pendingToken: string) {
+      return request<void>("POST", "/auth/two-factor/resend-email", {
         pending_token: pendingToken,
-        code,
+        language: mailLanguage(),
       });
     },
     /** 認証アプリ・リカバリーコードを両方失った場合、登録メールアドレス宛に解除リンクを送る（#65）。 */

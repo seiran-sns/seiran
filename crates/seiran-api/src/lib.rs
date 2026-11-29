@@ -17,6 +17,7 @@ mod routes;
 pub use routes::router;
 pub mod search;
 pub mod streaming;
+pub mod two_factor;
 
 use dashmap::DashMap;
 use sqlx::PgPool;

@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "Impossible de charger les informations de l’application. Réessayez plus tard.",
   "OAUTH_INVALID_SCOPE": "Les autorisations demandées par l’application sont invalides",
   "OAUTH_SESSION_NOT_FOUND": "Autorisation introuvable",
-  "EDIT_CONFLICT": "Ces paramètres semblent avoir été modifiés depuis un autre écran. Veuillez recharger la page"
+  "EDIT_CONFLICT": "Ces paramètres semblent avoir été modifiés depuis un autre écran. Veuillez recharger la page",
+  "EMAIL_SEND_FAILED": "Impossible d’envoyer l’e-mail contenant le code de vérification",
+  "EMAIL_2FA_NOT_ENABLED": "L’authentification à deux facteurs par e-mail n’est pas activée"
 }

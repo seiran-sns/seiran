@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "No se pudo cargar la información de la aplicación. Inténtalo más tarde.",
   "OAUTH_INVALID_SCOPE": "Los permisos solicitados por la aplicación no son válidos",
   "OAUTH_SESSION_NOT_FOUND": "No se encontró la autorización",
-  "EDIT_CONFLICT": "Parece que esta configuración se cambió desde otra pantalla. Vuelva a cargar la página"
+  "EDIT_CONFLICT": "Parece que esta configuración se cambió desde otra pantalla. Vuelva a cargar la página",
+  "EMAIL_SEND_FAILED": "No se pudo enviar el correo con el código de verificación",
+  "EMAIL_2FA_NOT_ENABLED": "La autenticación en dos pasos por correo no está activada"
 }

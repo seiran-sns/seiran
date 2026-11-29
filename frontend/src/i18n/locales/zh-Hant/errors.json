@@ -128,5 +128,7 @@
   "OAUTH_CLIENT_UNAVAILABLE": "無法取得應用程式資訊。請稍後再試。",
   "OAUTH_INVALID_SCOPE": "應用程式請求的權限無效",
   "OAUTH_SESSION_NOT_FOUND": "找不到該授權",
-  "EDIT_CONFLICT": "這些設定似乎已在其他畫面中被變更。請重新載入頁面"
+  "EDIT_CONFLICT": "這些設定似乎已在其他畫面中被變更。請重新載入頁面",
+  "EMAIL_SEND_FAILED": "無法寄出驗證碼郵件",
+  "EMAIL_2FA_NOT_ENABLED": "尚未啟用電子郵件兩步驟驗證"
 }
