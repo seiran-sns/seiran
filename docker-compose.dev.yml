@@ -18,8 +18,16 @@ name: seiran
 #   既存のデータをそのまま使う。ホストの cargo sqlx・psql 用に 127.0.0.1 へ公開する。
 # ─────────────────────────────────────────────────────────────────────────────
 
+# 全サービスのログを journald に送る。コンテナを作り直しても journalctl で遡れる
+# （`journalctl CONTAINER_NAME=seiran-seiran-dev-1`、`docker compose logs` でも読める）。
+x-logging: &journald
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+
 services:
   db:
+    logging: *journald
     build:
       context: .
       dockerfile: docker/Dockerfile.postgres
@@ -42,6 +50,7 @@ services:
       retries: 20
 
   redis:
+    logging: *journald
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     restart: always
@@ -57,6 +66,7 @@ services:
       retries: 20
 
   seiran-dev:
+    logging: *journald
     build:
       context: .
       dockerfile: docker/Dockerfile.dev
@@ -105,6 +115,7 @@ services:
       - tunnel
 
   frontend-build:
+    logging: *journald
     image: node:26-bookworm-slim
     user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
     working_dir: /app
@@ -119,6 +130,7 @@ services:
 
   # Cloudflare Tunnel。転送先はダッシュボード側の設定（http://seiran-dev:3000）。
   tunnel:
+    logging: *journald
     image: cloudflare/cloudflared:latest
     restart: always
     command: tunnel --no-autoupdate run
