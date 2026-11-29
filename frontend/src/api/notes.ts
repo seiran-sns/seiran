@@ -10,8 +10,8 @@ export interface PostSearchConditions {
   since?: string;
   /** この時刻より前に作られた投稿（RFC 3339）。 */
   until?: string;
-  /** 投稿者のアクター ID。 */
-  user_id?: string;
+  /** 投稿者の指定（`@user@host`・ローカルのユーザー名・Bluesky のハンドル・DID）。サーバーが解決する。 */
+  user?: string;
   /** 投稿者のサーバー。`local`・`fediverse`（Fedi 全体）・`bluesky`（Bluesky 全体）・ホスト名。 */
   server?: string;
   /** ハッシュタグ（先頭 `#` なし）。 */
@@ -284,7 +284,7 @@ export const notes = {
     qs.set("q", params.q);
     if (params.since) qs.set("since", params.since);
     if (params.until) qs.set("until", params.until);
-    if (params.user_id) qs.set("user_id", params.user_id);
+    if (params.user) qs.set("user", params.user);
     if (params.server) qs.set("server", params.server);
     if (params.tag) qs.set("tag", params.tag);
     if (params.limit) qs.set("limit", String(params.limit));

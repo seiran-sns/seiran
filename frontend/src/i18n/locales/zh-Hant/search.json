@@ -36,8 +36,7 @@
         "host": "指定伺服器",
         "hostPlaceholder": "例如 misskey.io"
       },
-      "tagPlaceholder": "主題標籤（可省略 #）",
-      "userNotFound": "找不到條件中的使用者。"
+      "tagPlaceholder": "主題標籤（可省略 #）"
     },
     "users": {
       "noResults": "找不到符合的使用者。",

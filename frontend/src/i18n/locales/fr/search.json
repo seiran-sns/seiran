@@ -36,8 +36,7 @@
         "host": "Serveur précis",
         "hostPlaceholder": "ex. misskey.io"
       },
-      "tagPlaceholder": "Hashtag (# facultatif)",
-      "userNotFound": "L’utilisateur des conditions est introuvable."
+      "tagPlaceholder": "Hashtag (# facultatif)"
     },
     "users": {
       "noResults": "Aucun utilisateur trouvé.",

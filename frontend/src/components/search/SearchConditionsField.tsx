@@ -7,8 +7,8 @@ import styles from "./SearchConditionsField.module.css";
 
 /** 条件に指定したユーザー（表示に要る分だけ持つ）。 */
 export interface SearchConditionUser {
-  actorId: string;
-  /** `@user@host` 形式のハンドル（URL に載せ、読み込み時にここから引き直す）。 */
+  /** 投稿者の指定（`@user@host`・ローカルのユーザー名・Bluesky のハンドル・DID。URL に載せ、
+   * 検索のときにサーバーが解決する）。 */
   handle: string;
   displayName?: string;
   emojis?: Record<string, string>;
@@ -153,12 +153,15 @@ function ConditionBuilder({ value, onAdd }: BuilderProps) {
   const pickUser = (actor: ActorSuggestion) =>
     onAdd({
       user: {
-        actorId: actor.actor_id,
         handle: actor.target,
         displayName: actor.display_name,
         emojis: actor.emojis,
       },
     });
+
+  // サジェストに出ない ID（`@user@host`・Bluesky のハンドル・DID・URL）もそのまま条件にする。
+  // 相手はサーバーが検索のときに解決する（ローカル DB にいない Bluesky ユーザーは AppView で）。
+  const submitUserText = (text: string) => onAdd({ user: { handle: text } });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -200,7 +203,7 @@ function ConditionBuilder({ value, onAdd }: BuilderProps) {
       </div>
       {value[kind] !== undefined && <p className={styles.note}>{t("search:searchPage.conditions.replaceNote")}</p>}
       {kind === "user" ? (
-        <UserIdPickerPanel onPick={pickUser} />
+        <UserIdPickerPanel onPick={pickUser} onSubmitText={submitUserText} />
       ) : (
         <form className={styles.form} onSubmit={submit}>
           {(kind === "since" || kind === "until") && (

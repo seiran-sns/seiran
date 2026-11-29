@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorSuggestion, api } from "../../api/client";
 import Avatar from "./Avatar";
@@ -7,6 +7,8 @@ import DisplayName from "../common/DisplayName";
 
 interface UserIdPickerPanelProps {
   onPick: (actor: ActorSuggestion) => void;
+  /** 指定すると、サジェストに出ないIDも打ち込んで決定できる（Enter または「決定」ボタン）。 */
+  onSubmitText?: (text: string) => void;
 }
 
 /**
@@ -14,11 +16,19 @@ interface UserIdPickerPanelProps {
  * メンバー追加ボックス（`ListDetailPanel`）と同じ `api.actors.search` ＋
  * サジェストリストのUIパターンを、投稿本文への挿入用に流用したもの。
  */
-export default function UserIdPickerPanel({ onPick }: UserIdPickerPanelProps) {
+export default function UserIdPickerPanel({ onPick, onSubmitText }: UserIdPickerPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ActorSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
+
+  function submitText(e: FormEvent) {
+    e.preventDefault();
+    // React のイベントは portal 越しに祖先の form（投稿フォーム等）へも伝わるので止める。
+    e.stopPropagation();
+    const text = query.trim();
+    if (onSubmitText && text) onSubmitText(text);
+  }
 
   useEffect(() => {
     const q = query.trim();
@@ -49,7 +59,7 @@ export default function UserIdPickerPanel({ onPick }: UserIdPickerPanelProps) {
   }, [query]);
 
   return (
-    <div className={styles.wrap}>
+    <form className={styles.wrap} onSubmit={submitText}>
       <input
         type="text"
         className={styles.search}
@@ -59,6 +69,11 @@ export default function UserIdPickerPanel({ onPick }: UserIdPickerPanelProps) {
         autoComplete="off"
         autoFocus
       />
+      {onSubmitText && query.trim() && (
+        <button type="submit" className={styles.useTyped}>
+          {t("home:postComposer.insertUserId.useTyped", { text: query.trim() })}
+        </button>
+      )}
       <div className={styles.body}>
         {loading ? (
           <p className={styles.message}>{t("common:loading")}</p>
@@ -88,6 +103,6 @@ export default function UserIdPickerPanel({ onPick }: UserIdPickerPanelProps) {
           </ul>
         )}
       </div>
-    </div>
+    </form>
   );
 }
