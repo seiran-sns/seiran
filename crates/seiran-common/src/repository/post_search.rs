@@ -298,8 +298,14 @@ pub struct PostSearchFilters {
     pub since: Option<DateTime<Utc>>,
     /// この時刻より前に作られた投稿。
     pub until: Option<DateTime<Utc>>,
-    /// 投稿者。
+    /// 投稿者（ローカル DB のアクター）。
     pub actor_id: Option<i64>,
+    /// 指定した投稿者がローカル DB にいない（DB の投稿はどれも一致しない）。AppView だけに
+    /// いる Bluesky ユーザーや、誰にも解決できなかった指定がこれになる。
+    pub author_not_in_db: bool,
+    /// `author_not_in_db` のとき AppView に絞り込みとして渡す投稿者の DID。解決できなかった
+    /// 指定では `None`（AppView にも問い合わせない）。
+    pub appview_author: Option<String>,
     /// 投稿者のサーバー。
     pub server: ServerFilter,
     /// ハッシュタグ（`hashtags.name` と同じ正規化: 先頭 `#` なし・小文字）。
@@ -330,10 +336,24 @@ impl ServerFilter {
 }
 
 impl PostSearchFilters {
+    /// 時刻の範囲を `since` 以降・`until` より前と重ねて狭める（どちらの指定も AND で効かせる）。
+    pub fn narrow_time_range(
+        &mut self,
+        since: Option<DateTime<Utc>>,
+        until: Option<DateTime<Utc>>,
+    ) {
+        self.since = self.since.max(since);
+        self.until = match (self.until, until) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+
     pub fn is_empty(&self) -> bool {
         self.since.is_none()
             && self.until.is_none()
             && self.actor_id.is_none()
+            && !self.author_not_in_db
             && self.server == ServerFilter::Any
             && self.hashtag.is_none()
     }
@@ -349,6 +369,9 @@ fn append_filters_sql(filters: &PostSearchFilters, sql: &mut QueryBuilder<Postgr
     }
     if let Some(actor_id) = filters.actor_id {
         sql.push(" AND p.actor_id = ").push_bind(actor_id);
+    }
+    if filters.author_not_in_db {
+        sql.push(" AND FALSE");
     }
     match &filters.server {
         ServerFilter::Any => {}

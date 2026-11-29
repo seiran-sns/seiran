@@ -1,5 +1,6 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SUGGEST_ITEM_ATTR, SUGGEST_ROOT_ATTR, suggestInputKeyDown, suggestListKeyDown } from "../note/suggestKeyNav";
 import { api, ActorSuggestion } from "../../api/client";
 import styles from "./RecipientPicker.module.css";
 import DisplayName from "../common/DisplayName";
@@ -120,6 +121,7 @@ export default function RecipientPicker({ value, onChange }: RecipientPickerProp
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    suggestInputKeyDown(e);
     if (CONFIRM_CHARS.includes(e.key) || (e.key === "Tab" && input.trim())) {
       if (input.trim()) {
         e.preventDefault();
@@ -139,7 +141,7 @@ export default function RecipientPicker({ value, onChange }: RecipientPickerProp
   const conflict = hasProtocolConflict(value);
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} {...{ [SUGGEST_ROOT_ATTR]: "" }} onKeyDown={suggestListKeyDown}>
       <div className={styles.chipInputRow} onClick={() => inputRef.current?.focus()}>
         {value.map((chip, idx) => {
           // 混在エラー時、Bskyでない側の最後に追加された1つ（または2番目以降）を赤くする単純化として、
@@ -170,7 +172,11 @@ export default function RecipientPicker({ value, onChange }: RecipientPickerProp
             setShowSuggestions(true);
           }}
           onFocus={() => setShowSuggestions(true)}
-          onBlur={() => confirmTyped()}
+          onBlur={(e) => {
+            // 矢印キーでサジェスト一覧へ移るときは、入力を確定しない。
+            if (e.relatedTarget instanceof HTMLElement && e.relatedTarget.hasAttribute(SUGGEST_ITEM_ATTR)) return;
+            confirmTyped();
+          }}
           onKeyDown={handleKeyDown}
           placeholder={value.length === 0 ? t("dm:recipientPicker.placeholder") : ""}
           autoComplete="off"
@@ -183,6 +189,7 @@ export default function RecipientPicker({ value, onChange }: RecipientPickerProp
               <button
                 type="button"
                 className={styles.suggestItem}
+                {...{ [SUGGEST_ITEM_ATTR]: "" }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => selectSuggestion(s)}
               >

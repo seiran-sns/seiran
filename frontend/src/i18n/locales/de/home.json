@@ -205,7 +205,8 @@
     "insertUserId": {
       "buttonTitle": "Benutzer-ID einfügen",
       "modalTitle": "Benutzer-ID einfügen",
-      "noResults": "Keine passenden Benutzer gefunden"
+      "noResults": "Keine passenden Benutzer gefunden",
+      "useTyped": "„{{text}}“ verwenden"
     },
     "bskyDeliveryDeferredHint": "Die Zustellung an Bluesky wird zurückgehalten, bis dein Bluesky-Import abgeschlossen ist, und erfolgt danach.",
     "schedule": {

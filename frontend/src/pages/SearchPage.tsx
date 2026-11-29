@@ -64,7 +64,7 @@ function toApiConditions(c: SearchConditions): PostSearchConditions {
   return {
     since: c.since ? dayStartIso(c.since) : undefined,
     until: c.until ? dayStartIso(c.until, 1) : undefined,
-    user_id: c.user?.actorId,
+    user: c.user?.handle,
     server: c.server,
     tag: c.tag,
   };
@@ -97,10 +97,9 @@ export default function SearchPage() {
   // 条件のユーザーは URL にハンドルだけを載せるので、表示名と ID を手元に持つ。
   // URL から開いたとき（再読み込み・共有されたリンク）はプロフィールから引き直す。
   const [conditionUser, setConditionUser] = useState<SearchConditionUser | undefined>(undefined);
-  const [userResolveFailed, setUserResolveFailed] = useState(false);
   const userHandle = urlConditions.userHandle;
+  // 検索はハンドルのまま行う（サーバーが解決する）。チップに表示名を出せるよう、分かれば引き直す。
   useEffect(() => {
-    setUserResolveFailed(false);
     if (!userHandle) {
       setConditionUser(undefined);
       return;
@@ -111,18 +110,9 @@ export default function SearchPage() {
       .profile(userHandle)
       .then((p) => {
         if (cancelled) return;
-        if (!p.actor_id) {
-          setUserResolveFailed(true);
-          return;
-        }
-        setConditionUser({
-          actorId: p.actor_id,
-          handle: userHandle,
-          displayName: p.display_name,
-          emojis: p.emojis,
-        });
+        setConditionUser({ handle: userHandle, displayName: p.display_name, emojis: p.emojis });
       })
-      .catch(() => !cancelled && setUserResolveFailed(true));
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -133,14 +123,12 @@ export default function SearchPage() {
     () => ({
       since: urlConditions.since,
       until: urlConditions.until,
-      user: conditionUser?.handle === userHandle ? conditionUser : undefined,
+      user: userHandle ? (conditionUser?.handle === userHandle ? conditionUser : { handle: userHandle }) : undefined,
       server: urlConditions.server,
       tag: urlConditions.tag,
     }),
     [urlConditions, conditionUser, userHandle]
   );
-  // URL にユーザーがあるのにまだ引き直せていない間は、ユーザー抜きで検索しない。
-  const userPending = Boolean(userHandle) && !conditions.user && !userResolveFailed;
 
   // 条件欄の編集は下書きにとどめ、「検索」を押したときに検索語と一緒に確定する（ポストの
   // 検索には回数制限があり、条件を1つ足すたびに検索すると回数を無駄に使う）。URL が変わったら
@@ -160,7 +148,7 @@ export default function SearchPage() {
   const [userRequest, setUserRequest] = useState<UserRequest | null>(null);
   const handledUrlKey = useRef<string | null>(null);
   useEffect(() => {
-    if (userPending || handledUrlKey.current === urlKey) return;
+    if (handledUrlKey.current === urlKey) return;
     handledUrlKey.current = urlKey;
     if (tab === "posts" && (q || hasConditions(conditions))) {
       setPostRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, q, conditions }));
@@ -169,7 +157,7 @@ export default function SearchPage() {
       setUserRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, q }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlKey, userPending]);
+  }, [urlKey]);
 
   /** URL を書き換える（検索語・タブ・確定した条件）。 */
   const writeUrl = (nextQ: string, nextTab: SearchTab, c: SearchConditions, handle?: string) => {
@@ -248,7 +236,6 @@ export default function SearchPage() {
       {/* 結果はタブごとに持ち、切り替えても残す（戻るたびに検索し直すと回数を使う）。 */}
       <div hidden={tab !== "posts"}>
         <SearchConditionsField value={draft} onChange={setDraft} />
-        {userResolveFailed && <p className={panel.message}>{t("search:searchPage.conditions.userNotFound")}</p>}
         <PostResults request={postRequest} />
       </div>
       <div hidden={tab !== "users"}>

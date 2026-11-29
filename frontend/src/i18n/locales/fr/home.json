@@ -205,7 +205,8 @@
     "insertUserId": {
       "buttonTitle": "Insérer un identifiant utilisateur",
       "modalTitle": "Insérer un identifiant utilisateur",
-      "noResults": "Aucun utilisateur correspondant trouvé"
+      "noResults": "Aucun utilisateur correspondant trouvé",
+      "useTyped": "Utiliser « {{text}} »"
     },
     "bskyDeliveryDeferredHint": "La diffusion vers Bluesky est suspendue jusqu’à la fin de l’importation depuis Bluesky, puis elle est envoyée.",
     "schedule": {

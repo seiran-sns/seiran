@@ -278,7 +278,7 @@ pub struct SearchSession {
 3. **未来掘り**（`sinceId`）: ローカルDBだけ（通過した AppView 投稿は保存済みなので取りこぼさない）。
 4. **セッション消滅時**: エラーにせず通常のローカル検索に落とす。
 
-**条件**（検索式とは別のパラメータ。`PostSearchFilters`）: 日時（以降・より前）、投稿者1人、サーバー1つ（ローカル・ほかの Fedi サーバー1つ・Fedi 全体・Bluesky 全体）、ハッシュタグ1つを AND で絞る。検索式が空でも条件があれば検索する。どれも1つずつなのは、Misskey 互換 `notes/search`（`userId`・`host`）・Mastodon 互換 `v2/search`（`account_id`）・AppView の `searchPosts`（`author`・`tag`）がどれも1つずつしか指定できないため（AppView の検索式の中の `from:` の OR は、他の語と組み合わせると効かない）。ローカルは SQL の条件（ハッシュタグは `post_hashtags`）、AppView には `since`・`until`・`author`・`tag` として渡し、その結果をそのまま使う（取り込み済みの投稿にはハッシュタグを記録していないものがあり、DB 側で確かめ直すと落ちる。AppView のタグの照合は本文に出ない `tags` まで見る）。サーバーだけは AppView が絞れない（ローカル・リモート seiran のユーザーの Bluesky 側の投稿も返る）ので、取り込んだ後に確かめる。サーバーに Bluesky 以外を指定したとき、投稿者がローカルユーザーか Bluesky のアカウントを持たないときは AppView に問い合わせない。検索式が空なら AppView には `*` を渡す（`q` が必須）。
+**条件**（検索式とは別のパラメータ。`PostSearchFilters`）: 日時（以降・より前）、投稿者1人、サーバー1つ（ローカル・ほかの Fedi サーバー1つ・Fedi 全体・Bluesky 全体）、ハッシュタグ1つを AND で絞る。検索式が空でも条件があれば検索する。どれも1つずつなのは、Misskey 互換 `notes/search`（`userId`・`host`）・Mastodon 互換 `v2/search`（`account_id`）・AppView の `searchPosts`（`author`・`tag`）がどれも1つずつしか指定できないため（AppView の検索式の中の `from:` の OR は、他の語と組み合わせると効かない）。ローカルは SQL の条件（ハッシュタグは `post_hashtags`）、AppView には `since`・`until`・`author`・`tag` として渡し、その結果をそのまま使う（取り込み済みの投稿にはハッシュタグを記録していないものがあり、DB 側で確かめ直すと落ちる。AppView のタグの照合は本文に出ない `tags` まで見る）。サーバーだけは AppView が絞れない（ローカル・リモート seiran のユーザーの Bluesky 側の投稿も返る）ので、取り込んだ後に確かめる。サーバーに Bluesky 以外を指定したとき、投稿者がローカルユーザーか Bluesky のアカウントを持たないときは AppView に問い合わせない。投稿者はハンドル文字列（`user`。`@user@host`・ローカルのユーザー名・アクター URL・`did:`・Bluesky ハンドル）で受け取りサーバーが解決する（`resolve_author`）。ローカル DB のアクターなら `actor_id` で絞り、DB にいない Bluesky ユーザー（ハンドルは AppView の `getProfile` で DID にする）は DB の投稿を一致なし（`author_not_in_db`）にして DID を AppView の `author` に渡す。どこにも解決できない指定は DB にも AppView にも問い合わせず、結果は空でエラーにしない（Fedi のユーザーは取り込み済みの投稿しか検索できない）。`user_id`（アクター ID）も従来どおり受け付け、`user` があれば `user` を使う。検索式が空なら AppView には `*` を渡す（`q` が必須）。
 
 **AppView の結果の取り込み**（`persist_appview_posts`）: 投稿者を DID ごとに1度だけ並列に解決してから投稿を保存する。初見の投稿者でも宣言レコードは取りに行かない（取得は1人あたり約1秒かかり、検索結果の投稿者は大半が初見のため）。投稿の `seiranPost.counterpartAuthorId` があればそれを申告に使い、無ければジョブで後から取る（`DeclarationLookup::Known`/`Deferred`、`docs/protocols.md` 11節）。
 
@@ -345,6 +345,7 @@ React 19 + Vite + TypeScript。react-router-dom v7 を declarative mode（`<Brow
   - 表示言語（`displayLanguages`、8言語: `en`/`ja`/`zh-Hant`/`zh-Hans`/`ko`/`es`/`de`/`fr`）とポスト言語（`postLanguages`、7言語。中国語は `zh` のみで `SUPPORTED_LANGUAGES` と一致）を別に持つ。`postLanguageBase()` が表示言語をポスト言語に丸める（投稿フォームの既定値・絵文字アノテーションの言語）。
   - 「自動」はブラウザ設定から判定し、`normalizeDetectedLanguage()` が `zh-TW`/`zh-HK`/`zh-MO` → `zh-Hant`、他の `zh` → `zh-Hans`、他言語は言語部分に正規化する（対応外は `en`）。`detection.convertDetectedLanguage` と `load: "currentOnly"`（`languageOnly` だと `zh-Hant` が `zh` に丸められる）にも使う。
   - 設定画面で明示的に選ぶと `localStorage` に記憶し、ログイン中は `users.language_preference` を優先する（`AuthContext` が適用）。
+- タイムゾーン: 画面の中の日付（投稿検索の日付条件など）はブラウザのタイムゾーンで解釈し、API には RFC 3339 の時刻で送る。タイムゾーンを送らないクライアント（Mastodon 互換 API）のために、`AuthContext.login()`（ログイン・登録・初期セットアップ・DID 転入完了の共通の入口）がブラウザのタイムゾーンを `users.time_zone` に記録する（`docs/database.md`）。
   - 翻訳は `i18n/locales/{言語}/{名前空間}.json` に分け、`import.meta.glob` でバンドルする。`i18n/index.test.ts` が全言語のキーと補間変数の一致を検査する。名前空間分割は、ユーザー製の言語ファイルを `i18n.addResourceBundle()` で追加する構想を見据えたもの。
 
 3ペインのレイアウト仕様は `docs/ui_spec.md`。

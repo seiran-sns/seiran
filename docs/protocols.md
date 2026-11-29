@@ -712,7 +712,7 @@ DID 解決は常に公開 AppView（`public.api.bsky.app` の `getProfile`/`reso
 
 `GET /api/notes/search` は、初回検索でローカルDBと AppView の `app.bsky.feed.searchPosts` から `limit` 件ずつ取り、AppView の結果は author を `actors`、投稿を `posts` へ upsert してから、ローカル結果と ID 降順でマージ・重複排除して `limit` 件返す。AppView 障害時はローカル結果だけにする。
 
-Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by_cursor`（ブレンド・ブリッジポスト解決）と検索回数制限（`check_search_rate_limit`、初回のみ）を使い、`query`/`limit`/`sinceId`/`untilId` を受け付ける。`POST /api/notes/search-by-tag` は `tag`/`limit`/`sinceId`/`untilId` でハッシュタイムラインを返す（Aria 等）。
+Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by_cursor`（ブレンド・ブリッジポスト解決）と検索回数制限（`check_search_rate_limit`、初回のみ）を使い、`query`/`limit`/`userId`/`host`/`sinceId`/`untilId` と時刻（エポックミリ秒）の指定を受け付ける。時刻の意味は本家と同じで、`rangeStartAt`/`rangeEndAt` は両端を含む範囲、`sinceDate`/`untilDate` は ID のカーソルの代わりで両端を含まない（`sinceId`/`untilId` があればそちらを使う）。どれも検索の条件の時刻の範囲（`PostSearchFilters` の `since`/`until`）に重ねる。`POST /api/notes/search-by-tag` は `tag`/`limit`/`sinceId`/`untilId` でハッシュタイムラインを返す（Aria 等）。
 
 `until_id` 指定時は対象の `created_at` を AppView の `until` に渡し、DBにも `p.id < until_id` を適用してブレンドする。`since_id` は Misskey 互換の逆方向ページングで、AppView を使わずDBの `p.id > since_id` だけを返す。既存フロントの過去掘りは `session_id` バッファも使える。続きがもう無い（返し残しが無く、ローカル DB の取得がページに満たず、AppView の続きも無い）ときは `session_id` を返さない。返した件数では終わりを判定できない（取得時に可視性で絞るので、続きがあっても1ページに満たないことがある）。
 
@@ -813,7 +813,7 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **`Account`**: `acct` はローカルが `username`、Bsky（`domain` 空）がハンドル、他は `username@domain`（`username::actor_handle` と同じ規則）。アバター未設定は `/api/avatars/:id`、ヘッダー未設定は `/api/headers/missing.png`（1x1 透明 PNG。空文字だと Swift 系クライアントの URL デコードが失敗する）。`note`・`fields[].value` も `text_to_html`。
 
-**投稿検索（`GET /api/v2/search` の `statuses`）**: カスタム API の検索と同じ `search_post_ids_by_cursor`。`account_id` はその投稿者の投稿だけに絞る（カスタム API の検索の条件と同じ）。
+**投稿検索（`GET /api/v2/search` の `statuses`）**: カスタム API の検索と同じ `search_post_ids_by_cursor`。`account_id` はその投稿者の投稿だけに絞る（カスタム API の検索の条件と同じ）。検索語の日付指定子 `before:`・`after:`・`during:` は、Mastodon クライアントが日付の条件を検索語の中でしか送れないので、この API に限って検索語から取り出し、時刻の範囲に直す（`mastodon::search_dates`。カスタム API・Misskey 互換 API の検索語では指定子はただの語のまま）。意味は本家に合わせ、日付はユーザーのタイムゾーン（`users.time_zone`、未記録なら UTC）の暦の日付で、`before:`・`after:` はその日を含まず、`during:` はその日だけ。値は `YYYY-MM-DD` のほか時差つきの RFC 3339 とエポックミリ秒も受け付ける。日付として読めない値・引用符の中・先頭に `-`/`+` の付いた指定子はただの語として残す。タイムゾーンの変換はアプリ側（`chrono-tz`）で行う。
 
 **アカウント検索（`GET /api/v1/accounts/search`、`GET /api/v2/search` の `accounts`）**: Misskey 互換の `users/search` と同じ共通関数で、照合・並び・除外の規則も同じ（7節）。`offset` で続き、`following=true` でフォロー中の相手だけ（follows から引く）、`resolve=true`（ログイン時、最初のページだけ）で未知の `@user@host` を取り込んで先頭に置く。
 

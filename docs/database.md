@@ -86,6 +86,7 @@ ID の採番は2系統:
 ローカルの `users` 行と `actors` 行は `repository::create_local_account` が1トランザクションで作る。別々に作ると、同名の同時登録で `actors` 側だけが一意制約に違反したとき actor の無い `users` 行が残り、そのメールアドレスで二度と登録もログインもできなくなる。一意制約違反は 409（`EMAIL_ALREADY_REGISTERED`/`USERNAME_TAKEN`）。
 
 - `users.language_preference`: 表示言語（`SUPPORTED_DISPLAY_LANGUAGES` の8言語）。NULL は「自動」。
+- `users.time_zone`: 最後にログイン（またはアカウント作成）したときのブラウザのタイムゾーン（IANA 名）。NULL は未記録（UTC として扱う）。日付だけで指定される条件（Mastodon 互換 API の検索語 `before:`・`after:`・`during:` 等）をその人の暦の日付として解釈するのに使う。Mastodon 互換クライアントはタイムゾーンを送らず、本家にも登録後に読み書きする API が無いので、Web 画面のログインごとにサーバー側へ記録しておく。フロントの `AuthContext.login()` が `POST /api/account/time-zone`（`{time_zone}`）で送り、名前はアプリ側の IANA データ（`chrono-tz`）で確かめ、知らない名前は記録せず 400（`INVALID_TIME_ZONE`）。日付と時刻の変換も同じデータでアプリ側で行い、DB には時刻（`TIMESTAMPTZ`）だけを渡す。
 - `users.show_quick_reactions`: 投稿のボタンバーの下に、よく使う絵文字のワンタッチリアクションバーを出すか。`BOOLEAN NOT NULL DEFAULT TRUE`。使い方の好みなので端末をまたいで共有する。`GET /api/auth/me`・ログイン応答の `show_quick_reactions` で返し、`POST /api/account/quick-reactions`（`{show}`）で切り替える。
 - `users.use_emoji_reactions`: 絵文字リアクションを使うか。オフなら投稿のボタンバーは❤️だけになり、付いたリアクション・ワンタッチリアクションバーも出さない（表示だけの設定で、送受信するリアクションは変わらない）。`BOOLEAN NOT NULL DEFAULT TRUE`。使い方の好みなので端末をまたいで共有する。`GET /api/auth/me`・ログイン応答の `use_emoji_reactions` で返し、`POST /api/account/emoji-reactions`（`{enabled}`）で切り替える。
 - `users.hidden_guides`: 「今後は表示しない」を選んだ確認ガイドのキー（`seiran_common::guides::HIDEABLE_GUIDES`）。`TEXT[] NOT NULL DEFAULT '{}'`。端末をまたいで共有するため localStorage ではなく DB に持つ。`GET /api/auth/me`・ログイン応答の `hidden_guides` で返し、`POST /api/account/hidden-guides`（`{guide, hidden}`）で切り替える。
