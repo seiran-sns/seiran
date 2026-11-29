@@ -67,13 +67,13 @@ LeftNav 左下の「Powered by Seiran」から開く `ServerInfoDialog` は、�
 
 | CLI値 | Role | 対応crate | ポート |
 |---|---|---|---|
-| `all`（既定） | All | 全部 | `PORT` |
-| `api` | Api | seiran-api | `PORT` |
-| `federation` / `inbox` | Federation | seiran-federation-inbox | `PORT` |
+| `all`（既定） | All | 全部 | `SEIRAN_PORT` |
+| `api` | Api | seiran-api | `SEIRAN_PORT` |
+| `federation` / `inbox` | Federation | seiran-federation-inbox | `SEIRAN_PORT` |
 | `worker` | Worker | seiran-federation-worker | なし |
 | `firehose` / `atp-repo` | Firehose | seiran-atp-repo | なし |
 
-HTTP を持つロールの待受ポートは、ロールに関わらず既定 3000 で、環境変数 `PORT`、起動オプション `--port`（`--port=N` / `--port N`）の順に上書きする（`listen_port()`）。指定された値が数値として読めなければ起動を止める（黙って既定のポートで動くと、前段のロードバランサーと食い違ったまま気付けない）。ロール分離構成（`docker-compose.yml`）は各ロールが別コンテナなので、全員 3000 のままホスト名で振り分ける（`docker/nginx.conf`）ので `--port` は使わない。`--port` が要るのは、1台のマシンで複数のロールを同時に立てる動作テストのときだけ。
+HTTP を持つロールの待受ポートは、ロールに関わらず既定 3000 で、環境変数 `SEIRAN_PORT`、起動オプション `--port`（`--port=N` / `--port N`）の順に上書きする（`listen_port()`）。指定された値が数値として読めなければ起動を止める（黙って既定のポートで動くと、前段のロードバランサーと食い違ったまま気付けない）。ロール分離構成（`docker-compose.yml`）は各ロールが別コンテナなので、全員 3000 のままホスト名で振り分ける（`docker/nginx.conf`）ので `--port` は使わない。`--port` が要るのは、1台のマシンで複数のロールを同時に立てる動作テストのときだけ。
 
 - **All**（`run_all`）: DB・シークレット・HTTP クライアント・`Messaging` を1回だけ作り、`seiran_api::router().merge(seiran_federation_inbox::router())` を1ポートで待ち受ける。firehose と worker は同じプロセスの `tokio::spawn`。合流後のルーターに `tower_http::trace::TraceLayer` を1枚だけ被せ、全リクエストのメソッド・パス・レイテンシ・ステータスを INFO ログへ出す（サードパーティクライアントがどのパスを叩いて 404/401 になっているか事後に追えるようにするため。他にアクセスログが無い）。パスのみ記録し、`/api/streaming?token=...` 等クエリ文字列に含まれうる JWT はログに残さない。
 - **Api / Federation**: それぞれ自分のルーターだけを上記のポートで待ち受ける。
@@ -104,7 +104,7 @@ DB プールの上限（`DB_MAX_CONNECTIONS` 未設定時）は `db::recommended
 ## 3.1 公開イメージと本番・単騎運用
 
 **公開イメージ**（`docker/seiran/Dockerfile`、Docker Hub `seiranorg/seiran` と `ghcr.io/seiran-sns/seiran`、linux/amd64・linux/arm64）: seiran-server のリリースビルド、ビルド済みのフロントエンド（`/usr/share/seiran/frontend`）、ffmpeg を1つにまとめる。フロントとサーバーは同じコミットからビルドされるので版が常に一致する。コンテナの中で動くのは seiran-server の1プロセスだけで（PID 1 は tini。シグナルの中継と ffmpeg 等の子プロセスの刈り取り）、Web サーバーは入れない。役割は `SEIRAN_ROLE` で選ぶ（`docker/seiran/entrypoint.sh`。root で設定ボリュームの所有権を揃えてから seiran ユーザーで exec する）。
-- `all`（既定）・`api`: `PORT`（既定 3000）で API を受け、フロントエンドも配る（`SEIRAN_FRONTEND_DIR`、下記）。`all` は federation も同じポートで受け、worker・firehose も動かす。
+- `all`（既定）・`api`: `SEIRAN_PORT`（既定 3000）で API を受け、フロントエンドも配る（`SEIRAN_FRONTEND_DIR`、下記）。`all` は federation も同じポートで受け、worker・firehose も動かす。
 - `federation` / `worker` / `firehose`: seiran-server をその役割だけで動かす。split-role 構成では、前段のロードバランサーが連合のパス（`/inbox`・`/users/`・WebFinger・NodeInfo）を `federation` へ、それ以外を `api` へ振り分ける。
 - **フロントエンドの配信**（`seiran-api::handlers::frontend`、`SEIRAN_FRONTEND_DIR` が設定されているとき）: どのルートにも当たらない GET/HEAD に、そのディレクトリの静的ファイルを返し、無ければ SPA の index.html を返す。`/assets/`（ファイル名にハッシュが入る）は `Cache-Control: public, max-age=31536000, immutable` で、無ければ 404（消えた古いビルドの JS に HTML を返すとブラウザが壊れるため）。それ以外は `no-cache`（更新後すぐ新しい版を読ませる）。バックエンドのパス（`/api/`・`/xrpc/`・`/.well-known/` 等）で当たらなかったものは 404（API クライアントに HTML の 200 を返さない）。`/xrpc/` は従来どおり `atproto-proxy` の透過転送へ回す。OGP の元になる index.html もこのディレクトリから直接読む（`FRONTEND_ORIGIN` から取りに行かない）。ローカル開発でも `frontend/dist` を指して使う（8節）。HMR 付きの Vite dev サーバーで確認するときだけ設定しない。
 - **アクセスログ**（`seiran-api::middleware::access_log`、`SEIRAN_ACCESS_LOG_DIR`）: 動作ログ（標準エラー、`docker logs` で見る）とは分けて、指定したディレクトリに `access.log.YYYY-MM-DD` で日ごとに書き出し、`SEIRAN_ACCESS_LOG_KEEP_DAYS` 日分（既定 14）残す。未設定なら書かない。形式は nginx の combined に処理時間（秒）を足したもので、nginx 向けの解析ツールでそのまま読める。接続元はクライアントIP（4節。信頼するプロキシが追記した X-Forwarded-For だけをたどるので偽装されない）。パスと Referer にはクエリ文字列を書かない（トークンを含むことがある）。送信バイト数は本文の長さ（前もって分からないストリーミング等は 0）、処理時間はレスポンスヘッダーまで（WebSocket は 101 まで）。書き込みは別スレッドで、詰まったら行を捨ててリクエストを待たせない。1行を1回で追記するので、無停止更新で新旧が同じファイルに書いても行は混ざらない。
@@ -409,7 +409,7 @@ SPA の index.html には投稿・プロフィールごとの `<meta>` が無い
 | カテゴリ | 変数 |
 |---|---|
 | ドメイン | 自ホストドメインは `instance_domain` テーブル（一度確定したら不変、`LocalDomain`/`InstanceDomainRepository`）から起動時に読む。未確定なら `LOCAL_DOMAIN` の値で確定させる。どちらも無い新規インストールでは、初回セットアップ（`POST /api/setup`）でリクエストの生の `Host` ヘッダーから確定する（`GET /api/setup/status` が候補 `domain_candidate` を返し、フロントが確認後そのまま送り返し、サーバーは送信時の `Host` と一致するか検証する。不一致は `DOMAIN_MISMATCH`）。セットアップで確定させるのはリクエストを受けたプロセスだけなので、未確定で起動したプロセスは確定するまで5秒ごとに `instance_domain` を読み直して反映する（`watch_until_confirmed`。api・federation・firehose・worker を分けた構成で、他のプロセスが再起動まで `localhost` のまま動かないようにするため）。`Host` が無い・`localhost`・IP 直打ちなら「シングルホストモード」（連合なし、DID を持たないローカルユーザー、`actors.domain='localhost'`） |
-| 起動ポート | ロールに関わらず既定3000。環境変数 `PORT`、起動オプション `--port` の順に上書きする（数値として読めなければ起動を止める） |
+| 起動ポート | ロールに関わらず既定3000。環境変数 `SEIRAN_PORT`、起動オプション `--port` の順に上書きする（数値として読めなければ起動を止める） |
 | データベース | `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`、`DB_HOST`/`DB_PORT`（既定 `localhost`/5432。Docker では `DB_HOST=db`）、`DB_MAX_CONNECTIONS`（未設定ならロールごとに算出、3節）。完成済みの `DATABASE_URL` は使わない（`db::get_db_pool`） |
 | プロセス間の共有 | `REDIS_URL`（ジョブキュー・リアルタイム配信・subscribeRepos。複数のプロセスが同時に動く構成で必須。`all` を1つだけ動かすなら不要。3節） |
 | クライアントIP | `TRUSTED_PROXIES`（カンマ区切りの CIDR、既定はループバックとプライベートアドレス。4節） |

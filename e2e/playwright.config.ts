@@ -24,7 +24,7 @@ const backendEnv: Record<string, string> = {
   POSTGRES_DB: "seiran_e2e",
   DB_HOST: "localhost",
   DB_PORT: "5433",
-  PORT: String(backendPort),
+  SEIRAN_PORT: String(backendPort),
   LOCAL_DOMAIN: localDomain,
   // OGP付きの直リンクHTMLをAPIが取得する先。未指定だとDocker向けの
   // http://frontend:5173 を参照して502になり、/notes/:id・/@userのE2Eが空になる。

@@ -34,7 +34,7 @@ COPY --from=builder /seiran-server /usr/local/bin/seiran-server
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /app/config /app/work && chown -R seiran:seiran /app
 
-# 待受はロールに関わらず 3000（PORT / --port で変えられる。説明用）
+# 待受はロールに関わらず 3000（SEIRAN_PORT / --port で変えられる。説明用）
 EXPOSE 3000
 
 # entrypoint.shがroot権限でconfig-dataボリュームの所有権を揃えたのち、

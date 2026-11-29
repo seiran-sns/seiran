@@ -12,7 +12,7 @@
 //! | `worker` | 非同期ジョブ実行エンジン | なし |
 //! | `firehose` | Bluesky Firehose リスナー | なし |
 //!
-//! HTTP の待受ポートはロールに関わらず既定 3000 で、環境変数 `PORT`、起動オプション
+//! HTTP の待受ポートはロールに関わらず既定 3000 で、環境変数 `SEIRAN_PORT`、起動オプション
 //! `--port`（`--port=N` / `--port N`）の順に上書きされる。ロールごとに既定を変えないのは、
 //! 1ロール1コンテナの構成では前段のロードバランサーがホスト名で振り分けるため、
 //! ポートまで変える必要が無く、揃っている方が設定を書き間違えないから。`--port` が要るのは
@@ -222,11 +222,11 @@ fn find_option(args: impl IntoIterator<Item = String>, name: &str) -> Option<Str
 
 const DEFAULT_PORT: u16 = 3000;
 
-/// HTTP の待受ポート。`--port` > `PORT` > 既定 3000 の順。
+/// HTTP の待受ポート。`--port` > `SEIRAN_PORT` > 既定 3000 の順。
 /// 指定されているのに数値として読めない場合は、黙って別のポートで動き出すと前段の
 /// ロードバランサーと食い違ったまま気付けないため、起動を止める。
 fn listen_port() -> Result<u16, Box<dyn std::error::Error>> {
-    resolve_port(cli_option("port"), std::env::var("PORT").ok())
+    resolve_port(cli_option("port"), std::env::var("SEIRAN_PORT").ok())
 }
 
 fn resolve_port(
@@ -241,7 +241,7 @@ fn resolve_port(
     match env.filter(|s| !s.is_empty()) {
         Some(value) => value
             .parse()
-            .map_err(|_| format!("PORT の値 '{value}' はポート番号として読めません").into()),
+            .map_err(|_| format!("SEIRAN_PORT の値 '{value}' はポート番号として読めません").into()),
         None => Ok(DEFAULT_PORT),
     }
 }
