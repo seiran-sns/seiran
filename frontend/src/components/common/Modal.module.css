@@ -60,6 +60,28 @@
   min-height: 0;
 }
 
+/* 幅540px（ダイアログの最大幅）を切ったら、まず画面との左右の余白（16px）を0まで（572→540px）、
+ * 次にダイアログ内側の左右padding（18px）を8pxまで（540→520px）詰める。角丸も画面端に接する
+ * 幅で0に寄せる。基準は画面幅（vw）。 */
+.compact {
+  padding-inline: clamp(0px, (100vw - 540px) / 2, 16px);
+}
+
+.compact .dialog {
+  border-radius: clamp(0px, 100vw - 540px, 14px);
+}
+
+.compact .header {
+  padding-inline: clamp(8px, 8px + (100vw - 520px) / 2, 18px);
+}
+
+/* 内側の左右paddingは、中の投稿フォームが本文入力欄を画面いっぱいに使えるよう0まで詰める
+ * （540→504px）。--composer-g はPostComposerがほかの行の余白を決めるのに使う。 */
+.compact .body {
+  --composer-g: clamp(0px, (100vw - 504px) / 2, 18px);
+  padding-inline: var(--composer-g);
+}
+
 @keyframes fade {
   from { opacity: 0; }
   to { opacity: 1; }

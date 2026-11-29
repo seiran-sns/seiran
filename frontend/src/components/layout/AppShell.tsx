@@ -199,7 +199,7 @@ export default function AppShell({ center, right, onPosted, onBeforeNavigate, na
         </div>
       )}
 
-      <Modal open={composeOpen} onClose={closeCompose} title={t("nav:appShell.composeModalTitle")}>
+      <Modal compact open={composeOpen} onClose={closeCompose} title={t("nav:appShell.composeModalTitle")}>
         <PostComposer
           autoFocus
           onPosted={(note) => {

@@ -1,7 +1,16 @@
 .card {
-  margin: 12px 12px 0;
-  padding: 14px 16px;
-  border-radius: 16px;
+  /* 幅が600pxを切ったら、左右のmarginを0まで（600→576px）、左右paddingを半分まで
+   * （576→560px）、本文の字下げ（アバター列ぶん）を0まで（560→510px）の順に詰める。
+   * 本文領域の幅は510pxまで494pxのまま変わらず、それ以下で初めて縮む。基準は中央ペインの
+   * 幅だが、container-typeはlayout containmentでposition:fixedの基準を変えてしまうため、
+   * 中央ペインが画面幅に一致する狭い画面向けにvwで書く（広い画面では上限で止まり従来どおり）。
+   * 子孫の字下げ(--indent)もここから継承する。 */
+  --card-mx: clamp(0px, (100vw - 576px) / 2, 12px);
+  --card-px: clamp(8px, 8px + (100vw - 560px) / 2, 16px);
+  --indent: clamp(0px, 100vw - 510px, 50px);
+  margin: 12px var(--card-mx) 0;
+  padding: 14px var(--card-px);
+  border-radius: clamp(0px, 100vw - 576px, 16px);
   background: var(--card-bg);
   box-shadow: var(--shadow-card);
   transition: background 0.1s, box-shadow 0.15s;
@@ -288,7 +297,7 @@
 .relations {
   display: flex;
   gap: 10px;
-  margin: 0 0 6px 50px;
+  margin: 0 0 6px var(--indent);
 }
 
 .relLink {
@@ -302,7 +311,7 @@
 }
 
 .body {
-  margin: 0 0 0 50px;
+  margin: 0 0 0 var(--indent);
   font-size: 0.95rem;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -320,7 +329,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin: 8px 0 0 50px;
+  margin: 8px 0 0 var(--indent);
   container-type: inline-size;
 }
 
@@ -491,7 +500,7 @@
   pointer-events: none;
 }
 .contentWarningWrap {
-  margin: 6px 0 6px 50px;
+  margin: 6px 0 6px var(--indent);
   padding: 8px 10px;
   border-left: 3px solid var(--accent);
   background: var(--accent-deep);
@@ -530,7 +539,7 @@
   /* 下に積み増すと「折りたたんだのに元より長くなる」間抜けな結果になりうるため、
    * コンテンツ領域の外へ場所を取らず、最下部に重ねて表示する。 */
   position: absolute;
-  left: 50px;
+  left: var(--indent);
   right: 0;
   bottom: 8px;
   z-index: 1;
@@ -551,11 +560,11 @@
 .showAllButtonStatic {
   position: static;
   display: block;
-  width: calc(100% - 50px);
-  margin: 0 0 6px 50px;
+  width: calc(100% - var(--indent));
+  margin: 0 0 6px var(--indent);
 }
 
-.poll { margin: 8px 0 0 50px; display: grid; gap: 5px; }
+.poll { margin: 8px 0 0 var(--indent); display: grid; gap: 5px; }
 .pollOption {
   display: flex;
   justify-content: space-between;
@@ -595,7 +604,7 @@
 }
 
 .quoteCard {
-  margin: 10px 0 0 50px;
+  margin: 10px 0 0 var(--indent);
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -603,7 +612,7 @@
 }
 
 .pendingQuoteWrap {
-  margin: 10px 0 0 50px;
+  margin: 10px 0 0 var(--indent);
 }
 
 .quoteHeader {
@@ -718,7 +727,7 @@
 
 .originalLink {
   display: inline-block;
-  margin: 10px 0 0 50px;
+  margin: 10px 0 0 var(--indent);
   font-size: 0.8rem;
   color: var(--accent);
   background: var(--accent-deep);
@@ -734,7 +743,7 @@
 .actions {
   display: flex;
   gap: 8px;
-  margin: 8px 0 0 50px;
+  margin: 8px 0 0 var(--indent);
 }
 
 .actionBtn {

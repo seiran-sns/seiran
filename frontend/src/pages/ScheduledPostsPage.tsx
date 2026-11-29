@@ -166,7 +166,7 @@ export default function ScheduledPostsPage() {
         </ul>
       )}
 
-      <Modal open={!!editing} onClose={closeEditor} title={t("features:scheduledPosts.editTitle")}>
+      <Modal compact open={!!editing} onClose={closeEditor} title={t("features:scheduledPosts.editTitle")}>
         {editing && (
           <PostComposer
             key={editing.id}

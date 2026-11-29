@@ -1034,26 +1034,28 @@ export default function PostComposer({
         style={{ display: "none" }}
         onChange={handleFileSelect}
       />
-      <ComposerEditor
-        ref={editorRef}
-        value={text}
-        onChange={setText}
-        onSubmitShortcut={() =>
-          handlePost({ preventDefault() {} } as FormEvent)
-        }
-        onImagePaste={(file) => {
-          if (!uploading && !attachLimitReached) uploadFile(file);
-        }}
-        placeholder={
-          replyTo
-            ? t("home:postComposer.replyPlaceholder")
-            : quoteTo
-              ? t("home:postComposer.quotePlaceholder")
-              : t("home:postComposer.placeholder")
-        }
-        autoFocus={autoFocus}
-        federateToBsky={deliverBsky}
-      />
+      <div className={styles.editorSlot}>
+        <ComposerEditor
+          ref={editorRef}
+          value={text}
+          onChange={setText}
+          onSubmitShortcut={() =>
+            handlePost({ preventDefault() {} } as FormEvent)
+          }
+          onImagePaste={(file) => {
+            if (!uploading && !attachLimitReached) uploadFile(file);
+          }}
+          placeholder={
+            replyTo
+              ? t("home:postComposer.replyPlaceholder")
+              : quoteTo
+                ? t("home:postComposer.quotePlaceholder")
+                : t("home:postComposer.placeholder")
+          }
+          autoFocus={autoFocus}
+          federateToBsky={deliverBsky}
+        />
+      </div>
 
       <div className={styles.scopeRow}>
         {uploading && <span className={styles.spinner} />}
