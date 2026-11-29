@@ -69,7 +69,7 @@ RUN chmod +x /usr/local/bin/seiran-entrypoint \
     && chown -R seiran:seiran /app
 ENV SEIRAN_FRONTEND_DIR=/usr/share/seiran/frontend
 
-# 3000: seiran-server（ロールに関わらず。all・api はフロントエンドもここで配る）。
+# 3000: seiran-server（all・api はフロントエンドもここで配る）。
 EXPOSE 3000
 # docker stop の SIGTERM を受けて、処理中のリクエストとジョブを終えてから止まる。
 STOPSIGNAL SIGTERM
