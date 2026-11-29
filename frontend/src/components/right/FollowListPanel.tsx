@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { api, FollowListItem, RemoteFollowSummaryItem } from "../../api/client";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
-import { profilePath } from "../../lib/format";
 import { getRemoteFollowSummary } from "../../lib/remoteFollowSummaryCache";
-import Avatar from "../note/Avatar";
+import UserListRow from "../note/UserListRow";
 import panel from "../common/Panel.module.css";
 import styles from "./FollowListPanel.module.css";
-import DisplayName from "../common/DisplayName";
 
 const PAGE_SIZE = 30;
 
@@ -102,41 +99,34 @@ export default function FollowListPanel({ actorId, kind, onError, isRemoteFedi }
   return (
     <div className={styles.list}>
       {items.map((item) => (
-        <Link key={item.follow_id} to={profilePath(item.username, item.domain)} className={styles.row}>
-          <Avatar url={item.avatar_url} name={item.display_name || item.username} size={40} />
-          <div className={styles.names}>
-            <span className={styles.displayName}><DisplayName name={item.display_name} fallback={item.username} emojis={item.emojis} /></span>
-            <span className={styles.acct}>
-              @{item.username}
-              {item.domain && item.domain !== window.location.hostname && `@${item.domain}`}
-            </span>
-          </div>
-        </Link>
+        <UserListRow
+          key={item.follow_id}
+          actorId={item.actor_id}
+          username={item.username}
+          domain={item.domain}
+          displayName={item.display_name}
+          avatarUrl={item.avatar_url}
+          emojis={item.emojis}
+          acct={`@${item.username}${item.domain && item.domain !== window.location.hostname ? `@${item.domain}` : ""}`}
+        />
       ))}
       {hasMore && (
         <div ref={sentinelRef} className={styles.sentinel}>
           {loadingMore ? t("common:loading") : ""}
         </div>
       )}
-      {extraItems.map((item) =>
-        item.actor_id ? (
-          <Link key={item.uri} to={profilePath(item.handle, item.domain)} className={styles.row}>
-            <Avatar url={item.avatar_url} name={item.display_name || item.handle} size={40} />
-            <div className={styles.names}>
-              <span className={styles.displayName}><DisplayName name={item.display_name} fallback={item.handle} emojis={item.emojis} /></span>
-              <span className={styles.acct}>@{item.handle}@{item.domain}</span>
-            </div>
-          </Link>
-        ) : (
-          <Link key={item.uri} to={profilePath(item.handle, item.domain)} className={styles.row}>
-            <Avatar url={undefined} name={item.handle} size={40} />
-            <div className={styles.names}>
-              <span className={styles.displayName}>@{item.handle}</span>
-              <span className={styles.acct}>@{item.handle}@{item.domain}</span>
-            </div>
-          </Link>
-        )
-      )}
+      {extraItems.map((item) => (
+        <UserListRow
+          key={item.uri}
+          actorId={item.actor_id}
+          username={item.handle}
+          domain={item.domain}
+          displayName={item.actor_id ? item.display_name : `@${item.handle}`}
+          avatarUrl={item.actor_id ? item.avatar_url : undefined}
+          emojis={item.actor_id ? item.emojis : undefined}
+          acct={`@${item.handle}@${item.domain}`}
+        />
+      ))}
       {remoteStillLoading && <p className={panel.message}>{t("common:loading")}</p>}
       {isRemoteFedi && remoteState === "pending" && (
         <p className={panel.message}>{t("profile:profilePage.followList.remoteExtraPending")}</p>
