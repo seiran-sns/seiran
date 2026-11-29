@@ -9,10 +9,8 @@ test("設定メニューからアカウント設定画面へ遷移でき、DID�
   await seedAuth(page, user.token);
 
   await page.goto("/settings");
-  await expect(page.getByRole("button", { name: "アカウント" })).toBeVisible();
-
-  await page.getByRole("button", { name: "アカウント" }).click();
   await expect(page).toHaveURL(/\/settings\/account$/);
+  await expect(page.getByRole("button", { name: "アカウント", exact: true })).toBeVisible();
   await expect(page.getByText(/did:/)).toBeVisible({ timeout: 15_000 });
 });
 
@@ -45,7 +43,8 @@ test("複数パスキーを登録・削除でき、パスキーでログイン�
   await page.reload();
   await expect(page.getByText("予備端末")).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "⏻" }).click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("menuitem", { name: "ログアウト" }).click();
   await page.getByRole("button", { name: "パスキーを使う" }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
 
@@ -255,7 +254,7 @@ test("設定メニューから表示設定画面へ遷移でき、言語を切�
   await seedAuth(page, user.token);
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: "🎨 表示 ›", exact: true }).click();
+  await page.getByRole("button", { name: "表示", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/appearance$/);
 
   await page.getByRole("combobox").selectOption({ label: "English" });
@@ -305,7 +304,7 @@ test("表示設定画面でテーマを切り替えるとhtmlのdata-theme属性
   await seedAuth(page, user.token);
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: "🎨 表示 ›", exact: true }).click();
+  await page.getByRole("button", { name: "表示", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/appearance$/);
 
   await page.getByRole("button", { name: "常にダーク" }).click();

@@ -40,7 +40,6 @@ const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProfileEditPage = lazy(() => import("./pages/ProfileEditPage"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
-const SettingsMenuPage = lazy(() => import("./pages/SettingsMenuPage"));
 const SuspendedAccountPage = lazy(() => import("./pages/SuspendedAccountPage"));
 const AppTokensSettingsPage = lazy(() => import("./pages/AppTokensSettingsPage"));
 const AppPasswordsSettingsPage = lazy(() => import("./pages/AppPasswordsSettingsPage"));
@@ -153,14 +152,7 @@ function AppRoutes() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/settings"
-          element={
-            <RequireAuth>
-              <SettingsMenuPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/settings" element={<Navigate to="/settings/account" replace />} />
         <Route
           path="/settings/account"
           element={

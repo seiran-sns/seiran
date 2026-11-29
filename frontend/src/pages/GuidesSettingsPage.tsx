@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getErrorMessage } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import LabeledSwitch from "../components/common/LabeledSwitch";
 import { GuideKey, HIDEABLE_GUIDES, useHiddenGuides } from "../hooks/useHiddenGuides";
 import styles from "./GuidesSettings.module.css";
@@ -53,5 +53,5 @@ export default function GuidesSettingsPage() {
     </div>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }

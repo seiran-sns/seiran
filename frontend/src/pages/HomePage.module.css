@@ -34,6 +34,8 @@
   backdrop-filter: blur(8px);
   z-index: 4;
   overflow-x: auto;
+  /* overflow-x: auto だと縦も auto になり、下線が1px溢れるだけで縦スクロールバーが出る。 */
+  overflow-y: hidden;
   flex-wrap: nowrap;
   scrollbar-width: thin;
 }
@@ -44,7 +46,7 @@
   border: none;
   color: var(--text-dim);
   font-size: 0.9rem;
-  padding: 13px 16px;
+  padding: 15px 16px;
   white-space: nowrap;
   cursor: pointer;
   border-bottom: 2px solid transparent;
@@ -76,7 +78,7 @@
 /* トップにいない間に届いた新しいポストの件数。高さ0で張り付かせ、一覧を押し下げない。 */
 .newPostsBar {
   position: sticky;
-  top: 56px;
+  top: 60px;
   height: 0;
   z-index: 5;
   display: flex;

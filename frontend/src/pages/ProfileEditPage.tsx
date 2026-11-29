@@ -2,7 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ActorSuggestion, AlsoKnownAsItem, api, DriveFile, getErrorMessage, ProfileField } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import SettingsShell from "../components/settings/SettingsShell";
 import { useAuth } from "../contexts/AuthContext";
 import { calcLimit } from "../lib/format";
 import { diffEdits } from "../lib/editDiff";
@@ -456,5 +456,5 @@ export default function ProfileEditPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <SettingsShell center={center} />;
 }
