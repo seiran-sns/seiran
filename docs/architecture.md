@@ -343,6 +343,7 @@ React 19 + Vite + TypeScript。react-router-dom v7 を declarative mode（`<Brow
   - 表示言語（`displayLanguages`、8言語: `en`/`ja`/`zh-Hant`/`zh-Hans`/`ko`/`es`/`de`/`fr`）とポスト言語（`postLanguages`、7言語。中国語は `zh` のみで `SUPPORTED_LANGUAGES` と一致）を別に持つ。`postLanguageBase()` が表示言語をポスト言語に丸める（投稿フォームの既定値・絵文字アノテーションの言語）。
   - 「自動」はブラウザ設定から判定し、`normalizeDetectedLanguage()` が `zh-TW`/`zh-HK`/`zh-MO` → `zh-Hant`、他の `zh` → `zh-Hans`、他言語は言語部分に正規化する（対応外は `en`）。`detection.convertDetectedLanguage` と `load: "currentOnly"`（`languageOnly` だと `zh-Hant` が `zh` に丸められる）にも使う。
   - 設定画面で明示的に選ぶと `localStorage` に記憶し、ログイン中は `users.language_preference` を優先する（`AuthContext` が適用）。
+- タイムゾーン: 画面の中の日付（投稿検索の日付条件など）はブラウザのタイムゾーンで解釈し、API には RFC 3339 の時刻で送る。タイムゾーンを送らないクライアント（Mastodon 互換 API）のために、`AuthContext.login()`（ログイン・登録・初期セットアップ・DID 転入完了の共通の入口）がブラウザのタイムゾーンを `users.time_zone` に記録する（`docs/database.md`）。
   - 翻訳は `i18n/locales/{言語}/{名前空間}.json` に分け、`import.meta.glob` でバンドルする。`i18n/index.test.ts` が全言語のキーと補間変数の一致を検査する。名前空間分割は、ユーザー製の言語ファイルを `i18n.addResourceBundle()` で追加する構想を見据えたもの。
 
 3ペインのレイアウト仕様は `docs/ui_spec.md`。

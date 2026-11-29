@@ -128,6 +128,7 @@
 - [x] **用途別ユーザー検索** — `docs/architecture.md`
 - [x] **投稿検索の条件（日付・ユーザー・サーバー・ハッシュタグ）とユーザー検索タブ** — `docs/architecture.md` 6節、`docs/ui_spec.md` 2.4h節
 - [x] **Misskey 互換 `users/search`・`search-by-username-and-host` とアカウント検索の共通化** — `docs/protocols.md` 7節
+- [x] **互換 API の投稿検索の日付指定（Misskey `rangeStartAt`/`sinceDate` 等、Mastodon `before:`/`after:`/`during:`）とユーザーのタイムゾーンの記録** — `docs/protocols.md` 6.1・7.1節、`docs/database.md`
 
 ### ソーシャル機能
 

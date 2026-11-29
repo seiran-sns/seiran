@@ -58,6 +58,44 @@ pub async fn update_language(
 }
 
 #[derive(Deserialize)]
+pub struct UpdateTimeZoneRequest {
+    /// IANA のタイムゾーン名（`Intl.DateTimeFormat().resolvedOptions().timeZone`）。
+    pub time_zone: String,
+}
+
+/// `POST /api/account/time-zone`
+/// フロントがログイン（アカウント作成を含む）の直後に、ブラウザのタイムゾーンを送る。
+/// 日付だけで指定される条件を、その人の暦の日付として解釈するのに使う
+/// （Mastodon 互換クライアントはタイムゾーンを送らないため、サーバー側に持っておく）。
+pub async fn update_time_zone(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Json(req): Json<UpdateTimeZoneRequest>,
+) -> Result<Json<()>, ApiError> {
+    let auth_user = extract_auth(
+        &headers,
+        &state.local_auth,
+        state.app_tokens.as_ref(),
+        state.users.as_ref(),
+    )
+    .await?;
+
+    // 日付と時刻の変換はアプリ側（`chrono-tz` の IANA データ）で行うので、同じデータで確かめる。
+    let time_zone: chrono_tz::Tz = req
+        .time_zone
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::BadRequest("INVALID_TIME_ZONE".to_owned()))?;
+    state
+        .users
+        .set_time_zone(auth_user.user_id, time_zone.name())
+        .await
+        .map_err(|e| ApiError::Internal(format!("[update-time-zone] users UPDATE 失敗: {}", e)))?;
+
+    Ok(Json(()))
+}
+
+#[derive(Deserialize)]
 pub struct UpdateQuickReactionsRequest {
     pub show: bool,
 }

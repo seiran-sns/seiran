@@ -241,6 +241,11 @@ export const account = {
   updateLanguage(language: Edit<string | null>) {
     return request<void>("POST", "/account/language", { language });
   },
+  /** ブラウザのタイムゾーン（IANA 名）を記録する。ログイン直後に送り、日付だけの検索条件を
+   * Mastodon 互換 API 等でもその人の暦の日付として解釈できるようにする。 */
+  updateTimeZone(timeZone: string) {
+    return request<void>("POST", "/account/time-zone", { time_zone: timeZone });
+  },
   /** 設定画面「表示」からワンタッチリアクションバーの表示を切り替える。 */
   updateQuickReactions(show: boolean) {
     return request<void>("POST", "/account/quick-reactions", { show });

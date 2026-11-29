@@ -11,6 +11,15 @@ function applyLanguagePreference(user: User) {
   }
 }
 
+/** 最後にログイン（またはアカウント作成）したときのブラウザのタイムゾーンをサーバーに記録する
+ * （日付だけの検索条件を Mastodon 互換 API 等でもその人の暦の日付として解釈するため）。
+ * 記録できなくてもログインは妨げない。 */
+function recordBrowserTimeZone() {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!timeZone) return;
+  api.account.updateTimeZone(timeZone).catch(() => {});
+}
+
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
@@ -92,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("seiran_token", token);
     setUser(user);
     applyLanguagePreference(user);
+    recordBrowserTimeZone();
   }
 
   function updateUser(patch: Partial<User>) {

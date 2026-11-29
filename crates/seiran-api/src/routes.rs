@@ -417,6 +417,10 @@ fn auth_account_routes() -> Router<AppState> {
             post(handlers::account::update_language),
         )
         .route(
+            "/api/account/time-zone",
+            post(handlers::account::update_time_zone),
+        )
+        .route(
             "/api/account/quick-reactions",
             post(handlers::account::update_quick_reactions),
         )

@@ -336,6 +336,19 @@ impl ServerFilter {
 }
 
 impl PostSearchFilters {
+    /// 時刻の範囲を `since` 以降・`until` より前と重ねて狭める（どちらの指定も AND で効かせる）。
+    pub fn narrow_time_range(
+        &mut self,
+        since: Option<DateTime<Utc>>,
+        until: Option<DateTime<Utc>>,
+    ) {
+        self.since = self.since.max(since);
+        self.until = match (self.until, until) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+
     pub fn is_empty(&self) -> bool {
         self.since.is_none()
             && self.until.is_none()

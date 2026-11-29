@@ -146,6 +146,14 @@ pub struct NotesSearchBody {
     pub user_id: Option<String>,
     /// 投稿者のサーバー（`.` はこのサーバー）。
     pub host: Option<String>,
+    /// この時刻（エポックミリ秒）以降の投稿だけ（その時刻を含む）。
+    pub range_start_at: Option<i64>,
+    /// この時刻（エポックミリ秒）以前の投稿だけ（その時刻を含む）。
+    pub range_end_at: Option<i64>,
+    /// `sinceId` の代わりに時刻（エポックミリ秒）で指定するカーソル。`sinceId` があればそちら。
+    pub since_date: Option<i64>,
+    /// `untilId` の代わりに時刻（エポックミリ秒）で指定するカーソル。`untilId` があればそちら。
+    pub until_date: Option<i64>,
     #[serde(flatten)]
     pub cursor: CursorParams,
 }
@@ -714,7 +722,7 @@ pub async fn notes_search(
     State(state): State<AppState>,
     Json(body): Json<NotesSearchBody>,
 ) -> Result<Json<Vec<MisskeyNote>>, ApiError> {
-    let filters = seiran_common::repository::post_search::PostSearchFilters {
+    let mut filters = seiran_common::repository::post_search::PostSearchFilters {
         actor_id: body
             .user_id
             .as_deref()
@@ -726,6 +734,20 @@ pub async fn notes_search(
         ),
         ..Default::default()
     };
+    // 時刻の指定は本家と同じ範囲にする。`rangeStartAt`/`rangeEndAt` は両端を含み、
+    // `sinceDate`/`untilDate` は ID のカーソルと同じく両端を含まない。
+    let at = |ms: Option<i64>| ms.and_then(chrono::DateTime::from_timestamp_millis);
+    let one_ms = chrono::Duration::milliseconds(1);
+    filters.narrow_time_range(
+        at(body.range_start_at),
+        at(body.range_end_at).map(|t| t + one_ms),
+    );
+    if body.cursor.since_id.is_none() {
+        filters.narrow_time_range(at(body.since_date).map(|t| t + one_ms), None);
+    }
+    if body.cursor.until_id.is_none() {
+        filters.narrow_time_range(None, at(body.until_date));
+    }
     let search = crate::handlers::search::PostSearch {
         query: body.query.trim(),
         filters,
