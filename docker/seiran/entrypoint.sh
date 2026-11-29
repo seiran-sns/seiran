@@ -1,10 +1,10 @@
 #!/bin/bash
 # SEIRAN_ROLE で役割を選んで seiran-server を起動する（既定は all）。
 #
-#   all        api と federation を1ポート（PORT、既定 3000）で受け、worker と firehose も
+#   all        api と federation を1ポート（SEIRAN_PORT、既定 3000）で受け、worker と firehose も
 #              動かす。フロントエンドの静的ファイルも配る（SEIRAN_FRONTEND_DIR）
-#   api        API とフロントエンド（PORT、既定 3000）
-#   federation ActivityPub の受信（FEDERATION_INBOX_PORT、既定 3001）
+#   api        API とフロントエンド（SEIRAN_PORT、既定 3000）
+#   federation ActivityPub の受信（SEIRAN_PORT、既定 3000）
 #   worker / firehose
 #
 # split-role 構成では、前段のロードバランサーが連合のパス（/inbox・/users/・WebFinger 等）を
