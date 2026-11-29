@@ -1,5 +1,6 @@
 import { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { SUGGEST_ITEM_ATTR, SUGGEST_ROOT_ATTR, suggestInputKeyDown, suggestListKeyDown } from "../note/suggestKeyNav";
 import { ActorSuggestion, ListDetail } from "../../api/client";
 import panel from "../common/Panel.module.css";
 import styles from "../../pages/ListsSettings.module.css";
@@ -93,7 +94,7 @@ export default function ListDetailPanel({
       </form>
 
       <form className={styles.memberForm} onSubmit={onAddMember}>
-        <div className={styles.memberInputWrap}>
+        <div className={styles.memberInputWrap} {...{ [SUGGEST_ROOT_ATTR]: "" }} onKeyDown={suggestListKeyDown}>
           <input
             className={styles.input}
             value={memberTarget}
@@ -102,6 +103,7 @@ export default function ListDetailPanel({
               onShowSuggestions(true);
             }}
             onFocus={() => onShowSuggestions(true)}
+            onKeyDown={suggestInputKeyDown}
             placeholder={t("lists:listsSettingsPage.memberSearchPlaceholder")}
             autoComplete="off"
           />
@@ -112,6 +114,7 @@ export default function ListDetailPanel({
                   <button
                     type="button"
                     className={styles.suggestItem}
+                    {...{ [SUGGEST_ITEM_ATTR]: "" }}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => onSelectSuggestion(s)}
                   >

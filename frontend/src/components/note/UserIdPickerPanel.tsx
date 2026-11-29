@@ -4,6 +4,7 @@ import { ActorSuggestion, api } from "../../api/client";
 import Avatar from "./Avatar";
 import styles from "./UserIdPickerPanel.module.css";
 import DisplayName from "../common/DisplayName";
+import { SUGGEST_ITEM_ATTR, SUGGEST_ROOT_ATTR, suggestInputKeyDown, suggestListKeyDown } from "./suggestKeyNav";
 
 interface UserIdPickerPanelProps {
   onPick: (actor: ActorSuggestion) => void;
@@ -59,13 +60,14 @@ export default function UserIdPickerPanel({ onPick, onSubmitText }: UserIdPicker
   }, [query]);
 
   return (
-    <form className={styles.wrap} onSubmit={submitText}>
+    <form className={styles.wrap} onSubmit={submitText} {...{ [SUGGEST_ROOT_ATTR]: "" }} onKeyDown={suggestListKeyDown}>
       <input
         type="text"
         className={styles.search}
         placeholder={t("lists:listsSettingsPage.memberSearchPlaceholder")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={suggestInputKeyDown}
         autoComplete="off"
         autoFocus
       />
@@ -86,6 +88,7 @@ export default function UserIdPickerPanel({ onPick, onSubmitText }: UserIdPicker
                 <button
                   type="button"
                   className={styles.item}
+                  {...{ [SUGGEST_ITEM_ATTR]: "" }}
                   onClick={() => onPick(s)}
                 >
                   <Avatar url={s.avatar_url} name={s.display_name || s.username} size={28} />
