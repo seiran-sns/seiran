@@ -1,7 +1,7 @@
 //! 検索エンドポイント（フェーズ6）
 //!
 //! GET /api/notes/search?q=<query>&limit=<n>&session_id=<id>&until_id=<id>&since_id=<id>
-//!   &since=<RFC 3339>&until=<RFC 3339>&user_id=<id>&server=<server>&tag=<tag>
+//!   &since=<RFC 3339>&until=<RFC 3339>&user=<handle>&user_id=<id>&server=<server>&tag=<tag>
 //!
 //! ローカル DB と Bsky AppView（public.api.bsky.app）を並行検索してブレンドする。
 //!
@@ -41,8 +41,12 @@ pub struct SearchQuery {
     pub since: Option<String>,
     /// この時刻より前に作られた投稿（RFC 3339）。
     pub until: Option<String>,
-    /// 投稿者のアクター ID。
+    /// 投稿者のアクター ID。`user` があればそちらを使う。
     pub user_id: Option<String>,
+    /// 投稿者の指定（`@user@host`・ローカルのユーザー名・`user.pds`（Bluesky ハンドル）・
+    /// `did:...`・アクター URL）。ローカル DB にいない Bluesky ユーザーも AppView で解決する
+    /// （`resolve_author`）。
+    pub user: Option<String>,
     /// 投稿者のサーバー（`server_filter_from` の書式）。
     pub server: Option<String>,
     /// ハッシュタグ（先頭 `#` は有っても無くてもよい）。
@@ -103,8 +107,89 @@ fn parse_datetime(value: Option<&str>) -> Result<Option<DateTime<Utc>>, ApiError
         .transpose()
 }
 
-fn filters_from_query(q: &SearchQuery, local_domain: &str) -> Result<PostSearchFilters, ApiError> {
-    let actor_id = q
+/// 投稿者の指定の解決結果。
+enum ResolvedAuthor {
+    /// ローカル DB のアクター。
+    Actor(i64),
+    /// ローカル DB にいない Bluesky ユーザー（AppView だけで絞り込める）。
+    AppViewOnly(String),
+    /// 誰にも解決できなかった（一致する投稿は無い）。
+    Unknown,
+}
+
+/// 投稿者の指定を解決する。検索は DB の外（AppView）にある投稿も対象なので、DB に
+/// いない Bluesky のハンドル・DID も AppView で引き当てる。Fedi のユーザーは DB に取り込んだ
+/// 投稿しか検索できないので、DB にいなければ `Unknown`。
+async fn resolve_author(state: &AppState, input: &str) -> ResolvedAuthor {
+    let q = input.trim().trim_start_matches('@');
+    let find = |actor: Option<seiran_common::repository::Actor>| {
+        actor.map(|a| ResolvedAuthor::Actor(a.id))
+    };
+    if q.starts_with("https://") || q.starts_with("http://") {
+        return find(state.actors.find_by_ap_uri(q).await.ok().flatten())
+            .unwrap_or(ResolvedAuthor::Unknown);
+    }
+    let bsky_actor = if q.starts_with("did:") {
+        Some(q.to_owned())
+    } else if q.contains('.') && !q.contains('@') {
+        // `user.local-domain`（自サーバーの AT ハンドル）はローカルユーザー、それ以外は
+        // Bluesky のハンドル。
+        let local_suffix = format!(".{}", state.local_domain);
+        if let Some(username) = q.strip_suffix(local_suffix.as_str()) {
+            return find(
+                state
+                    .actors
+                    .find_by_username_domain(username, &state.local_domain)
+                    .await
+                    .ok()
+                    .flatten(),
+            )
+            .unwrap_or(ResolvedAuthor::Unknown);
+        }
+        Some(q.to_owned())
+    } else {
+        None
+    };
+    let Some(actor) = bsky_actor else {
+        let (username, domain) = q.split_once('@').unwrap_or((q, &state.local_domain));
+        return find(
+            state
+                .actors
+                .find_by_username_domain(username, domain)
+                .await
+                .ok()
+                .flatten(),
+        )
+        .unwrap_or(ResolvedAuthor::Unknown);
+    };
+    let did = if actor.starts_with("did:") {
+        actor
+    } else {
+        match seiran_common::atp::fetch_bsky_profile(&state.http_client, &actor).await {
+            Ok(profile) => profile.did,
+            Err(_) => return ResolvedAuthor::Unknown,
+        }
+    };
+    match state.actors.find_by_did(&did).await.ok().flatten() {
+        Some(actor) => ResolvedAuthor::Actor(actor.id),
+        None => ResolvedAuthor::AppViewOnly(did),
+    }
+}
+
+async fn filters_from_query(
+    state: &AppState,
+    q: &SearchQuery,
+) -> Result<PostSearchFilters, ApiError> {
+    let local_domain = state.local_domain.as_str();
+    let mut author = (None, false, None);
+    if let Some(user) = q.user.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        author = match resolve_author(state, user).await {
+            ResolvedAuthor::Actor(id) => (Some(id), false, None),
+            ResolvedAuthor::AppViewOnly(did) => (None, true, Some(did)),
+            ResolvedAuthor::Unknown => (None, true, None),
+        };
+    }
+    let actor_id = author.0.or(q
         .user_id
         .as_deref()
         .map(str::trim)
@@ -113,11 +198,13 @@ fn filters_from_query(q: &SearchQuery, local_domain: &str) -> Result<PostSearchF
             id.parse::<i64>()
                 .map_err(|_| ApiError::BadRequest("INVALID_USER_ID".to_owned()))
         })
-        .transpose()?;
+        .transpose()?);
     Ok(PostSearchFilters {
         since: parse_datetime(q.since.as_deref())?,
         until: parse_datetime(q.until.as_deref())?,
         actor_id,
+        author_not_in_db: author.1,
+        appview_author: author.2,
         server: server_filter_from(q.server.as_deref(), local_domain),
         hashtag: normalize_hashtag(q.tag.as_deref()),
     })
@@ -129,7 +216,7 @@ pub async fn search_notes(
     user: AuthedUser,
 ) -> impl IntoResponse {
     let raw_query = q.q.as_deref().unwrap_or("").trim().to_string();
-    let filters = match filters_from_query(&q, &state.local_domain) {
+    let filters = match filters_from_query(&state, &q).await {
         Ok(f) => f,
         Err(e) => return e.into_response(),
     };
@@ -266,6 +353,8 @@ async fn appview_options(
         return None;
     }
     let author = match f.actor_id {
+        // DB にいない投稿者は DID で絞る。解決できなかった指定には何も一致しない。
+        None if f.author_not_in_db => Some(f.appview_author.clone()?),
         None => None,
         Some(id) => {
             // ローカルユーザーの Bluesky 側の投稿はローカル DB にある投稿そのものなので、

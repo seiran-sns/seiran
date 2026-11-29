@@ -36,8 +36,7 @@
         "host": "Servidor concreto",
         "hostPlaceholder": "p. ej. misskey.io"
       },
-      "tagPlaceholder": "Hashtag (el # es opcional)",
-      "userNotFound": "No se encontró el usuario de las condiciones."
+      "tagPlaceholder": "Hashtag (el # es opcional)"
     },
     "users": {
       "noResults": "No se encontraron usuarios.",

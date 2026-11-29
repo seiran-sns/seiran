@@ -205,7 +205,8 @@
     "insertUserId": {
       "buttonTitle": "ユーザーIDを挿入",
       "modalTitle": "ユーザーIDを挿入",
-      "noResults": "該当するユーザーが見つかりません"
+      "noResults": "該当するユーザーが見つかりません",
+      "useTyped": "「{{text}}」で決定"
     },
     "bskyDeliveryDeferredHint": "Bluesky からの転入の取り込みが終わるまで、Bluesky への配送は保留され、取り込みが終わってから届きます。",
     "schedule": {

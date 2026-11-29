@@ -36,8 +36,7 @@
         "host": "Bestimmter Server",
         "hostPlaceholder": "z. B. misskey.io"
       },
-      "tagPlaceholder": "Hashtag (# ist optional)",
-      "userNotFound": "Der Benutzer in den Bedingungen wurde nicht gefunden."
+      "tagPlaceholder": "Hashtag (# ist optional)"
     },
     "users": {
       "noResults": "Keine passenden Benutzer gefunden.",

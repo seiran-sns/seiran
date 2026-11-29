@@ -88,3 +88,22 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* 打ち込んだ文字列でそのまま決定するボタン（サジェストに出ないIDを指定するとき）。 */
+.useTyped {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.useTyped:hover {
+  border-color: var(--accent);
+}

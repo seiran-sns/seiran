@@ -36,8 +36,7 @@
         "host": "サーバーを指定",
         "hostPlaceholder": "misskey.io など"
       },
-      "tagPlaceholder": "ハッシュタグ（# は省略できます）",
-      "userNotFound": "条件のユーザーが見つかりませんでした。"
+      "tagPlaceholder": "ハッシュタグ（# は省略できます）"
     },
     "users": {
       "noResults": "一致するユーザーが見つかりませんでした。",
