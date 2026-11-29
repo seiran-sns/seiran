@@ -43,7 +43,8 @@ test("複数パスキーを登録・削除でき、パスキーでログイン�
   await page.reload();
   await expect(page.getByText("予備端末")).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "⏻" }).click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("menuitem", { name: "ログアウト" }).click();
   await page.getByRole("button", { name: "パスキーを使う" }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
 
