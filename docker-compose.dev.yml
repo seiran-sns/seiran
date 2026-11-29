@@ -1,0 +1,143 @@
+name: seiran
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 【開発機用】ホストでビルドした seiran-server を動かし、Cloudflare Tunnel で公開する。
+#
+#   docker compose -f docker-compose.dev.yml up -d      # 全部起動
+#   docker compose -f docker-compose.dev.yml restart seiran-dev   # cargo build 後の入れ替え
+#   docker compose -f docker-compose.dev.yml logs -f seiran-dev
+#
+# - seiran-dev: イメージにバイナリを入れず、ホストの target/debug・frontend/dist・config・logs を
+#   マウントして動かす。`cargo build -p seiran-server` のあと restart するだけで入れ替わる
+#   （イメージの再ビルドは不要）。
+# - frontend-build: `npm run build:watch` の常駐。出力 frontend/dist を seiran-dev が配る。
+# - tunnel: cloudflared を専用ネットワーク（tunnel）に閉じ込める。tunnel から届くのは
+#   seiran-dev だけで、db・redis・ホストのサービスには届かない。Cloudflare のダッシュボードの
+#   転送先（ingress）は http://seiran-dev:3000 にする。
+# - db・redis: docker-compose.mono.yml と同じ名前・ボリューム（seiran_db-data 等）で、
+#   既存のデータをそのまま使う。ホストの cargo sqlx・psql 用に 127.0.0.1 へ公開する。
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.postgres
+    image: seiran-postgres:16-pgbigm
+    command: ["postgres", "-c", "shared_preload_libraries=pg_bigm,pg_stat_statements"]
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: always
+    volumes:
+      - redis-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  seiran-dev:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dev
+    image: seiran-dev:latest
+    # ホストのユーザーで動かす。マウントした config・logs・work の所有者がホストとずれないようにする
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    working_dir: /app
+    command: ["/app/bin/seiran-server"]
+    restart: unless-stopped
+    # .env を丸ごと渡さない（TUNNEL_TOKEN や R2 のキーはこのプロセスに要らない）
+    environment:
+      LOCAL_DOMAIN: ${LOCAL_DOMAIN}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DB_HOST: db
+      REDIS_URL: redis://redis:6379
+      SEIRAN_CONFIG_DIR: /app/config
+      SEIRAN_WORK_DIR: /app/work
+      SEIRAN_FRONTEND_DIR: /app/frontend-dist
+      SEIRAN_ACCESS_LOG_DIR: /app/logs
+    volumes:
+      # ファイル単体ではなくディレクトリをマウントする。cargo はバイナリを作り直す（別の inode に
+      # なる）ので、単体マウントだと古い実体を掴み続ける。
+      - ./target/debug:/app/bin:ro
+      - ./frontend/dist:/app/frontend-dist:ro
+      - ./config:/app/config
+      - ./logs:/app/logs
+      - ./work:/app/work
+    ports:
+      - "127.0.0.1:3000:3000"
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 300s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+      - tunnel
+
+  frontend-build:
+    image: node:26-bookworm-slim
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    working_dir: /app
+    # vite build --watch はネイティブのファイル監視が黙って止まることがあるので、ポーリングにする
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      HOME: /tmp
+    command: ["npm", "run", "build:watch"]
+    restart: unless-stopped
+    volumes:
+      - ./frontend:/app
+
+  # Cloudflare Tunnel。転送先はダッシュボード側の設定（http://seiran-dev:3000）。
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: always
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - seiran-dev
+    networks:
+      - tunnel
+
+networks:
+  internal:
+  tunnel:
+
+volumes:
+  db-data:
+  redis-data:

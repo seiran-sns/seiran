@@ -7,7 +7,7 @@ const repoRoot = path.resolve(e2eDir, "..");
 const tsxBin = path.join(e2eDir, "node_modules", ".bin", "tsx");
 
 // 【重要・変更禁止】webServer 各エントリの reuseExistingServer は必ず false にすること。
-// backendPort/frontendPort は ports.ts で scripts/dev-up.sh のネイティブ開発サーバー
+// backendPort/frontendPort は ports.ts で 開発機の開発サーバー（docker-compose.dev.yml）
 // （3000/5173）とは別のポート（3100/5273）に意図的に分離しているため、E2E実行中も
 // 開発サーバーを止めなくてよい。ただし reuseExistingServer を true にすると、万一
 // 手元で同じポートに何か別プロセスが立っていた場合にそれへ無条件で相乗りしてしまう。

@@ -1,0 +1,12 @@
+# 開発機用のランタイムイメージ（docker-compose.dev.yml の seiran-dev）。
+# seiran-server のバイナリはイメージに入れず、ホストで `cargo build` した target/debug を
+# マウントして動かす。ホストでビルドしたバイナリはホストの glibc・libssl にリンクされるので、
+# ランタイムはホストと同じ Ubuntu にそろえる（debian:bookworm-slim では glibc が古く起動しない）。
+# ホストの OS を上げたら、ここの版も合わせて上げる。
+FROM ubuntu:26.04
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libssl3t64 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app

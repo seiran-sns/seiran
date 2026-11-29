@@ -33,10 +33,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - db-data:/var/lib/postgresql/data
-    # ループバックのみへバインド（#220）。scripts/dev-up.sh はdbだけこのcomposeで
-    # 起動し、backend（seiran-server）はネイティブ`cargo run`でホスト側から
-    # DB_HOST未設定のデフォルト（localhost:5432）として接続するため、ホストへの
-    # 公開自体は必要。
+    # ループバックのみへバインド（#220）。ホストの cargo sqlx・psql が
+    # localhost:5432 で繋ぐため、ホストへの公開自体は必要。
     # 0.0.0.0 ではなく127.0.0.1に限定することで、外部（インターネット）からの
     # 直接アクセスは防ぎつつローカル開発・admin用psqlアクセスは維持する。
     ports:
@@ -71,8 +69,8 @@ services:
       retries: 20
 
   # ─── Redis（ジョブキュー・リアルタイム配信をプロセス間で共有する）───────────────
-  # seiran-server を Redis 経由で動かすとき（.env の REDIS_URL）に使う。scripts/dev-up.sh は
-  # db と一緒に起動し、ホストで cargo run するバックエンドが 127.0.0.1:6379 に繋ぐ。
+  # seiran-server を Redis 経由で動かすとき（.env の REDIS_URL）に使う。
+  # ホストで cargo run するバックエンドが 127.0.0.1:6379 に繋ぐ。
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
