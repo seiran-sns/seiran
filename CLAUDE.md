@@ -3,6 +3,7 @@
 ## 開発環境の前提条件
 - **DB関連ツール**: システムに `docker compose`、`psql`、および `pg_config` がインストール済みであり、ローカル開発環境で利用可能です。
 - **フロントエンド開発サーバー**: HMR付きdevサーバー（`npm run dev`、5173番）ではなく、`npm run build:watch`（ファイル変更のたびに本番相当ビルド）を常駐させ、その出力 `frontend/dist` を seiran-server（3000番）が `SEIRAN_FRONTEND_DIR` で配るのを標準とする（`vite preview` は使わない）。詳細は `docs/architecture.md` 8節参照。
+- **開発機の起動・公開**: `docker compose -f docker-compose.dev.yml up -d` で db・redis・seiran-dev（ホストでビルドした `target/debug` をマウントした seiran-server）・frontend-build（`build:watch`）・tunnel（cloudflared。専用ネットワークに閉じ込めてある）が揃う。バックエンドの入れ替えは `cargo build -p seiran-server` のあと `docker compose -f docker-compose.dev.yml restart seiran-dev`。詳細は `docs/architecture.md` 3節。
 
 ## テスト用ユーザー（API動作確認用）
 
@@ -53,7 +54,7 @@
 7. **gitleaks（必須）**: CI と同じ版（`.github/workflows/ci.yml` の `GITLEAKS_VERSION`）を mise 経由で実行し、終了コード0を確かめてからコミット・push する。素の `gitleaks` は PATH に無いことがあるので `mise exec` で呼ぶ。出力を `| tail` 等へパイプして `&&` で commit/push に繋がない（gitleaks が失敗・不在でもパイプ先の終了コードで先へ進んでしまう）
    - コミット前（ステージ分）: `git add -A && mise exec gitleaks@8.30.1 -- gitleaks git --staged --redact --verbose --exit-code 1 .`
    - push 前（CI と同じ）: `mise exec gitleaks@8.30.1 -- gitleaks detect --source . --redact --exit-code 1`
-8. 作業ブランチを push して `main` 向けの PR を作り、PR の CI（ビルド・clippy・fmt・テスト・E2E）の完了を待つ。E2E はローカルで実行しない。CI が落ちたら、失敗した検査・テストだけをローカルで再現して直してよい（E2E側はバックエンド3100・フロントエンド5273という専用ポート（`e2e/ports.ts`）で動くため、`scripts/dev-up.sh` 等のローカル確認用サーバー（バックエンド3000・フロントエンドは3000番が`build:watch`の出力を配る）を止める必要はない）
+8. 作業ブランチを push して `main` 向けの PR を作り、PR の CI（ビルド・clippy・fmt・テスト・E2E）の完了を待つ。E2E はローカルで実行しない。CI が落ちたら、失敗した検査・テストだけをローカルで再現して直してよい（E2E側はバックエンド3100・フロントエンド5273という専用ポート（`e2e/ports.ts`）で動くため、`docker-compose.dev.yml` のローカル確認用サーバー（バックエンド3000・フロントエンドは3000番が`build:watch`の出力を配る）を止める必要はない）
    - この検証のための PR は、マイケルに頼まれなくても作ってよい（作業ブランチから `main` 向けに作る）。
    - 開発機での画面・動作確認のためにサーバーを動かす場合のビルドは必要なので行う（検査としてのビルド完了待ちとは別）。
 9. PR の CI が通り、マイケルの画面・動作確認がOKになってから、PR を `main` へマージする
@@ -69,8 +70,8 @@ frontend/backendで単一のシステムバージョン（`Cargo.toml`の`[works
   (3) **プッシュ後、開発機へ改めてデプロイし直す**、の順で行う。バージョンを上げてプッシュした
   だけで終わらせず、必ず最後にデプロイし直すこと（プッシュとデプロイは別作業であり、片方をやった
   からといってもう片方が自動で終わるわけではない）。
-  - デプロイし直すとは、具体的には: バックエンド（`target/debug/seiran-server`のネイティブ
-    プロセス）を再起動する（既存プロセスを止めて `cargo run -p seiran-server` を再度起動する。
+  - デプロイし直すとは、具体的には: バックエンド（`seiran-dev`コンテナ）を再起動する
+    （`cargo build -p seiran-server` のあと `docker compose -f docker-compose.dev.yml restart seiran-dev`。
     再起動自体はマイケルへの確認不要）、およびフロントエンドを `cd frontend && npm run build`
     で明示的にビルドし直す（`npm run build:watch` はファイル変更検知を静かに見失うことがあるため
     バージョンbump時のような単発の変更では自動反映を信用せず明示的にビルドする）の両方を指す。

@@ -17,7 +17,7 @@ const frontendVersion = `${pkg.version}${pkg.versionSuffix ?? ""}`;
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, repoRoot, "");
 
-  // E2E（e2e/playwright.config.ts）は scripts/dev-up.sh のネイティブ開発サーバー
+  // E2E（e2e/playwright.config.ts）は 開発機の開発サーバー（docker-compose.dev.yml）
   // （5173・バックエンド3000）を止めずに済むよう、FRONTEND_PORT/BACKEND_PORT で
   // ポートを別値に上書きできるようにしている。未設定時は通常の開発時の既定値。
   const frontendPort = Number(env.FRONTEND_PORT ?? "5173");
