@@ -73,7 +73,7 @@ LeftNav 左下の「Powered by Seiran」から開く `ServerInfoDialog` は、�
 | `worker` | Worker | seiran-federation-worker | なし |
 | `firehose` / `atp-repo` | Firehose | seiran-atp-repo | なし |
 
-HTTP を持つロールの待受ポートは、ロールに関わらず既定 3000 で、環境変数 `PORT`、起動オプション `--port`（`--port=N` / `--port N`）の順に上書きする（`listen_port()`）。指定された値が数値として読めなければ起動を止める（黙って既定のポートで動くと、前段のロードバランサーと食い違ったまま気付けない）。ロール分離構成（`docker-compose.yml`）は各ロールが別コンテナなので、全員 3000 のままホスト名で振り分ける（`docker/nginx.conf`）。
+HTTP を持つロールの待受ポートは、ロールに関わらず既定 3000 で、環境変数 `PORT`、起動オプション `--port`（`--port=N` / `--port N`）の順に上書きする（`listen_port()`）。指定された値が数値として読めなければ起動を止める（黙って既定のポートで動くと、前段のロードバランサーと食い違ったまま気付けない）。ロール分離構成（`docker-compose.yml`）は各ロールが別コンテナなので、全員 3000 のままホスト名で振り分ける（`docker/nginx.conf`）ので `--port` は使わない。`--port` が要るのは、1台のマシンで複数のロールを同時に立てる動作テストのときだけ。
 
 - **All**（`run_all`）: DB・シークレット・HTTP クライアント・`Messaging` を1回だけ作り、`seiran_api::router().merge(seiran_federation_inbox::router())` を1ポートで待ち受ける。firehose と worker は同じプロセスの `tokio::spawn`。合流後のルーターに `tower_http::trace::TraceLayer` を1枚だけ被せ、全リクエストのメソッド・パス・レイテンシ・ステータスを INFO ログへ出す（サードパーティクライアントがどのパスを叩いて 404/401 になっているか事後に追えるようにするため。他にアクセスログが無い）。パスのみ記録し、`/api/streaming?token=...` 等クエリ文字列に含まれうる JWT はログに残さない。
 - **Api / Federation**: それぞれ自分のルーターだけを上記のポートで待ち受ける。
