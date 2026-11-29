@@ -21,7 +21,6 @@ x-seiran: &seiran
   env_file: .env
   environment:
     SEIRAN_ROLE: all
-    SEIRAN_PORT: "3000"
     DB_HOST: db
     DB_PORT: "5432"
     REDIS_URL: redis://redis:6379
