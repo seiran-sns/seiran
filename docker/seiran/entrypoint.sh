@@ -4,7 +4,7 @@
 #   all        api と federation を1ポート（PORT、既定 3000）で受け、worker と firehose も
 #              動かす。フロントエンドの静的ファイルも配る（SEIRAN_FRONTEND_DIR）
 #   api        API とフロントエンド（PORT、既定 3000）
-#   federation ActivityPub の受信（FEDERATION_INBOX_PORT、既定 3001）
+#   federation ActivityPub の受信（PORT、既定 3000）
 #   worker / firehose
 #
 # split-role 構成では、前段のロードバランサーが連合のパス（/inbox・/users/・WebFinger 等）を

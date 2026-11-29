@@ -6,11 +6,16 @@
 //!
 //! | ロール | 内容 | HTTP |
 //! |---|---|---|
-//! | `all`（既定） | api + federation を1ポートに合流、worker と firehose を同時起動 | `PORT`（既定 3000） |
-//! | `api` | REST API / 認証 / タイムライン / XRPC | `PORT`（既定 3000） |
-//! | `federation` | ActivityPub Inbox / WebFinger / Actor / Outbox | `FEDERATION_INBOX_PORT`（既定 3001） |
+//! | `all`（既定） | api + federation を1ポートに合流、worker と firehose を同時起動 | あり |
+//! | `api` | REST API / 認証 / タイムライン / XRPC | あり |
+//! | `federation` | ActivityPub Inbox / WebFinger / Actor / Outbox | あり |
 //! | `worker` | 非同期ジョブ実行エンジン | なし |
 //! | `firehose` | Bluesky Firehose リスナー | なし |
+//!
+//! HTTP の待受ポートはロールに関わらず既定 3000 で、環境変数 `PORT`、起動オプション
+//! `--port`（`--port=N` / `--port N`）の順に上書きされる。ロールごとに既定を変えないのは、
+//! 1ロール1コンテナの構成では前段のロードバランサーがホスト名で振り分けるため、
+//! ポートまで変える必要が無く、揃っている方が設定を書き間違えないから。
 //!
 //! 大規模サーバーでは同じイメージを `--role` 違いで複数コンテナ起動し、
 //! ワーカー負荷分散などのスケールアウトを行う。
@@ -115,16 +120,8 @@ enum Role {
 impl Role {
     /// `--role=xxx` / `--role xxx` / `SEIRAN_ROLE` の順で解決する。いずれも無ければ `all`。
     fn resolve() -> Self {
-        let mut args = std::env::args().skip(1);
-        while let Some(arg) = args.next() {
-            if let Some(value) = arg.strip_prefix("--role=") {
-                return Self::from_name(value);
-            }
-            if arg == "--role" {
-                if let Some(value) = args.next() {
-                    return Self::from_name(&value);
-                }
-            }
+        if let Some(value) = cli_option("role") {
+            return Self::from_name(&value);
         }
         if let Ok(value) = std::env::var("SEIRAN_ROLE") {
             if !value.is_empty() {
@@ -202,11 +199,50 @@ fn spawn_signal_handler(shutdown: CancellationToken) {
     });
 }
 
-fn env_port(key: &str, default: u16) -> u16 {
-    std::env::var(key)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(default)
+/// 起動オプション `--name=value` / `--name value` の値を返す（最初に現れたもの）。
+fn cli_option(name: &str) -> Option<String> {
+    find_option(std::env::args().skip(1), name)
+}
+
+fn find_option(args: impl IntoIterator<Item = String>, name: &str) -> Option<String> {
+    let flag = format!("--{name}");
+    let with_eq = format!("--{name}=");
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if let Some(value) = arg.strip_prefix(&with_eq) {
+            return Some(value.to_string());
+        }
+        if arg == flag {
+            return args.next();
+        }
+    }
+    None
+}
+
+const DEFAULT_PORT: u16 = 3000;
+
+/// HTTP の待受ポート。`--port` > `PORT` > 既定 3000 の順。
+/// 指定されているのに数値として読めない場合は、黙って別のポートで動き出すと前段の
+/// ロードバランサーと食い違ったまま気付けないため、起動を止める。
+fn listen_port() -> Result<u16, Box<dyn std::error::Error>> {
+    resolve_port(cli_option("port"), std::env::var("PORT").ok())
+}
+
+fn resolve_port(
+    cli: Option<String>,
+    env: Option<String>,
+) -> Result<u16, Box<dyn std::error::Error>> {
+    if let Some(value) = cli {
+        return value
+            .parse()
+            .map_err(|_| format!("--port の値 '{value}' はポート番号として読めません").into());
+    }
+    match env.filter(|s| !s.is_empty()) {
+        Some(value) => value
+            .parse()
+            .map_err(|_| format!("PORT の値 '{value}' はポート番号として読めません").into()),
+        None => Ok(DEFAULT_PORT),
+    }
 }
 
 /// ログ・パニックフック・TLS 実装・`.env` を初期化する。
@@ -333,7 +369,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             seiran_api::spawn_startup_tasks(&state);
             seiran_api::spawn_gc_tasks(&state);
             seiran_api::handlers::scheduled_posts::spawn_scheduled_post_task(&state);
-            serve(seiran_api::router(state), env_port("PORT", 3000), shutdown).await?;
+            serve(seiran_api::router(state), listen_port()?, shutdown).await?;
         }
         Role::Federation => {
             let state = seiran_federation_inbox::init_state(
@@ -346,7 +382,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             serve(
                 seiran_federation_inbox::router(state),
-                env_port("FEDERATION_INBOX_PORT", 3001),
+                listen_port()?,
                 shutdown,
             )
             .await?;
@@ -517,7 +553,44 @@ async fn run_all(shared: SharedResources) -> Result<(), Box<dyn std::error::Erro
 
     // パスが衝突しないため単一ポートに合流できる
     let app = seiran_api::router(api_state).merge(seiran_federation_inbox::router(inbox_state));
-    serve(app, env_port("PORT", 3000), shutdown).await?;
+    serve(app, listen_port()?, shutdown).await?;
     let _ = tokio::join!(worker, firehose);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn find_option_accepts_both_forms() {
+        assert_eq!(
+            find_option(args(&["--role", "api", "--port=4000"]), "port").as_deref(),
+            Some("4000")
+        );
+        assert_eq!(
+            find_option(args(&["--port", "4001", "--role=api"]), "port").as_deref(),
+            Some("4001")
+        );
+        assert_eq!(
+            find_option(args(&["--role=api"]), "role").as_deref(),
+            Some("api")
+        );
+        assert_eq!(find_option(args(&["--role", "api"]), "port"), None);
+    }
+
+    #[test]
+    fn port_precedence_is_cli_then_env_then_default() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(resolve_port(None, None).unwrap(), 3000);
+        assert_eq!(resolve_port(None, s("")).unwrap(), 3000);
+        assert_eq!(resolve_port(None, s("4000")).unwrap(), 4000);
+        assert_eq!(resolve_port(s("5000"), s("4000")).unwrap(), 5000);
+        assert!(resolve_port(s("abc"), None).is_err());
+        assert!(resolve_port(None, s("70000")).is_err());
+    }
 }
