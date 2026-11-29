@@ -1,11 +1,10 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ActorSuggestion, Note, PostSearchConditions, getErrorMessage } from "../api/client";
-import DisplayName from "../components/common/DisplayName";
 import Tabs from "../components/common/Tabs";
 import AppShell from "../components/layout/AppShell";
-import Avatar from "../components/note/Avatar";
+import UserListRow from "../components/note/UserListRow";
 import NoteList from "../components/note/NoteList";
 import NotificationsPanel from "../components/right/NotificationsPanel";
 import SearchConditionsField, {
@@ -16,7 +15,6 @@ import SearchConditionsField, {
 import { useRightPane } from "../contexts/RightPaneContext";
 import { useInfiniteScrollSentinel } from "../hooks/useInfiniteScrollSentinel";
 import { useIsMobileViewport } from "../hooks/useIsNarrowViewport";
-import { profilePath } from "../lib/format";
 import panel from "../components/common/Panel.module.css";
 import rp from "../components/right/RightPanels.module.css";
 import listStyles from "../components/right/FollowListPanel.module.css";
@@ -440,15 +438,16 @@ function UserResults({ request }: { request: UserRequest | null }) {
       ) : (
         <div className={listStyles.list}>
           {users.map((u) => (
-            <Link key={u.actor_id} to={profilePath(u.username, u.domain)} className={listStyles.row}>
-              <Avatar url={u.avatar_url} name={u.display_name || u.username} size={40} />
-              <div className={listStyles.names}>
-                <span className={listStyles.displayName}>
-                  <DisplayName name={u.display_name} fallback={u.username} emojis={u.emojis} />
-                </span>
-                <span className={listStyles.acct}>{u.target}</span>
-              </div>
-            </Link>
+            <UserListRow
+              key={u.actor_id}
+              actorId={u.actor_id}
+              username={u.username}
+              domain={u.domain}
+              displayName={u.display_name}
+              avatarUrl={u.avatar_url}
+              emojis={u.emojis}
+              acct={u.target}
+            />
           ))}
         </div>
       )}
