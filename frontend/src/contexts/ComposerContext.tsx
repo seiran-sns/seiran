@@ -52,6 +52,7 @@ export function ComposerProvider({ children }: { children: React.ReactNode }) {
       {children}
       <Modal
         open={state !== null}
+        compact
         onClose={close}
         title={state?.mode === "reply"
           ? t("home:postComposer.replyModalTitle")

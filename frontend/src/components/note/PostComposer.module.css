@@ -4,6 +4,17 @@
   min-width: 0;
 }
 
+/* 余白（--composer-g。ホームの上部フォームなら .composerWrap、ダイアログなら Modal の .body が
+ * 持つ左右padding）を0まで詰める幅では、本文入力欄だけ画面いっぱいに使い、ほかの行（返信先・
+ * ボタン・添付）には最低8pxの余白を残す。 */
+.form > :not(.editorSlot) {
+  margin-inline: clamp(0px, 8px - var(--composer-g, 16px), 8px);
+}
+
+.editorSlot {
+  min-width: 0;
+}
+
 .replyBanner {
   display: flex;
   flex-direction: column;

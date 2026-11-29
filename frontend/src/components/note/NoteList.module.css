@@ -43,7 +43,7 @@
 
 /* 同じポストのリポストの連続を重ねたまとまり（CardStack）。余白は NoteCard(.card) の分を持つ。 */
 .stack {
-  margin: 12px 12px 0;
+  margin: 12px clamp(0px, (100vw - 576px) / 2, 12px) 0;
 }
 
 /* 重ねたカードの入れ物。中の NoteCard を一番高いカードの高さまで伸ばす。 */

@@ -1,5 +1,8 @@
 .composerWrap {
-  padding: 16px;
+  /* 幅が600pxを切ったら、左右paddingを16→0pxへ詰める（600→568px）。本文入力欄を画面いっぱいに
+   * 使うため。ほかの行の余白はPostComposer側が--composer-gを見て最低8px残す。 */
+  --composer-g: clamp(0px, (100vw - 568px) / 2, 16px);
+  padding: 16px var(--composer-g);
   border-bottom: 8px solid var(--bg);
   border-bottom: 1px solid var(--border);
 }

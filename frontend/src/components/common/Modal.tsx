@@ -8,10 +8,12 @@ interface ModalProps {
   onClose: () => void;
   title?: string;
   children: ReactNode;
+  /** 狭い画面で、ダイアログ外側の余白→内側の余白の順に詰めて中身を広く使う（投稿ダイアログ向け）。 */
+  compact?: boolean;
 }
 
 /** ダイアログ駆動 UI の基盤モーダル（オーバーレイクリック・Esc で閉じる）。 */
-export default function Modal({ open, onClose, title, children }: ModalProps) {
+export default function Modal({ open, onClose, title, children, compact }: ModalProps) {
   const { t } = useTranslation();
   useEffect(() => {
     if (!open) return;
@@ -28,7 +30,7 @@ export default function Modal({ open, onClose, title, children }: ModalProps) {
   // 作るスタッキングコンテキストに閉じ込められると z-index が効かず、他のポップオーバーの裏に
   // 隠れたり逆にヘッダー等の上に埋もれずかぶさったりするため、body 直下へポータルして描画する。
   return createPortal(
-    <div className={styles.overlay} onClick={onClose}>
+    <div className={`${styles.overlay} ${compact ? styles.compact : ""}`} onClick={onClose}>
       <div
         className={styles.dialog}
         role="dialog"
