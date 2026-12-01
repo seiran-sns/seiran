@@ -19,6 +19,10 @@ use axum::{
 /// Ariaはここに`emojis`がある場合だけ`POST /api/emojis`を呼ぶ。
 pub async fn endpoints() -> Json<Vec<&'static str>> {
     Json(vec![
+        "admin/emoji/add",
+        "admin/emoji/list",
+        "admin/emoji/list-remote",
+        "admin/show-users",
         "announcements",
         "ap/show",
         "drive/files",
@@ -221,8 +225,7 @@ pub struct FollowingBody {
 #[serde(rename_all = "camelCase")]
 pub struct NotesReactionsBody {
     pub note_id: String,
-    /// 本家 Misskey は省略可能（全種別対象）だが、seiran側の集計実装は単一絵文字指定が
-    /// 前提のため、省略時は空配列を返す（`notes_reactions` 内のコメント参照）。
+    /// 省略すると全種別のリアクションを返す（本家 Misskey と同じ）。
     #[serde(rename = "type")]
     pub reaction_type: Option<String>,
     pub limit: Option<i64>,
@@ -1169,7 +1172,8 @@ pub async fn users_followers(
     follow_relations(&state, me, body, FollowDirection::Followers).await
 }
 
-/// POST /api/notes/reactions — 指定リアクション種別を付けたユーザー一覧（Misskey互換、#81）。
+/// POST /api/notes/reactions — リアクションを付けたユーザー一覧（Misskey互換、#81）。
+/// `type` を指定するとその種別だけ、省略すると全種別を返す。
 /// Ariaで絵文字リアクションを長押しした際に呼ばれる。カスタムAPI
 /// `GET /api/notes/:id/reactions/:content/actors`（`handlers::notes::reaction_actors`）と
 /// 同じ `actors_for_reaction` を使う。投稿の可視性チェックも同様。
@@ -1188,14 +1192,11 @@ pub async fn notes_reactions(
         .map_err(internal)?
         .ok_or(ApiError::NotFound("NOTE_NOT_FOUND"))?;
 
-    let Some(reaction_type) = body.reaction_type else {
-        return Ok(Json(vec![]));
-    };
     let limit = body.limit.unwrap_or(10).clamp(1, 100);
 
     let actors = state
         .reactions
-        .actors_for_reaction(note_id, &reaction_type, my_actor_id, limit)
+        .actors_for_reaction(note_id, body.reaction_type.as_deref(), my_actor_id, limit)
         .await
         .map_err(internal)?;
 
@@ -1216,7 +1217,7 @@ pub async fn notes_reactions(
                     },
                     &state.local_domain,
                 ),
-                kind: reaction_type.clone(),
+                kind: a.content,
             })
             .collect(),
     ))

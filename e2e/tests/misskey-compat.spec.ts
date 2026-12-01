@@ -108,6 +108,120 @@ test("Misskey互換API: Aria形式のローカルカスタム絵文字でリア�
   }
 });
 
+test("Misskey互換API: admin/emoji/add・list と admin/show-users が権限どおりに使える", async ({
+  request,
+}) => {
+  const s3 = await startStubS3Server();
+  let providerId: string | null = null;
+  let adminToken: string | null = null;
+  try {
+    const user = await registerUserViaApi(request, "e2emkadminemoji");
+    adminToken = await loginViaApi(request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    const adminAuth = { Authorization: `Bearer ${adminToken}` };
+
+    const providerRes = await request.post("/api/admin/storage-providers", {
+      headers: adminAuth,
+      data: {
+        name: `e2e-misskey-admin-emoji-${Date.now()}`,
+        endpoint: s3.url,
+        bucket: "e2e-test",
+        access_key: "stub",
+        secret_key: "stub",
+        public_url: `${s3.url}/e2e-test`,
+      },
+    });
+    expect(providerRes.ok(), await providerRes.text()).toBeTruthy();
+    providerId = (await providerRes.json()).id;
+
+    const uploadRes = await request.post("/api/drive/files/create", {
+      headers: adminAuth,
+      multipart: {
+        file: { name: "emoji.png", mimeType: "image/png", buffer: MINIMAL_PNG },
+        media_type: "emoji",
+      },
+    });
+    expect(uploadRes.ok(), await uploadRes.text()).toBeTruthy();
+    const uploaded = await uploadRes.json();
+
+    // 権限のない一般ユーザーは使えない。
+    const denied = await request.post("/api/admin/emoji/add", {
+      headers: { Authorization: `Bearer ${user.token}` },
+      data: { name: "e2edenied", fileId: uploaded.id },
+    });
+    expect(denied.status()).toBe(403);
+    const deniedUsers = await request.post("/api/admin/show-users", {
+      headers: { Authorization: `Bearer ${user.token}` },
+      data: { state: "adminOrModerator", origin: "local" },
+    });
+    expect(deniedUsers.status()).toBe(403);
+
+    const name = `mkadd${Date.now().toString(36)}`;
+    const addRes = await request.post("/api/admin/emoji/add", {
+      headers: adminAuth,
+      data: {
+        name,
+        fileId: uploaded.id,
+        category: "e2e",
+        aliases: ["alias1", "alias2"],
+        license: "CC0",
+      },
+    });
+    expect(addRes.ok(), await addRes.text()).toBeTruthy();
+    expect(await addRes.json()).toEqual({ id: expect.any(String) });
+
+    const dup = await request.post("/api/admin/emoji/add", {
+      headers: adminAuth,
+      data: { name, fileId: uploaded.id },
+    });
+    expect(dup.status()).toBe(409);
+
+    const listRes = await request.post("/api/admin/emoji/list", {
+      headers: adminAuth,
+      data: { query: name, limit: 100 },
+    });
+    expect(listRes.ok(), await listRes.text()).toBeTruthy();
+    const listed = await listRes.json();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toEqual(
+      expect.objectContaining({
+        name,
+        host: null,
+        category: "e2e",
+        aliases: ["alias1", "alias2"],
+        license: "CC0",
+      }),
+    );
+
+    const usersRes = await request.post("/api/admin/show-users", {
+      headers: adminAuth,
+      data: { state: "adminOrModerator", origin: "local", limit: 100 },
+    });
+    expect(usersRes.ok(), await usersRes.text()).toBeTruthy();
+    const users = await usersRes.json();
+    expect(users.map((u: { username: string }) => u.username)).toContain(
+      ADMIN_USERNAME,
+    );
+    expect(users.map((u: { username: string }) => u.username)).not.toContain(
+      "e2emkadminemoji",
+    );
+
+    const remoteRes = await request.post("/api/admin/emoji/list-remote", {
+      headers: adminAuth,
+      data: { query: "nonexistent-e2e", host: "example.invalid" },
+    });
+    expect(remoteRes.ok(), await remoteRes.text()).toBeTruthy();
+    expect(await remoteRes.json()).toEqual([]);
+  } finally {
+    if (providerId && adminToken) {
+      await request.patch(`/api/admin/storage-providers/${providerId}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        data: { is_active: false },
+      });
+    }
+    await s3.close();
+  }
+});
+
 test("Misskey互換API: リポストのnotes/showでrenoteに元ノート本体が埋め込まれる（#74）", async ({ request }) => {
   const alice = await registerUserViaApi(request, "e2emkrenotea");
   const bob = await registerUserViaApi(request, "e2emkrenoteb");

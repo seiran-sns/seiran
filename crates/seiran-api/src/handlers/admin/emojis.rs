@@ -156,37 +156,53 @@ pub async fn create_emoji(
     State(state): State<AppState>,
     Json(req): Json<CreateEmojiRequest>,
 ) -> Result<Json<EmojiResponse>, ApiError> {
-    validate_shortcode(&req.shortcode)?;
-    if let Some(ref c) = req.category {
+    let row = register_emoji(
+        &state,
+        &req.shortcode,
+        &req.media_file_id,
+        req.category.as_deref(),
+        req.tags.as_deref().unwrap_or(&[]),
+        req.license.as_deref(),
+    )
+    .await?;
+    Ok(Json(row.into()))
+}
+
+/// カスタム絵文字を登録する（`POST /api/admin/emojis` と Misskey 互換 `admin/emoji/add` 共通）。
+/// 検証・正規化・一意制約違反の変換をここに集約する。
+pub(crate) async fn register_emoji(
+    state: &AppState,
+    shortcode: &str,
+    media_file_id: &str,
+    category: Option<&str>,
+    tags: &[String],
+    license: Option<&str>,
+) -> Result<EmojiRow, ApiError> {
+    validate_shortcode(shortcode)?;
+    if let Some(c) = category {
         validate_category(c)?;
     }
 
-    let media_file_id: i64 = req
-        .media_file_id
+    let media_file_id: i64 = media_file_id
         .parse()
         .map_err(|_| ApiError::BadRequest("INVALID_MEDIA_FILE_ID".to_owned()))?;
 
-    let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]))?;
-    let license = match req.license {
-        Some(ref l) => Some(normalize_license(l)?),
-        None => None,
-    };
+    let tags = normalize_tags(tags)?;
+    let license = license.map(normalize_license).transpose()?;
     let id = generate_snowflake_id(Utc::now());
 
-    let row = state
+    state
         .emojis
         .insert(
             id,
-            &req.shortcode,
+            shortcode,
             media_file_id,
-            req.category.as_deref(),
+            category,
             &tags,
             license.as_deref(),
         )
         .await
-        .map_err(map_emoji_db_error)?;
-
-    Ok(Json(row.into()))
+        .map_err(map_emoji_db_error)
 }
 
 /// PATCH /api/admin/emojis/:id — カテゴリ・タグ・ライセンスを更新する（#49, #63）。

@@ -240,6 +240,7 @@ async fn to_create_request(
         sensitive_attachment_ids,
         deliver_to_fedi: None,
         deliver_to_bsky: None,
+        local_only: None,
         renote_id: None,
         reply_to_id: params.in_reply_to_id,
         quote_of_id: params.quoted_status_id,
@@ -419,6 +420,7 @@ fn empty_create_request() -> CreateNoteRequest {
         sensitive_attachment_ids: None,
         deliver_to_fedi: None,
         deliver_to_bsky: None,
+        local_only: None,
         renote_id: None,
         reply_to_id: None,
         quote_of_id: None,
@@ -491,7 +493,7 @@ pub async fn favourited_by(
     let limit = page.page(40, 80).limit;
     let actors = state
         .reactions
-        .actors_for_reaction(post_id, FAVOURITE_REACTION, viewer, limit)
+        .actors_for_reaction(post_id, Some(FAVOURITE_REACTION), viewer, limit)
         .await
         .map_err(internal)?;
     let ids: Vec<i64> = actors.iter().map(|a| a.id).collect();
