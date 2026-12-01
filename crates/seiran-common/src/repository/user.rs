@@ -148,6 +148,15 @@ pub trait UserRepository: Send + Sync {
         limit: i64,
     ) -> Result<Vec<AdminUserRow>, sqlx::Error>;
 
+    /// 指定ロールのユーザーのローカルアクターIDを ID 昇順で返す（Misskey 互換
+    /// `admin/show-users` 用）。
+    async fn list_local_actor_ids_by_roles(
+        &self,
+        roles: &[String],
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<i64>, sqlx::Error>;
+
     /// アカウントの凍結状態を更新する（実体は対応するローカル `actors.suspended_at`）。
     /// admin・moderator は凍結しない（`ActorRepository::set_suspended` と同じ）。
     async fn set_suspended(
@@ -410,6 +419,27 @@ impl UserRepository for PgUserRepository {
         .bind(after_id)
         .bind(pattern)
         .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn list_local_actor_ids_by_roles(
+        &self,
+        roles: &[String],
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<i64>, sqlx::Error> {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT a.id
+             FROM users u
+             JOIN actors a ON a.user_id = u.id AND a.actor_type::text = 'local'
+             WHERE u.role::text = ANY($1)
+             ORDER BY a.id
+             LIMIT $2 OFFSET $3",
+        )
+        .bind(roles)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
     }

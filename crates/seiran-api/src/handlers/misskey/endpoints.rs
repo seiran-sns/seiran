@@ -19,6 +19,10 @@ use axum::{
 /// Ariaはここに`emojis`がある場合だけ`POST /api/emojis`を呼ぶ。
 pub async fn endpoints() -> Json<Vec<&'static str>> {
     Json(vec![
+        "admin/emoji/add",
+        "admin/emoji/list",
+        "admin/emoji/list-remote",
+        "admin/show-users",
         "announcements",
         "ap/show",
         "drive/files",

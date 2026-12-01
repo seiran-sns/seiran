@@ -195,6 +195,19 @@ fn admin_routes(state: &AppState) -> Router<AppState> {
             "/api/admin/emojis/remote/import",
             post(handlers::admin::remote_emojis::import_remote_emoji),
         )
+        // Misskey 互換の絵文字管理（絵文字登録ボット等の外部ツール用）。
+        .route(
+            "/api/admin/emoji/list",
+            post(handlers::misskey::admin::emoji_list),
+        )
+        .route(
+            "/api/admin/emoji/list-remote",
+            post(handlers::misskey::admin::emoji_list_remote),
+        )
+        .route(
+            "/api/admin/emoji/add",
+            post(handlers::misskey::admin::emoji_add),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             middleware::emoji_admin_only,
@@ -253,6 +266,11 @@ fn admin_routes(state: &AppState) -> Router<AppState> {
         .route(
             "/api/admin/actors/:id/role",
             post(handlers::admin::actors::change_actor_role),
+        )
+        // Misskey 互換。管理者・モデレーターの判別用（絵文字登録ボット等）。
+        .route(
+            "/api/admin/show-users",
+            post(handlers::misskey::admin::show_users),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
