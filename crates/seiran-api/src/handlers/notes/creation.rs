@@ -527,6 +527,9 @@ fn decide_delivery_targets(
         let has_bsky_recipient = recipient_actors.iter().any(|a| a.actor_type == "bsky");
         return (has_fedi_recipient, has_bsky_recipient);
     }
+    if req.local_only == Some(true) {
+        return (false, false);
+    }
     let deliver_fedi = req.deliver_to_fedi.unwrap_or(true) && reply_ctx.deliver_fedi_allowed;
     let mut deliver_bsky = req.deliver_to_bsky.unwrap_or(true) && reply_ctx.deliver_bsky_allowed;
     // Misskey互換API保護: Bsky はプロトコル上 followers_only（フォロワー限定）投稿を配信できない。

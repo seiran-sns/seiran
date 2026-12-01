@@ -21,6 +21,10 @@ pub struct CreateNoteRequest {
     pub attachment_ids: Option<Vec<String>>,
     pub deliver_to_fedi: Option<bool>,
     pub deliver_to_bsky: Option<bool>,
+    /// 連合しない投稿（Misskey 本家の`localOnly`）。`true` なら `deliver_to_fedi`・
+    /// `deliver_to_bsky` の指定に関わらずどちらにも配送しない（このサーバー内でだけ見える）。
+    #[serde(alias = "localOnly")]
+    pub local_only: Option<bool>,
     /// リポスト元のポスト ID（指定時はリポスト投稿として処理）。Misskey本家の`renoteId`も
     /// エイリアスとして受け付ける（Misskey APIクライアント対応）。
     #[serde(alias = "renoteId")]
@@ -759,6 +763,13 @@ mod create_note_request_tests {
         let mut r: CreateNoteRequest = serde_json::from_value(body).unwrap();
         r.normalize_misskey_quote();
         r
+    }
+
+    #[test]
+    fn misskey_local_only_is_accepted() {
+        let r = req(serde_json::json!({ "text": "hi", "localOnly": true }));
+        assert_eq!(r.local_only, Some(true));
+        assert_eq!(req(serde_json::json!({ "text": "hi" })).local_only, None);
     }
 
     #[test]
