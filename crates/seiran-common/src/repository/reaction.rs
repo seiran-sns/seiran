@@ -51,6 +51,9 @@ pub struct ReactorInfo {
     /// Misskey互換API（`POST /api/notes/reactions`）の`id`/`createdAt`用（`reactions.id`/`created_at`）。
     pub reaction_id: i64,
     pub reaction_created_at: chrono::DateTime<chrono::Utc>,
+    /// 付けたリアクションの種別（`reactions.content`）。`content` を絞らずに引いたときに、
+    /// どの種別かを区別するために返す。
+    pub content: String,
 }
 
 /// 記録するリアクション1件（`ReactionRepository::upsert`の入力）。
@@ -173,7 +176,9 @@ pub trait ReactionRepository: Send + Sync {
         -> Result<Vec<NoteUpdateTarget>, sqlx::Error>;
 
     /// 指定 (post_id, content) にリアクションを付けたアクターを新しい順に返す
-    /// （リアクションチップのホバーポップオーバー「誰が付けたか」一覧用）。件数
+    /// （リアクションチップのホバーポップオーバー「誰が付けたか」一覧用）。`content` が
+    /// `None` なら種別で絞らず、すべての種別を対象にする（Misskey 互換 `notes/reactions` の
+    /// `type` 省略時）。件数
     /// （`note_extras::reaction_counts_for_posts`）と同じく、ブリッジ関係の投稿へのリアクションも
     /// 含め、ブリッジユーザーと実ユーザーの両方が付けていれば実ユーザーの1件にまとめる。
     /// `viewer_actor_id` がミュート・ブロックしているアクターは除外する
@@ -181,7 +186,7 @@ pub trait ReactionRepository: Send + Sync {
     async fn actors_for_reaction(
         &self,
         post_id: i64,
-        content: &str,
+        content: Option<&str>,
         viewer_actor_id: Option<i64>,
         limit: i64,
     ) -> Result<Vec<ReactorInfo>, sqlx::Error>;
@@ -383,7 +388,7 @@ impl ReactionRepository for PgReactionRepository {
     async fn actors_for_reaction(
         &self,
         post_id: i64,
-        content: &str,
+        content: Option<&str>,
         viewer_actor_id: Option<i64>,
         limit: i64,
     ) -> Result<Vec<ReactorInfo>, sqlx::Error> {
@@ -391,13 +396,13 @@ impl ReactionRepository for PgReactionRepository {
             "SELECT a.id, a.username, a.domain, a.actor_type::text AS actor_type, a.display_name,
                     COALESCE(rtrim(asp.public_url, '/') || '/' || amf.storage_key, a.avatar_url) AS avatar_url,
                     a.emoji_map,
-                    r.id AS reaction_id, r.created_at AS reaction_created_at
+                    r.id AS reaction_id, r.created_at AS reaction_created_at, r.content
              FROM (
-                 SELECT DISTINCT ON (COALESCE(a.bridge_real_actor_id, a.id)) a.id AS actor_id, r.id, r.created_at
+                 SELECT DISTINCT ON (COALESCE(a.bridge_real_actor_id, a.id)) a.id AS actor_id, r.id, r.created_at, r.content
                  FROM unnest(bridge_group_post_ids($1)) AS g(member_id)
                  JOIN reactions r ON r.post_id = g.member_id
                  JOIN actors a ON a.id = r.actor_id
-                 WHERE r.content = $2
+                 WHERE ($2::text IS NULL OR r.content = $2)
                  ORDER BY COALESCE(a.bridge_real_actor_id, a.id), (a.bridge_real_actor_id IS NOT NULL), r.created_at DESC
              ) r
              JOIN actors a ON a.id = r.actor_id

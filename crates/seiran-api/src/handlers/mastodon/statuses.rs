@@ -493,7 +493,7 @@ pub async fn favourited_by(
     let limit = page.page(40, 80).limit;
     let actors = state
         .reactions
-        .actors_for_reaction(post_id, FAVOURITE_REACTION, viewer, limit)
+        .actors_for_reaction(post_id, Some(FAVOURITE_REACTION), viewer, limit)
         .await
         .map_err(internal)?;
     let ids: Vec<i64> = actors.iter().map(|a| a.id).collect();

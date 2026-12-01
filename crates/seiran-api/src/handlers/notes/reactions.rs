@@ -79,7 +79,7 @@ pub async fn reaction_actors(
 
     let actors = state
         .reactions
-        .actors_for_reaction(note_id, &content, my_actor_id, REACTION_ACTORS_LIMIT)
+        .actors_for_reaction(note_id, Some(&content), my_actor_id, REACTION_ACTORS_LIMIT)
         .await
         .unwrap_or_default();
 

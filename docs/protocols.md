@@ -752,6 +752,8 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **`users/lists/push`・`pull`**（ユーザーメニューの「リストに追加」）: `handlers::lists::add_member`・`remove_member` をそのまま呼び、成功を `204` に整形するだけ。`userId` はアクターID（`AddMemberRequest.actor_id`）として渡し、`target` 文字列の解決を経由しない。所有者以外・上限超過などのエラーはカスタム API と同じコードで返る。
 
+**`notes/reactions`**: `type` を指定するとその種別を付けたユーザーだけ、省略すると全種別のユーザーを返す（本家 Misskey と同じ）。どちらも `ReactionRepository::actors_for_reaction`（カスタム API のホバー一覧と共通）を使い、各要素の `type` は付けたリアクションの種別。`untilId`/`sinceId` によるページングは未対応で、`limit`（既定10、最大100）までを返す。
+
 **`users/reactions`**: `reactions_by_actor_for_feed`（カスタム API と共通、可視性フィルタ済み）でリアクション一覧を取り、対象ノートを `fetch_referenced_notes` で埋め込む。対象ノートが取れない行は除外する。`note` を持つ `MisskeyUserReaction` を使う（`notes/reactions` 用の `MisskeyNoteReaction` とは別）。
 
 **`notes/reactions`**: `type` 省略時は空配列（集計が単一絵文字指定前提のため）。`notes/reactions/create` の `reaction` はそのまま `validate_reaction_content` に渡す（内部表現が Misskey と同じ `:shortcode@.:` なので変換不要。リモートホスト付きはホストを捨てて同名のローカル絵文字として扱う）。
