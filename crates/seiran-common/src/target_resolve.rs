@@ -91,7 +91,20 @@ async fn resolve_fedi(ctx: &TargetResolveContext<'_>, target: &str) -> Result<Ac
                 target
             )));
         }
-        ctx.ap_client.resolve_webfinger(parts[0], parts[1]).await?
+        match ctx.ap_client.resolve_webfinger(parts[0], parts[1]).await {
+            Ok(uri) => uri,
+            // 相手サーバーが一時的に WebFinger に応じなくても、取り込み済みのリモートユーザーなら
+            // 保存済みの行をそのまま使う（開く・リスト追加を止めないため）。
+            Err(e) => {
+                return ctx
+                    .actors
+                    .find_by_username_domain(parts[0], parts[1])
+                    .await
+                    .map_err(|e| ApError::Other(format!("DBエラー: {}", e)))?
+                    .filter(|a| a.actor_type != "local")
+                    .ok_or(e);
+            }
+        }
     };
 
     // target_uri が自ドメイン（`https://{local_domain}/users/{username}`）を指す場合、
