@@ -746,7 +746,7 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **`notes/polls/vote`**: カスタム API の `vote_poll` に `option_indexes: vec![choice]` として委譲し、204 を返す（Misskey は複数選択でも1回に1つの `choice` を送る）。
 
-**`ap/show`**: 「ほかのアカウントで開く」。「開く」機能と共通の `open_target::resolve_open_target` で `uri`（AP ID・URL・`@user@host`・AT URI 等。未取得なら取り込む）を解決し、`{"type": "Note"|"User", "object": {...}}`（`ApShowResponse`）で返す。
+**`ap/show`**: 「ほかのアカウントで開く」。「開く」機能と共通の `open_target::resolve_open_target` で `uri`（AP ID・URL・`@user@host`・AT URI 等。未取得なら取り込む）を解決し、`{"type": "Note"|"User", "object": {...}}`（`ApShowResponse`）で返す。`@user@host` の WebFinger が失敗しても、取り込み済みのリモートユーザーなら保存済みの行を返す（「開く」・リスト追加も同じ解決を通る）。
 
 **`users/lists/list`・`show`、`notes/user-list-timeline`**: カスタム API と同じ `ListRepository` と公開範囲チェック（非公開リストは所有者のみ、`NO_SUCH_LIST`）。`list` は `userId` 指定時はその人の公開リスト、省略時は自分の全リスト。`userIds` は0件でも `[]` を返す（misskey_dart が直接キャストする）。リストを開いた画面は `show` と `user-list-timeline` の両方を呼ぶ。
 
