@@ -161,6 +161,14 @@ pub struct PrevApReaction {
     pub emoji_url: Option<String>,
 }
 
+/// `Job::BskyImageVariant` が作る変換版の用途。Bsky の blob 上限と最大寸法が用途で決まる。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BskyImageKind {
+    Post,
+    Avatar,
+    Banner,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Job {
     /// 新規フォローされたアクターの過去ログ（最大300件）を取得・保存する
@@ -185,6 +193,14 @@ pub enum Job {
     /// Bsky公式動画パイプライン（app.bsky.video.uploadVideo）の完了待ち。
     /// getJobStatusを1回叩き、未完了ならErrを返してリトライさせる。
     BskyVideoPoll { media_file_id: i64 },
+
+    /// Bsky の blob 上限（投稿画像 2MB、アバター・バナー 1MB）を超える保存画像から、Bsky に載せる
+    /// 分だけの lossy WebP を作る（`media_bsky_variants`）。完了したらアバター・バナーは
+    /// プロフィールを再コミットする。
+    BskyImageVariant {
+        media_file_id: i64,
+        kind: BskyImageKind,
+    },
 
     /// リスト機能（#63）: list-relay 仮想アクターによる代理フォロー/アンフォローの同期。
     /// `want_follow: true` はリストへの初回参照時、`false` は参照が0件になった時に積む
@@ -550,6 +566,10 @@ mod tests {
                 commit_type: "create_post".into(),
             },
             Job::BskyVideoPoll { media_file_id: 9 },
+            Job::BskyImageVariant {
+                media_file_id: 9,
+                kind: BskyImageKind::Post,
+            },
             Job::BskyPostCommitDeferred {
                 actor_id: 1,
                 post_id: 2,

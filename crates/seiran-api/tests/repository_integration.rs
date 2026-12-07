@@ -813,6 +813,222 @@ async fn deleted_post_media_is_kept_for_grace_period_then_orphaned() {
     );
 }
 
+/// Bsky 向けの変換版: 状態は `pending` → `ready` / `failed` にだけ進む。`ready` の変換版は
+/// プロフィール材料（アバター・バナー）と `getBlob` の引き当てに使われ、保存画像が上限以下なら
+/// 変換版があっても保存画像のままにする。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn bsky_variant_is_used_for_oversize_profile_images_only_when_ready() {
+    use seiran_common::repository::media_bsky_variant::{self, ReadyVariant};
+
+    let pool = test_db_pool().await;
+    let actor = create_fixture_local_actor(&pool, "rvar").await;
+    let provider_id: i64 = sqlx::query_scalar(
+        "WITH existing AS (SELECT id FROM storage_providers WHERE name = 'integration-test'),
+              inserted AS (
+                  INSERT INTO storage_providers (name, endpoint, bucket, access_key, secret_key, public_url, is_active)
+                  SELECT 'integration-test', 'https://s3.integration-test.invalid', 'test', 'test', 'test',
+                         'https://media.integration-test.invalid', false
+                  WHERE NOT EXISTS (SELECT 1 FROM existing)
+                  RETURNING id
+              )
+         SELECT id FROM inserted UNION ALL SELECT id FROM existing",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let media_id = seiran_common::generate_snowflake_id(chrono::Utc::now());
+    let stored_sha = format!("{:0>64}", media_id);
+    sqlx::query(
+        "INSERT INTO media_files (id, storage_provider_id, sha256, size, storage_key)
+         VALUES ($1, $2, $3, 1500000, $4)",
+    )
+    .bind(media_id)
+    .bind(provider_id)
+    .bind(&stored_sha)
+    .bind(format!("test/{media_id}.webp"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE actors SET avatar_media_id = $1, banner_media_id = $1 WHERE id = $2")
+        .bind(media_id)
+        .bind(actor)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // 変換版が無い・pending の間は保存画像の blob のまま。
+    let material = seiran_common::repository::actor::atp_profile_material(&pool, actor)
+        .await
+        .unwrap();
+    assert_eq!(material.avatar_sha256.as_deref(), Some(stored_sha.as_str()));
+    assert!(media_bsky_variant::insert_pending(&pool, media_id)
+        .await
+        .unwrap());
+    assert!(
+        !media_bsky_variant::insert_pending(&pool, media_id)
+            .await
+            .unwrap(),
+        "登録済みなら新規ではない"
+    );
+    let material = seiran_common::repository::actor::atp_profile_material(&pool, actor)
+        .await
+        .unwrap();
+    assert_eq!(material.banner_sha256.as_deref(), Some(stored_sha.as_str()));
+    assert_eq!(
+        media_bsky_variant::actors_using_as_profile_image(&pool, media_id)
+            .await
+            .unwrap(),
+        vec![actor]
+    );
+
+    let variant_sha = format!("{:f>64}", media_id);
+    let variant = ReadyVariant {
+        sha256: &variant_sha,
+        size: 900_000,
+        mime_type: "image/webp",
+        width: 600,
+        height: 600,
+        storage_provider_id: provider_id,
+        storage_key: "bsky-variants/test.webp",
+    };
+    assert!(media_bsky_variant::mark_ready(&pool, media_id, &variant)
+        .await
+        .unwrap());
+    assert!(
+        !media_bsky_variant::mark_ready(&pool, media_id, &variant)
+            .await
+            .unwrap(),
+        "ready の行は上書きしない"
+    );
+    media_bsky_variant::mark_failed(&pool, media_id)
+        .await
+        .unwrap();
+    let rows = media_bsky_variant::find_many(&pool, &[media_id])
+        .await
+        .unwrap();
+    assert_eq!(
+        rows[0].status, "ready",
+        "failed への更新は pending のときだけ"
+    );
+
+    let material = seiran_common::repository::actor::atp_profile_material(&pool, actor)
+        .await
+        .unwrap();
+    assert_eq!(
+        material.avatar_sha256.as_deref(),
+        Some(variant_sha.as_str())
+    );
+    assert_eq!(material.avatar_size, Some(900_000));
+    assert_eq!(material.banner_mime_type.as_deref(), Some("image/webp"));
+    let (_, url) = media_bsky_variant::public_location_by_sha256(&pool, &variant_sha)
+        .await
+        .unwrap()
+        .expect("getBlob が変換版を引ける");
+    assert!(url.ends_with("/bsky-variants/test.webp"));
+
+    // 保存画像が上限以下なら、変換版があっても使わない。
+    sqlx::query("UPDATE media_files SET size = 800000 WHERE id = $1")
+        .bind(media_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let material = seiran_common::repository::actor::atp_profile_material(&pool, actor)
+        .await
+        .unwrap();
+    assert_eq!(material.avatar_sha256.as_deref(), Some(stored_sha.as_str()));
+}
+
+/// 投稿画像の解決: 2MB 以下はそのまま、超えるものは変換版（未登録なら変換待ちとして登録）を使い、
+/// 未完了なら `Pending`、変換できなければ `Failed` になる。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn post_images_resolve_to_variants_when_oversize() {
+    use seiran_common::atp::image_embed::{resolve_post_images, ImagesState};
+    use seiran_common::repository::media_bsky_variant::{self, ReadyVariant};
+    use seiran_common::repository::media_file::embed_candidates;
+
+    let pool = test_db_pool().await;
+    let provider_id: i64 = sqlx::query_scalar(
+        "WITH existing AS (SELECT id FROM storage_providers WHERE name = 'integration-test'),
+              inserted AS (
+                  INSERT INTO storage_providers (name, endpoint, bucket, access_key, secret_key, public_url, is_active)
+                  SELECT 'integration-test', 'https://s3.integration-test.invalid', 'test', 'test', 'test',
+                         'https://media.integration-test.invalid', false
+                  WHERE NOT EXISTS (SELECT 1 FROM existing)
+                  RETURNING id
+              )
+         SELECT id FROM inserted UNION ALL SELECT id FROM existing",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for size in [500_000i64, 3_000_000] {
+        let id = seiran_common::generate_snowflake_id(chrono::Utc::now());
+        sqlx::query(
+            "INSERT INTO media_files (id, storage_provider_id, sha256, size, mime_type, storage_key)
+             VALUES ($1, $2, $3, $4, 'image/webp', $5)",
+        )
+        .bind(id)
+        .bind(provider_id)
+        .bind(format!("{:0>64}", id))
+        .bind(size)
+        .bind(format!("test/{id}.webp"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        ids.push(id);
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    let (small, large) = (ids[0], ids[1]);
+    let rows = embed_candidates(&pool, &ids).await.unwrap();
+
+    let first = resolve_post_images(&pool, &rows).await.unwrap();
+    assert!(matches!(first.state, ImagesState::Pending(id) if id == large));
+    assert_eq!(
+        first.to_convert,
+        vec![large],
+        "変換版が無ければ変換待ちとして登録する"
+    );
+    let again = resolve_post_images(&pool, &rows).await.unwrap();
+    assert!(again.to_convert.is_empty(), "登録は1回だけ");
+
+    let variant_sha = format!("{:f>64}", large);
+    media_bsky_variant::mark_ready(
+        &pool,
+        large,
+        &ReadyVariant {
+            sha256: &variant_sha,
+            size: 1_800_000,
+            mime_type: "image/webp",
+            width: 1024,
+            height: 768,
+            storage_provider_id: provider_id,
+            storage_key: "bsky-variants/post.webp",
+        },
+    )
+    .await
+    .unwrap();
+    let ready = resolve_post_images(&pool, &rows).await.unwrap();
+    let ImagesState::Ready(images) = ready.state else {
+        panic!("変換版が ready なら Ready");
+    };
+    assert_eq!(images.len(), 2);
+    assert_eq!(images[0].size, 500_000, "上限以下は保存画像のまま");
+    assert_eq!(images[1].sha256_hex, variant_sha, "超過は変換版の blob");
+    assert_eq!((images[1].width, images[1].height), (1024, 768));
+    assert_ne!(small, large);
+
+    sqlx::query("UPDATE media_bsky_variants SET status = 'failed' WHERE media_file_id = $1")
+        .bind(large)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = resolve_post_images(&pool, &rows).await.unwrap();
+    assert!(matches!(failed.state, ImagesState::Failed));
+}
+
 /// 設定の保存は開いた時点からの差分をロック中の現在値に当てる（`seiran_common::edit_diff`）。
 /// 別の画面が同じ項目を別の値にしていたら何も変えずに衝突、同じ値にしていたら通る。
 #[tokio::test]

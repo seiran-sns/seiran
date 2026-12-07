@@ -16,6 +16,7 @@ pub mod bridge_user_link_resolve;
 pub mod bsky_dm_reaction;
 pub mod bsky_dm_send;
 pub mod bsky_gates_fetch;
+pub mod bsky_image_variant;
 pub mod bsky_list_membership_resolve;
 pub mod bsky_post_commit_deferred;
 pub mod bsky_video_poll;

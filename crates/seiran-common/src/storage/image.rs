@@ -49,10 +49,6 @@ pub enum ImagePipeline {
     },
 }
 
-/// 投稿画像1枚のバイト数の上限。`app.bsky.embed.images` の画像 blob の `maxSize` に合わせてある
-/// （超えるレコードは bsky.app のフロントエンドがフィードから落とす）。
-pub const POST_IMAGE_MAX_BYTES: usize = 2_000_000;
-
 /// 上限を満たす lossy WebP を探すとき、同じ寸法で品質を二分探索する最大エンコード回数。
 const LOSSY_SEARCH_ROUNDS: u32 = 5;
 
@@ -61,6 +57,18 @@ pub enum MediaKind {
     Banner,
     Emoji,
     Post,
+}
+
+impl MediaKind {
+    /// Bsky に載せる blob 1つのバイト数の上限（lexicon の `maxSize`）。超えるレコードは
+    /// bsky.app のフロントエンドが検証に失敗してフィードから落とす。Bsky に載せない種別は `None`。
+    pub fn bsky_blob_max_bytes(&self) -> Option<usize> {
+        match self {
+            MediaKind::Post => Some(2_000_000),
+            MediaKind::Avatar | MediaKind::Banner => Some(1_000_000),
+            MediaKind::Emoji => None,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -78,14 +86,6 @@ pub enum ImageProcessingError {
 /// 2候補を用意し、どちらを採用するかは呼び出し元がDB重複チェック・バイトサイズ比較で決める
 /// （ユーザーの画像を不要に劣化させないため、圧縮効果が薄ければ無劣化画像を採用できるようにする）。
 pub fn prepare_image(data: &[u8], kind: MediaKind) -> Result<ImagePipeline, ImageProcessingError> {
-    prepare_image_with_limit(data, kind, POST_IMAGE_MAX_BYTES)
-}
-
-fn prepare_image_with_limit(
-    data: &[u8],
-    kind: MediaKind,
-    post_max_bytes: usize,
-) -> Result<ImagePipeline, ImageProcessingError> {
     let original_format = image::guess_format(data).ok();
 
     // アニメーション画像（GIF/WebP/APNG）はリサイズ・静止画再エンコードを行わず元のバイト列を
@@ -111,18 +111,8 @@ fn prepare_image_with_limit(
 
     let mut src = DynamicImage::from_decoder(decoder)?;
     src.apply_orientation(orientation);
-    let is_post = matches!(kind, MediaKind::Post);
     let img = resize(&src, kind);
-    let mut resized = encode_webp(&img)?;
-
-    // 投稿画像は、無劣化の候補（Exif整理済みオリジナルとロスレスWebP）がどちらも上限を超えるときだけ
-    // lossy WebP にする。どちらかが収まれば画素を劣化させない。
-    let original_fits = original
-        .as_ref()
-        .is_some_and(|o| o.data.len() <= post_max_bytes);
-    if is_post && resized.data.len() > post_max_bytes && !original_fits {
-        resized = encode_webp_lossy_within(&img, post_max_bytes)?;
-    }
+    let resized = encode_webp(&img)?;
 
     Ok(ImagePipeline::Static { original, resized })
 }
@@ -182,6 +172,25 @@ fn encode_webp(img: &DynamicImage) -> Result<ProcessedImage, ImageProcessingErro
         blurhash,
         mime_type: "image/webp".to_owned(),
     })
+}
+
+/// 保存済みの静止画から、Bsky の blob 上限（`max_bytes`）に収まる lossy WebP を作る。
+/// 保存画像（Exif 整理済みオリジナル、またはロスレス WebP）は変えず、Bsky に載せる分だけを別に作る。
+/// Orientation を画素に適用し、`kind` の最大サイズに収めてからエンコードする。
+pub fn make_bsky_variant(
+    stored: &[u8],
+    kind: MediaKind,
+    max_bytes: usize,
+) -> Result<ProcessedImage, ImageProcessingError> {
+    let reader = ImageReader::new(Cursor::new(stored))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)?;
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut src = DynamicImage::from_decoder(decoder)?;
+    src.apply_orientation(orientation);
+    let img = resize(&src, kind);
+    encode_webp_lossy_within(&img, max_bytes)
 }
 
 /// `max_bytes` 以内に収まる lossy WebP を作る。
@@ -456,73 +465,41 @@ mod tests {
         out
     }
 
-    fn resized_of(pipeline: ImagePipeline) -> ProcessedImage {
-        match pipeline {
-            ImagePipeline::Static { resized, .. } => resized,
-            ImagePipeline::AnimatedPassthrough(_) => panic!("静止画のはず"),
-        }
-    }
-
     #[test]
-    fn post_image_over_limit_becomes_lossy_webp_within_limit() {
+    fn bsky_variant_fits_within_limit_as_lossy_webp() {
         let data = noise_png(256, 256);
         let limit = 40_000;
-        let lossless =
-            resized_of(prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap());
-        assert!(lossless.data.len() > limit, "前提: ロスレスは上限超え");
-
-        let resized = resized_of(prepare_image_with_limit(&data, MediaKind::Post, limit).unwrap());
-        assert!(resized.data.len() <= limit);
-        assert_eq!(resized.size as usize, resized.data.len());
-        let decoded = image::load_from_memory(&resized.data).unwrap();
+        let variant = make_bsky_variant(&data, MediaKind::Post, limit).unwrap();
+        assert!(variant.data.len() <= limit);
+        assert_eq!(variant.size as usize, variant.data.len());
+        assert_eq!(variant.mime_type, "image/webp");
+        let decoded = image::load_from_memory(&variant.data).unwrap();
         assert_eq!(
             (decoded.width(), decoded.height()),
-            (resized.width, resized.height)
+            (variant.width, variant.height)
         );
     }
 
     #[test]
-    fn post_image_shrinks_dimensions_when_no_quality_fits() {
+    fn bsky_variant_shrinks_dimensions_when_no_quality_fits() {
         let data = noise_png(256, 256);
-        let limit = 3_000;
-        let resized = resized_of(prepare_image_with_limit(&data, MediaKind::Post, limit).unwrap());
-        assert!(resized.data.len() <= limit);
-        assert!(resized.width < 256 && resized.height < 256);
+        let variant = make_bsky_variant(&data, MediaKind::Post, 3_000).unwrap();
+        assert!(variant.data.len() <= 3_000);
+        assert!(variant.width < 256 && variant.height < 256);
     }
 
     #[test]
-    fn post_image_within_limit_stays_lossless() {
-        let data = noise_png(16, 16);
-        let resized =
-            resized_of(prepare_image_with_limit(&data, MediaKind::Post, 1_000_000).unwrap());
-        let lossless =
-            resized_of(prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap());
-        assert_eq!(resized.sha256, lossless.sha256);
+    fn bsky_variant_applies_orientation() {
+        let data = jpeg_with_orientation(60, 40, Orientation::Rotate90);
+        let variant = make_bsky_variant(&data, MediaKind::Post, 1_000_000).unwrap();
+        assert_eq!((variant.width, variant.height), (40, 60));
     }
 
     #[test]
-    fn post_image_keeps_lossless_when_original_fits_the_limit() {
-        // ロスレスWebPは上限超えだが、オリジナル(Exif整理済み)が上限内なら lossy にしない。
-        let data = {
-            let decoded = image::load_from_memory(&noise_png(128, 128)).unwrap();
-            let mut out = Vec::new();
-            decoded
-                .write_to(&mut Cursor::new(&mut out), ImageFormat::Jpeg)
-                .unwrap();
-            out
-        };
-        let ImagePipeline::Static { original, resized } =
-            prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap()
-        else {
-            panic!("静止画のはず")
-        };
-        let original_len = original.expect("JPEGはimg-parts対応").data.len();
-        assert!(
-            resized.data.len() > original_len,
-            "前提: ロスレスWebPの方が大きい"
-        );
-        let limited =
-            resized_of(prepare_image_with_limit(&data, MediaKind::Post, original_len).unwrap());
-        assert_eq!(limited.sha256, resized.sha256);
+    fn bsky_blob_limits_by_kind() {
+        assert_eq!(MediaKind::Post.bsky_blob_max_bytes(), Some(2_000_000));
+        assert_eq!(MediaKind::Avatar.bsky_blob_max_bytes(), Some(1_000_000));
+        assert_eq!(MediaKind::Banner.bsky_blob_max_bytes(), Some(1_000_000));
+        assert_eq!(MediaKind::Emoji.bsky_blob_max_bytes(), None);
     }
 }

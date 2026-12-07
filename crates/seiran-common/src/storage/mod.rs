@@ -6,8 +6,8 @@ pub mod s3;
 pub mod selector;
 
 pub use image::{
-    prepare_image, ExifSanitizedImage, ImagePipeline, ImageProcessingError, MediaKind,
-    ProcessedImage,
+    make_bsky_variant, prepare_image, ExifSanitizedImage, ImagePipeline, ImageProcessingError,
+    MediaKind, ProcessedImage,
 };
 pub use media_probe::{
     convert_audio_to_gray_video, ext_for_mime_type, faststart_video,

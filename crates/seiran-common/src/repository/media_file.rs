@@ -280,6 +280,22 @@ pub struct EmbedCandidateRow {
     pub bsky_video_size: Option<i64>,
 }
 
+/// 投稿の添付（`media_files` のあるもの）を `position` 順に返す。
+pub async fn post_embed_candidates(
+    pool: &sqlx::PgPool,
+    post_id: i64,
+) -> Result<Vec<EmbedCandidateRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT mf.id, mf.sha256, mf.size, mf.mime_type, mf.width, mf.height, mf.is_animated_image, \
+                mf.bsky_video_cid, mf.bsky_video_status, mf.bsky_video_size \
+         FROM post_attachments pa JOIN media_files mf ON mf.id = pa.media_file_id \
+         WHERE pa.post_id = $1 ORDER BY pa.position",
+    )
+    .bind(post_id)
+    .fetch_all(pool)
+    .await
+}
+
 /// 利用者がドライブのファイルに付けた NSFW 指定（Misskey 互換 API の `isSensitive`）を
 /// 付ける・外す。投稿の作成で添付ごとの指定が送られなかったときにだけ読まれる預け先で、
 /// 投稿済みの添付には影響しない。

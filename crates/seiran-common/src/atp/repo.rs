@@ -514,6 +514,7 @@ pub struct BskyFacet {
 }
 
 /// 画像添付情報（`app.bsky.embed.images` 生成用）
+#[derive(Debug)]
 pub struct BskyImage {
     /// 保存済みバイナリの SHA-256（hex）— raw CIDv1 の生成に使用
     pub sha256_hex: String,

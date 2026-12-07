@@ -58,6 +58,22 @@ pub async fn xrpc_get_blob(
             Redirect::temporary(&url).into_response()
         }
         Ok(None) => {
+            // 保存画像が Bsky の blob 上限を超えるときに作る変換版（`media_bsky_variants`）。
+            match seiran_common::repository::media_bsky_variant::public_location_by_sha256(
+                &state.db,
+                &sha256_hex,
+            )
+            .await
+            {
+                Ok(Some((_mime_type, url))) if !url.is_empty() => {
+                    return Redirect::temporary(&url).into_response();
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    return ApiError::Internal(format!("[getBlob] DB エラー: {}", e))
+                        .into_response();
+                }
+            }
             match fallback_avatar_blob_response(&state, params.did.as_deref(), &sha256_hex).await {
                 Some(resp) => resp,
                 None => ApiError::NotFound("Blob not found").into_response(),

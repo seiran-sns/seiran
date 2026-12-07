@@ -44,6 +44,7 @@ pub mod instance_domain;
 pub mod link_resolution;
 pub mod list;
 pub mod maintenance;
+pub mod media_bsky_variant;
 pub mod media_file;
 pub mod moderation;
 pub mod mute;

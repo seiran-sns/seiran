@@ -364,12 +364,35 @@ pub async fn set_pending_bsky_media_file(
         .map(|_| ())
 }
 
+/// 変換版の完了待ちで遅らせる引用投稿の、引用元 strongRef を記録する（遅延コミットが
+/// recordWithMedia を組み立て直すのに使う）。
+pub async fn set_pending_bsky_quote(
+    pool: &PgPool,
+    post_id: i64,
+    uri: &str,
+    cid: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE posts SET pending_bsky_quote_uri = $1, pending_bsky_quote_cid = $2 WHERE id = $3",
+    )
+    .bind(uri)
+    .bind(cid)
+    .bind(post_id)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
 pub async fn clear_pending_bsky_media_file(pool: &PgPool, post_id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE posts SET pending_bsky_media_file_id = NULL WHERE id = $1")
-        .bind(post_id)
-        .execute(pool)
-        .await
-        .map(|_| ())
+    sqlx::query(
+        "UPDATE posts SET pending_bsky_media_file_id = NULL,
+                pending_bsky_quote_uri = NULL, pending_bsky_quote_cid = NULL
+         WHERE id = $1",
+    )
+    .bind(post_id)
+    .execute(pool)
+    .await
+    .map(|_| ())
 }
 
 /// DB に問い合わせられるか（外形監視）。
