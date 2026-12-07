@@ -49,6 +49,13 @@ pub enum ImagePipeline {
     },
 }
 
+/// 投稿画像1枚のバイト数の上限。`app.bsky.embed.images` の画像 blob の `maxSize` に合わせてある
+/// （超えるレコードは bsky.app のフロントエンドがフィードから落とす）。
+pub const POST_IMAGE_MAX_BYTES: usize = 2_000_000;
+
+/// 上限を満たす lossy WebP を探すとき、同じ寸法で品質を二分探索する最大エンコード回数。
+const LOSSY_SEARCH_ROUNDS: u32 = 5;
+
 pub enum MediaKind {
     Avatar,
     Banner,
@@ -71,6 +78,14 @@ pub enum ImageProcessingError {
 /// 2候補を用意し、どちらを採用するかは呼び出し元がDB重複チェック・バイトサイズ比較で決める
 /// （ユーザーの画像を不要に劣化させないため、圧縮効果が薄ければ無劣化画像を採用できるようにする）。
 pub fn prepare_image(data: &[u8], kind: MediaKind) -> Result<ImagePipeline, ImageProcessingError> {
+    prepare_image_with_limit(data, kind, POST_IMAGE_MAX_BYTES)
+}
+
+fn prepare_image_with_limit(
+    data: &[u8],
+    kind: MediaKind,
+    post_max_bytes: usize,
+) -> Result<ImagePipeline, ImageProcessingError> {
     let original_format = image::guess_format(data).ok();
 
     // アニメーション画像（GIF/WebP/APNG）はリサイズ・静止画再エンコードを行わず元のバイト列を
@@ -96,8 +111,18 @@ pub fn prepare_image(data: &[u8], kind: MediaKind) -> Result<ImagePipeline, Imag
 
     let mut src = DynamicImage::from_decoder(decoder)?;
     src.apply_orientation(orientation);
+    let is_post = matches!(kind, MediaKind::Post);
     let img = resize(&src, kind);
-    let resized = encode_webp(&img)?;
+    let mut resized = encode_webp(&img)?;
+
+    // 投稿画像は、無劣化の候補（Exif整理済みオリジナルとロスレスWebP）がどちらも上限を超えるときだけ
+    // lossy WebP にする。どちらかが収まれば画素を劣化させない。
+    let original_fits = original
+        .as_ref()
+        .is_some_and(|o| o.data.len() <= post_max_bytes);
+    if is_post && resized.data.len() > post_max_bytes && !original_fits {
+        resized = encode_webp_lossy_within(&img, post_max_bytes)?;
+    }
 
     Ok(ImagePipeline::Static { original, resized })
 }
@@ -157,6 +182,58 @@ fn encode_webp(img: &DynamicImage) -> Result<ProcessedImage, ImageProcessingErro
         blurhash,
         mime_type: "image/webp".to_owned(),
     })
+}
+
+/// `max_bytes` 以内に収まる lossy WebP を作る。
+///
+/// 現在の寸法で品質（1〜100）を最大 `LOSSY_SEARCH_ROUNDS` 回の二分探索にかけ、収まる最大の品質を採用する。
+/// 1つも収まらなければ縦横を半分にして探索をやり直す（寸法が1pxになれば必ず収まる）。
+fn encode_webp_lossy_within(
+    img: &DynamicImage,
+    max_bytes: usize,
+) -> Result<ProcessedImage, ImageProcessingError> {
+    let mut current = img.clone();
+    loop {
+        let rgba = current.to_rgba8();
+        let (width, height) = (current.width(), current.height());
+        let encoder = webp::Encoder::from_rgba(rgba.as_raw(), width, height);
+
+        let (mut low, mut high) = (1u32, 100u32);
+        let mut best: Option<Vec<u8>> = None;
+        for _ in 0..LOSSY_SEARCH_ROUNDS {
+            if low > high {
+                break;
+            }
+            let quality = (low + high) / 2;
+            let encoded = encoder.encode(quality as f32);
+            if encoded.len() <= max_bytes {
+                best = Some(encoded.to_vec());
+                low = quality + 1;
+            } else {
+                high = quality - 1;
+            }
+        }
+
+        if let Some(webp_bytes) = best {
+            let sha256 = hex::encode(Sha256::digest(&webp_bytes));
+            let blurhash = compute_blurhash(&current, width, height);
+            return Ok(ProcessedImage {
+                size: webp_bytes.len() as i64,
+                data: webp_bytes,
+                width,
+                height,
+                sha256,
+                blurhash,
+                mime_type: "image/webp".to_owned(),
+            });
+        }
+
+        current = current.resize_exact(
+            (width / 2).max(1),
+            (height / 2).max(1),
+            FilterType::Lanczos3,
+        );
+    }
 }
 
 /// `blurhash::encode` は内部で `bytes_per_row = width * 4`（RGBA前提）としてインデックス計算するため、
@@ -359,5 +436,93 @@ mod tests {
             }
             ImagePipeline::AnimatedPassthrough(_) => panic!("静止画のはず"),
         }
+    }
+
+    /// 圧縮が効きにくい擬似乱数ノイズのPNG。
+    fn noise_png(width: u32, height: u32) -> Vec<u8> {
+        let mut state = 0x2545F491u32;
+        let mut raw = Vec::with_capacity((width * height * 3) as usize);
+        for _ in 0..width * height * 3 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            raw.push((state >> 24) as u8);
+        }
+        let img = image::RgbImage::from_raw(width, height, raw).unwrap();
+        let mut out = Vec::new();
+        DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn resized_of(pipeline: ImagePipeline) -> ProcessedImage {
+        match pipeline {
+            ImagePipeline::Static { resized, .. } => resized,
+            ImagePipeline::AnimatedPassthrough(_) => panic!("静止画のはず"),
+        }
+    }
+
+    #[test]
+    fn post_image_over_limit_becomes_lossy_webp_within_limit() {
+        let data = noise_png(256, 256);
+        let limit = 40_000;
+        let lossless =
+            resized_of(prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap());
+        assert!(lossless.data.len() > limit, "前提: ロスレスは上限超え");
+
+        let resized = resized_of(prepare_image_with_limit(&data, MediaKind::Post, limit).unwrap());
+        assert!(resized.data.len() <= limit);
+        assert_eq!(resized.size as usize, resized.data.len());
+        let decoded = image::load_from_memory(&resized.data).unwrap();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (resized.width, resized.height)
+        );
+    }
+
+    #[test]
+    fn post_image_shrinks_dimensions_when_no_quality_fits() {
+        let data = noise_png(256, 256);
+        let limit = 3_000;
+        let resized = resized_of(prepare_image_with_limit(&data, MediaKind::Post, limit).unwrap());
+        assert!(resized.data.len() <= limit);
+        assert!(resized.width < 256 && resized.height < 256);
+    }
+
+    #[test]
+    fn post_image_within_limit_stays_lossless() {
+        let data = noise_png(16, 16);
+        let resized =
+            resized_of(prepare_image_with_limit(&data, MediaKind::Post, 1_000_000).unwrap());
+        let lossless =
+            resized_of(prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap());
+        assert_eq!(resized.sha256, lossless.sha256);
+    }
+
+    #[test]
+    fn post_image_keeps_lossless_when_original_fits_the_limit() {
+        // ロスレスWebPは上限超えだが、オリジナル(Exif整理済み)が上限内なら lossy にしない。
+        let data = {
+            let decoded = image::load_from_memory(&noise_png(128, 128)).unwrap();
+            let mut out = Vec::new();
+            decoded
+                .write_to(&mut Cursor::new(&mut out), ImageFormat::Jpeg)
+                .unwrap();
+            out
+        };
+        let ImagePipeline::Static { original, resized } =
+            prepare_image_with_limit(&data, MediaKind::Post, usize::MAX).unwrap()
+        else {
+            panic!("静止画のはず")
+        };
+        let original_len = original.expect("JPEGはimg-parts対応").data.len();
+        assert!(
+            resized.data.len() > original_len,
+            "前提: ロスレスWebPの方が大きい"
+        );
+        let limited =
+            resized_of(prepare_image_with_limit(&data, MediaKind::Post, original_len).unwrap());
+        assert_eq!(limited.sha256, resized.sha256);
     }
 }
