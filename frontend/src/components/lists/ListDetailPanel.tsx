@@ -152,7 +152,9 @@ export default function ListDetailPanel({
               {m.avatar_url ? <img src={m.avatar_url} alt="" /> : <span>{(m.display_name || m.username)[0]?.toUpperCase()}</span>}
             </span>
             <span className={styles.memberName}>
-              <DisplayName name={m.display_name} fallback={m.username} emojis={m.emojis} />
+              <span>
+                <DisplayName name={m.display_name} fallback={m.username} emojis={m.emojis} />
+              </span>
               <span className={styles.memberHandle}>
                 @{m.username}
                 {m.domain ? `@${m.domain}` : ""}
