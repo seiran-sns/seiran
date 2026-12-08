@@ -148,6 +148,7 @@
     "quotePlaceholder": "コメントを入力",
     "attachTitle": "画像・動画・音声を添付",
     "cancelUploadTitle": "アップロードを中止",
+    "cancelUploadHint": "アップロード中 — クリックで中止",
     "forcedPrivateNote": "非公開の投稿への返信のため、この返信も非公開になります",
     "visibilityPublic": "パブリック",
     "visibilityUnlisted": "ひかえめ",

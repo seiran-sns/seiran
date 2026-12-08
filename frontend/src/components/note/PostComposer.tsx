@@ -1159,6 +1159,7 @@ export default function PostComposer({
             )}
           </button>
         )}
+        <span className={styles.attachBtnWrap}>
         <button
           ref={attachBtnRef}
           type="button"
@@ -1179,6 +1180,12 @@ export default function PostComposer({
             </svg>
           )}
         </button>
+        {uploading && (
+          <span className={styles.uploadCancelHint} role="status">
+            {t("home:postComposer.cancelUploadHint")}
+          </span>
+        )}
+        </span>
         <button
           ref={pollBtnRef}
           type="button"

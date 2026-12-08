@@ -148,6 +148,7 @@
     "quotePlaceholder": "Ajouter un commentaire",
     "attachTitle": "Joindre une image, une vidéo ou un fichier audio",
     "cancelUploadTitle": "Annuler l'envoi",
+    "cancelUploadHint": "Envoi en cours — cliquer pour annuler",
     "forcedPrivateNote": "Cette réponse sera également privée car elle répond à un message privé",
     "visibilityPublic": "Publique",
     "visibilityUnlisted": "Non répertorié",

@@ -148,6 +148,7 @@
     "quotePlaceholder": "Fügen Sie einen Kommentar hinzu",
     "attachTitle": "Hängen Sie eine Bild-, Video- oder Audiodatei an",
     "cancelUploadTitle": "Upload abbrechen",
+    "cancelUploadHint": "Wird hochgeladen – Klicken zum Abbrechen",
     "forcedPrivateNote": "Diese Antwort ist ebenfalls privat, da es sich um eine Antwort auf einen privaten Beitrag handelt",
     "visibilityPublic": "Öffentlich",
     "visibilityUnlisted": "Nicht gelistet",

@@ -148,6 +148,7 @@
     "quotePlaceholder": "Añadir un comentario",
     "attachTitle": "Adjunte un archivo de imagen, vídeo o audio",
     "cancelUploadTitle": "Cancelar la subida",
+    "cancelUploadHint": "Subiendo: haz clic para cancelar",
     "forcedPrivateNote": "Esta respuesta también será privada porque responde a una publicación privada",
     "visibilityPublic": "Público",
     "visibilityUnlisted": "No estante en la lista",
