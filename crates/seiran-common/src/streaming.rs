@@ -628,6 +628,40 @@ pub async fn broadcast_poll_update(
     );
 }
 
+/// リンクカードが後から出来上がったことを `linkCardAdded` で知らせる。宛先は `pollUpdated` と
+/// 同じ（投稿者＋ローカルフォロワー＋ノートの購読者）。DM は参加者以外に内容が漏れないよう、
+/// フォロワーを含めるこの経路では送らない。`link_card` はレスポンスの `LinkCard` と同じ形
+/// （camelCase）の JSON。
+pub async fn broadcast_link_card_added(
+    stream_hub: &StreamHub,
+    follows: &dyn FollowRepository,
+    db: &sqlx::PgPool,
+    post_id: i64,
+    link_card: serde_json::Value,
+) {
+    let (author_id, visibility, author_is_local) =
+        match crate::repository::post::stream_target(db, post_id).await {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(e) => {
+                tracing::error!("[streaming] linkCardAdded の配信先の取得に失敗: {}", e);
+                return;
+            }
+        };
+    if visibility == "direct" {
+        return;
+    }
+    stream_hub.publish_note_event(
+        author_and_followers(follows, author_id).await,
+        NoteSubscribers::for_post(post_id, &visibility, author_is_local),
+        "linkCardAdded",
+        serde_json::json!({
+            "postId": post_id.to_string(),
+            "linkCard": link_card,
+        }),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ChannelKind, ChannelScope};

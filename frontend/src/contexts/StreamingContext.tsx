@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, Note, ReactionSummary } from "../api/client";
+import type { LinkCard } from "../api/types";
 import { profileQuery } from "../lib/format";
 import { getAdminTopics } from "../lib/roles";
 import { setFollowStatus as setFollowStatusStore } from "../stores/followStatusStore";
 import { updatePollResults } from "../stores/pollVoteStore";
+import { addLinkCard } from "../stores/linkCardStore";
 import { useAuth } from "./AuthContext";
 import { resolveStreamNote } from "./resolveStreamNote";
 import { useStreaming } from "../hooks/useStreaming";
@@ -256,6 +258,11 @@ export function StreamingProvider({ children }: { children: React.ReactNode }) {
         // registerReaction と違い NoteCard 側の useState ではなくグローバルストアなため）。
         const update = body as { postId: string; poll: NonNullable<Note["poll"]> };
         updatePollResults(update.postId, update.poll);
+      } else if (type === "linkCardAdded") {
+        // Fedi受信投稿のリンクカードは投稿の配信より遅れて出来上がる。NoteCard が共有ストアを
+        // 購読しているので、ストアへ足すだけで表示中のカードに出る（pollUpdated と同じ）。
+        const update = body as { postId: string; linkCard: LinkCard };
+        addLinkCard(update.postId, update.linkCard);
       } else if (type === "scheduledPostsChanged") {
         refreshScheduledPostCounts();
         scheduledListeners.current.forEach((cb) => cb());
@@ -326,7 +333,7 @@ export function StreamingProvider({ children }: { children: React.ReactNode }) {
 
   // 表示中のノートをサーバーへ`subNote`で購読する。投稿者をフォローしていないノート
   // （ローカル・グローバル・リスト・リポスト等）のリアクション（`noteUpdated`）とアンケートの
-  // 票数（`pollUpdated`）の更新は購読しないと届かない。NoteCard はどれもリアクションの
+  // 票数（`pollUpdated`）・後から出来上がったリンクカード（`linkCardAdded`）の更新は購読しないと届かない。NoteCard はどれもリアクションの
   // リスナーを登録するので、アンケートの購読もこれで兼ねる。
   // 同じノートを複数のカードで出していても、購読はノートごとに1つにまとめる。
   const registerReaction = useCallback((noteId: string, cb: ReactionListener) => {

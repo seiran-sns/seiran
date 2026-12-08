@@ -18,6 +18,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { seedRelationshipIfAbsent } from "../../stores/userRelationshipStore";
 import { setPollState, usePollState } from "../../stores/pollVoteStore";
+import { useLinkCards } from "../../stores/linkCardStore";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
 import Avatar from "./Avatar";
@@ -279,6 +280,7 @@ function PostContent({
     }
   }
   const sharedPollState = usePollState(note.id, note.poll);
+  const linkCards = useLinkCards(note.id, note.linkCards);
   const poll = sharedPollState?.poll;
   const pollVoted = (sharedPollState?.votedByMe.length ?? 0) > 0;
   const [pollResults, setPollResults] = useState(false);
@@ -593,7 +595,7 @@ function PostContent({
                   )}
                 </p>
                 <NoteAttachments attachments={note.attachments} />
-                {note.linkCards.map((card) => (
+                {linkCards.map((card) => (
                   <LinkCard key={card.url} card={card} />
                 ))}
                 {poll && (
