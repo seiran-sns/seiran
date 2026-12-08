@@ -71,6 +71,31 @@ pub async fn handle(
     .await
     .map_err(|e| format!("post_link_cards INSERT失敗: {}", e))?;
 
+    // 投稿はこのジョブより先にタイムラインへ配られているので、出来上がったカードを送って
+    // 表示中の NoteCard に足させる。
+    if let Some(inbox) = &ctx.inbox {
+        let mut link_card = serde_json::json!({
+            "url": url,
+            "title": ogp.title,
+            "description": ogp.description,
+        });
+        if let Some(thumbnail_url) = &ogp.thumbnail_url {
+            link_card["thumbnailUrl"] = serde_json::json!(thumbnail_url);
+        }
+        if let (Some(embed_src), Some(embed_type)) = (&embed_src, &embed_type) {
+            link_card["embedSrc"] = serde_json::json!(embed_src);
+            link_card["embedType"] = serde_json::json!(embed_type);
+        }
+        crate::streaming::broadcast_link_card_added(
+            &inbox.stream_hub,
+            inbox.follow_repo.as_ref(),
+            pool,
+            post_id,
+            link_card,
+        )
+        .await;
+    }
+
     tracing::info!("[OgpFetch] 保存完了 post_id={} url={}", post_id, url);
     Ok(())
 }

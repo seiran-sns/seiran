@@ -2135,6 +2135,22 @@ pub async fn visibility_and_author_locality(
     .await
 }
 
+/// 投稿の `(投稿者のアクター ID, 可視性, 投稿者がローカルか)`。非同期に出来上がった付随データ
+/// （リンクカード等）を、元の投稿と同じ範囲の接続へだけストリーミングで配るために使う。
+pub async fn stream_target(
+    pool: &sqlx::PgPool,
+    post_id: i64,
+) -> Result<Option<(i64, String, bool)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.actor_id, p.visibility::text, a.actor_type = 'local'
+         FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.id = $1",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn is_direct(pool: &sqlx::PgPool, post_id: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>("SELECT visibility = 'direct' FROM posts WHERE id = $1")
         .bind(post_id)
