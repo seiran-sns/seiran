@@ -123,7 +123,8 @@ export default function VerifyEmail() {
               className={styles.input}
               required
               autoFocus
-              pattern="[a-zA-Z0-9_]+"
+              pattern="[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?"
+              maxLength={63}
               title={t("auth:verifyEmail.usernamePatternTitle")}
             />
           </label>
