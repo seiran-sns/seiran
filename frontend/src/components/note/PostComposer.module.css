@@ -829,7 +829,7 @@
 }
 
 /* 吹き出しの三角（添付ボタンを指す）。枠線色の三角の上に、本体と同じ塗り色の三角を
- * 斜辺の枠線が本体の1pxと同じ太さに見えるよう、約1.4pxだけずらして重ねる。 */
+ * 斜辺の枠線が本体の1pxと同じ太さに見えるよう、1pxだけずらして重ねる。 */
 .uploadCancelHint::before,
 .uploadCancelHint::after {
   content: "";
@@ -846,7 +846,7 @@
 }
 
 .uploadCancelHint::after {
-  bottom: calc(100% - 1.4px);
+  bottom: calc(100% - 1px);
   border-width: 7px;
   border-bottom-color: var(--bg-elev);
 }
