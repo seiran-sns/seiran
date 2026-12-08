@@ -827,3 +827,26 @@
   pointer-events: none;
   animation: popoverFade 0.15s ease-out;
 }
+
+/* 吹き出しの三角（添付ボタンを指す）。枠線色の三角の上に、本体と同じ塗り色の三角を
+ * 1px内側へ重ねて、本体の枠線と継ぎ目なくつなぐ。 */
+.uploadCancelHint::before,
+.uploadCancelHint::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  border-style: solid;
+  border-color: transparent;
+}
+
+.uploadCancelHint::before {
+  bottom: 100%;
+  border-width: 7px;
+  border-bottom-color: var(--border-strong);
+}
+
+.uploadCancelHint::after {
+  bottom: calc(100% - 3px);
+  border-width: 7px;
+  border-bottom-color: var(--bg-elev);
+}
