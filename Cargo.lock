@@ -4052,7 +4052,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-api"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "async-trait",
  "axum",
@@ -4097,7 +4097,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-atp-repo"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "chrono",
  "dotenvy",
@@ -4115,7 +4115,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-common"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "aes-gcm",
  "ammonia",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-federation-inbox"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4188,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-federation-worker"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "dotenvy",
  "seiran-common",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "seiran-server"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
  "axum",
  "dotenvy",
