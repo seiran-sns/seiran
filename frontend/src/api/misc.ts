@@ -78,12 +78,13 @@ export const media = {
     file: File,
     mediaType: "post" | "emoji" | "avatar" | "banner" | "login_background" = "post",
     deliverToBsky = true,
+    signal?: AbortSignal,
   ): Promise<DriveFile> {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("media_type", mediaType);
     formData.append("deliver_to_bsky", String(deliverToBsky));
-    return uploadFormData<DriveFile>("/drive/files/create", formData);
+    return uploadFormData<DriveFile>("/drive/files/create", formData, signal);
   },
 };
 

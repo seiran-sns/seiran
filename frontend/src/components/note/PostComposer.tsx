@@ -364,6 +364,8 @@ export default function PostComposer({
   const langWrapRef = useRef<HTMLDivElement>(null);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const [uploading, setUploading] = useState(false);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadCancelledRef = useRef(false);
   const [showPrivateTooltip, setShowPrivateTooltip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const privateTooltipTimerRef = useRef<number | null>(null);
@@ -863,18 +865,30 @@ export default function PostComposer({
   async function uploadFile(file: File) {
     setError("");
     setUploading(true);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
-      const uploaded = await api.media.upload(file);
+      const uploaded = await api.media.upload(file, "post", true, controller.signal);
       setAttachments((prev) => [...prev, uploaded]);
     } catch (err) {
-      setError(getErrorMessage(err));
+      // 利用者が中止した場合はエラーを出さない。
+      if (!controller.signal.aborted) setError(getErrorMessage(err));
     } finally {
+      uploadAbortRef.current = null;
       setUploading(false);
     }
   }
 
+  /** アップロード中の通信を打ち切り、順番待ちの残りのファイルも捨てる。 */
+  function cancelUpload() {
+    uploadCancelledRef.current = true;
+    uploadAbortRef.current?.abort();
+  }
+
   async function uploadFiles(files: File[]) {
+    uploadCancelledRef.current = false;
     for (const file of files) {
+      if (uploadCancelledRef.current) break;
       // 直列アップロード: 都度の残り枠を正しく見るため（並列だと枠超過チェックがずれる）。
       if (attachments.length + 1 > MAX_ATTACHMENTS) break;
       await uploadFile(file);
@@ -975,7 +989,7 @@ export default function PostComposer({
     if (key === "lang") return bskyReplyAllowed;
     if (key === "fedi") return fediReplyAllowed;
     if (key === "bsky") return bskyReplyAllowed;
-    if (key === "attach") return !(uploading || attachLimitReached);
+    if (key === "attach") return uploading || !attachLimitReached;
     return true;
   });
 
@@ -1149,11 +1163,11 @@ export default function PostComposer({
           ref={attachBtnRef}
           type="button"
           className={styles.iconBtn}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => (uploading ? cancelUpload() : fileInputRef.current?.click())}
           onKeyDown={(e) => handleControlBtnKeyDown(e, "attach")}
-          disabled={uploading || attachLimitReached}
-          title={t("home:postComposer.attachTitle")}
-          aria-label={t("home:postComposer.attachTitle")}
+          disabled={!uploading && attachLimitReached}
+          title={uploading ? t("home:postComposer.cancelUploadTitle") : t("home:postComposer.attachTitle")}
+          aria-label={uploading ? t("home:postComposer.cancelUploadTitle") : t("home:postComposer.attachTitle")}
         >
           {uploading ? (
             <span className={styles.spinner} />
