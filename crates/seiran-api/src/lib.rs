@@ -440,7 +440,17 @@ impl AppState {
         actor_id: i64,
         post_id: i64,
         pending_media_file_id: i64,
+        quote: Option<(&str, &str)>,
     ) {
+        if let Some((uri, cid)) = quote {
+            if let Err(e) = seiran_common::repository::maintenance::set_pending_bsky_quote(
+                &self.db, post_id, uri, cid,
+            )
+            .await
+            {
+                tracing::error!("[job] 引用元の記録失敗 (post_id={}): {}", post_id, e);
+            }
+        }
         if let Err(e) = seiran_common::repository::maintenance::set_pending_bsky_media_file(
             &self.db,
             post_id,
@@ -470,6 +480,31 @@ impl AppState {
             tracing::error!(
                 "[job] BskyPostCommitDeferred enqueue 失敗 (post_id={}): {}",
                 post_id,
+                e
+            );
+        }
+    }
+
+    /// Bsky の blob 上限に収める変換版（`media_bsky_variants`）を作るジョブを積む。
+    pub async fn enqueue_bsky_image_variant(
+        &self,
+        media_file_id: i64,
+        kind: seiran_common::traits::BskyImageKind,
+    ) {
+        if let Err(e) = self
+            .job_queue
+            .enqueue(
+                Job::BskyImageVariant {
+                    media_file_id,
+                    kind,
+                },
+                job_priority::HIGH,
+            )
+            .await
+        {
+            tracing::error!(
+                "[job] BskyImageVariant enqueue 失敗 (media_file_id={}): {}",
+                media_file_id,
                 e
             );
         }
@@ -964,6 +999,7 @@ pub fn spawn_startup_tasks(state: &AppState) {
         seiran_common::jobs::at_migration::backfill_migrated_profiles(&state.db).await;
         resume_account_withdraw_unfollow_all(&state).await;
         resume_bsky_video_poll(&state).await;
+        resume_bsky_image_variants(&state).await;
         resume_bsky_post_commit_deferred(&state).await;
         ensure_handle_txt_records(&state).await;
         let unknown_to_relay = request_relay_crawl(&state).await;
@@ -1336,8 +1372,74 @@ async fn resume_bsky_post_commit_deferred(state: &AppState) {
     );
     for (post_id, actor_id, pending_media_file_id) in rows {
         state
-            .enqueue_bsky_post_commit_deferred(actor_id, post_id, pending_media_file_id)
+            .enqueue_bsky_post_commit_deferred(actor_id, post_id, pending_media_file_id, None)
             .await;
+    }
+}
+
+/// 起動時リカバリ: プロセス再起動で止まった Bsky 向け画像変換（`Job::BskyImageVariant`）を
+/// 再開する。`pending` の行を無条件で全件再 enqueue する（重複投入は `jobs::bsky_image_variant`
+/// の `media_file_id` 単位 advisory lock が解消する）。用途（`kind`）は行に持たせていないので、
+/// この媒体をアバター・バナーにしている actor がいなければ投稿画像として変換する。
+async fn resume_bsky_image_variants(state: &AppState) {
+    // この機能より前にアップロードされた 1MB 超のアバター・バナーを変換待ちにする。
+    match seiran_common::repository::media_bsky_variant::oversize_profile_images_without_variant(
+        &state.db,
+    )
+    .await
+    {
+        Ok(ids) => {
+            for media_file_id in ids {
+                if let Err(e) = seiran_common::repository::media_bsky_variant::insert_pending(
+                    &state.db,
+                    media_file_id,
+                )
+                .await
+                {
+                    tracing::error!(
+                        "[startup] Bsky向け画像変換の登録失敗 (media_file_id={}): {}",
+                        media_file_id,
+                        e
+                    );
+                }
+            }
+        }
+        Err(e) => tracing::error!("[startup] 1MB超のプロフィール画像の確認失敗: {}", e),
+    }
+    let ids = match seiran_common::repository::media_bsky_variant::pending_media_file_ids(&state.db)
+        .await
+    {
+        Ok(ids) => ids,
+        Err(e) => {
+            tracing::error!("[startup] Bsky向け画像変換待ちの確認失敗: {}", e);
+            return;
+        }
+    };
+    if ids.is_empty() {
+        return;
+    }
+    tracing::info!(
+        "[startup] Bsky向け画像変換待ち {} 件を再開します",
+        ids.len()
+    );
+    for media_file_id in ids {
+        let kind = match seiran_common::repository::media_bsky_variant::profile_image_kind(
+            &state.db,
+            media_file_id,
+        )
+        .await
+        {
+            Ok(kind) => kind,
+            Err(e) => {
+                tracing::error!(
+                    "[startup] 画像変換の用途取得失敗 (media_file_id={}): {}",
+                    media_file_id,
+                    e
+                );
+                continue;
+            }
+        };
+        state.enqueue_bsky_image_variant(media_file_id, kind).await;
     }
 }
 
@@ -1994,6 +2096,12 @@ async fn run_media_gc(pool: &sqlx::PgPool, storage_providers: &dyn StorageProvid
             }
         };
 
+        // 変換版の行は保存画像の行と一緒に消える（ON DELETE CASCADE）ので、実体の場所は先に控える。
+        let variant_object =
+            seiran_common::repository::media_bsky_variant::storage_object(pool, row.id)
+                .await
+                .unwrap_or(None);
+
         let deleted = match seiran_common::repository::maintenance::delete_media_file_if_orphaned(
             pool, row.id,
         )
@@ -2011,6 +2119,23 @@ async fn run_media_gc(pool: &sqlx::PgPool, storage_providers: &dyn StorageProvid
                 row.id
             );
             continue;
+        }
+
+        if let Some((variant_provider_id, variant_key)) = variant_object {
+            if let Ok(Some(variant_provider)) =
+                storage_providers.find_by_id(variant_provider_id).await
+            {
+                if let Err(e) = S3StorageClient::new(&variant_provider)
+                    .delete(&variant_key)
+                    .await
+                {
+                    tracing::error!(
+                        "[media-gc] 変換版の S3 削除失敗（DB行は削除済み）id={}: {}",
+                        row.id,
+                        e
+                    );
+                }
+            }
         }
 
         let s3 = S3StorageClient::new(&provider);

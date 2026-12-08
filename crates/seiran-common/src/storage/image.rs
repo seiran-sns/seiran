@@ -49,11 +49,26 @@ pub enum ImagePipeline {
     },
 }
 
+/// 上限を満たす lossy WebP を探すとき、同じ寸法で品質を二分探索する最大エンコード回数。
+const LOSSY_SEARCH_ROUNDS: u32 = 5;
+
 pub enum MediaKind {
     Avatar,
     Banner,
     Emoji,
     Post,
+}
+
+impl MediaKind {
+    /// Bsky に載せる blob 1つのバイト数の上限（lexicon の `maxSize`）。超えるレコードは
+    /// bsky.app のフロントエンドが検証に失敗してフィードから落とす。Bsky に載せない種別は `None`。
+    pub fn bsky_blob_max_bytes(&self) -> Option<usize> {
+        match self {
+            MediaKind::Post => Some(2_000_000),
+            MediaKind::Avatar | MediaKind::Banner => Some(1_000_000),
+            MediaKind::Emoji => None,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -157,6 +172,77 @@ fn encode_webp(img: &DynamicImage) -> Result<ProcessedImage, ImageProcessingErro
         blurhash,
         mime_type: "image/webp".to_owned(),
     })
+}
+
+/// 保存済みの静止画から、Bsky の blob 上限（`max_bytes`）に収まる lossy WebP を作る。
+/// 保存画像（Exif 整理済みオリジナル、またはロスレス WebP）は変えず、Bsky に載せる分だけを別に作る。
+/// Orientation を画素に適用し、`kind` の最大サイズに収めてからエンコードする。
+pub fn make_bsky_variant(
+    stored: &[u8],
+    kind: MediaKind,
+    max_bytes: usize,
+) -> Result<ProcessedImage, ImageProcessingError> {
+    let reader = ImageReader::new(Cursor::new(stored))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)?;
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut src = DynamicImage::from_decoder(decoder)?;
+    src.apply_orientation(orientation);
+    let img = resize(&src, kind);
+    encode_webp_lossy_within(&img, max_bytes)
+}
+
+/// `max_bytes` 以内に収まる lossy WebP を作る。
+///
+/// 現在の寸法で品質（1〜100）を最大 `LOSSY_SEARCH_ROUNDS` 回の二分探索にかけ、収まる最大の品質を採用する。
+/// 1つも収まらなければ縦横を半分にして探索をやり直す（寸法が1pxになれば必ず収まる）。
+fn encode_webp_lossy_within(
+    img: &DynamicImage,
+    max_bytes: usize,
+) -> Result<ProcessedImage, ImageProcessingError> {
+    let mut current = img.clone();
+    loop {
+        let rgba = current.to_rgba8();
+        let (width, height) = (current.width(), current.height());
+        let encoder = webp::Encoder::from_rgba(rgba.as_raw(), width, height);
+
+        let (mut low, mut high) = (1u32, 100u32);
+        let mut best: Option<Vec<u8>> = None;
+        for _ in 0..LOSSY_SEARCH_ROUNDS {
+            if low > high {
+                break;
+            }
+            let quality = (low + high) / 2;
+            let encoded = encoder.encode(quality as f32);
+            if encoded.len() <= max_bytes {
+                best = Some(encoded.to_vec());
+                low = quality + 1;
+            } else {
+                high = quality - 1;
+            }
+        }
+
+        if let Some(webp_bytes) = best {
+            let sha256 = hex::encode(Sha256::digest(&webp_bytes));
+            let blurhash = compute_blurhash(&current, width, height);
+            return Ok(ProcessedImage {
+                size: webp_bytes.len() as i64,
+                data: webp_bytes,
+                width,
+                height,
+                sha256,
+                blurhash,
+                mime_type: "image/webp".to_owned(),
+            });
+        }
+
+        current = current.resize_exact(
+            (width / 2).max(1),
+            (height / 2).max(1),
+            FilterType::Lanczos3,
+        );
+    }
 }
 
 /// `blurhash::encode` は内部で `bytes_per_row = width * 4`（RGBA前提）としてインデックス計算するため、
@@ -359,5 +445,61 @@ mod tests {
             }
             ImagePipeline::AnimatedPassthrough(_) => panic!("静止画のはず"),
         }
+    }
+
+    /// 圧縮が効きにくい擬似乱数ノイズのPNG。
+    fn noise_png(width: u32, height: u32) -> Vec<u8> {
+        let mut state = 0x2545F491u32;
+        let mut raw = Vec::with_capacity((width * height * 3) as usize);
+        for _ in 0..width * height * 3 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            raw.push((state >> 24) as u8);
+        }
+        let img = image::RgbImage::from_raw(width, height, raw).unwrap();
+        let mut out = Vec::new();
+        DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn bsky_variant_fits_within_limit_as_lossy_webp() {
+        let data = noise_png(256, 256);
+        let limit = 40_000;
+        let variant = make_bsky_variant(&data, MediaKind::Post, limit).unwrap();
+        assert!(variant.data.len() <= limit);
+        assert_eq!(variant.size as usize, variant.data.len());
+        assert_eq!(variant.mime_type, "image/webp");
+        let decoded = image::load_from_memory(&variant.data).unwrap();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (variant.width, variant.height)
+        );
+    }
+
+    #[test]
+    fn bsky_variant_shrinks_dimensions_when_no_quality_fits() {
+        let data = noise_png(256, 256);
+        let variant = make_bsky_variant(&data, MediaKind::Post, 3_000).unwrap();
+        assert!(variant.data.len() <= 3_000);
+        assert!(variant.width < 256 && variant.height < 256);
+    }
+
+    #[test]
+    fn bsky_variant_applies_orientation() {
+        let data = jpeg_with_orientation(60, 40, Orientation::Rotate90);
+        let variant = make_bsky_variant(&data, MediaKind::Post, 1_000_000).unwrap();
+        assert_eq!((variant.width, variant.height), (40, 60));
+    }
+
+    #[test]
+    fn bsky_blob_limits_by_kind() {
+        assert_eq!(MediaKind::Post.bsky_blob_max_bytes(), Some(2_000_000));
+        assert_eq!(MediaKind::Avatar.bsky_blob_max_bytes(), Some(1_000_000));
+        assert_eq!(MediaKind::Banner.bsky_blob_max_bytes(), Some(1_000_000));
+        assert_eq!(MediaKind::Emoji.bsky_blob_max_bytes(), None);
     }
 }

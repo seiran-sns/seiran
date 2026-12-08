@@ -9,6 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use seiran_common::traits::BskyImageKind;
 use seiran_common::{
     atp::sign_service_auth_jwt,
     convert_audio_to_gray_video, ext_for_mime_type, faststart_video, generate_snowflake_id,
@@ -314,10 +315,37 @@ async fn create_image_file(
     md5: String,
     original_filename: Option<String>,
 ) -> Result<Json<DriveFileResponse>, ApiError> {
+    let bsky_kind = match kind {
+        MediaKind::Post => Some(BskyImageKind::Post),
+        MediaKind::Avatar => Some(BskyImageKind::Avatar),
+        MediaKind::Banner => Some(BskyImageKind::Banner),
+        MediaKind::Emoji => None,
+    };
+    let bsky_max_bytes = kind.bsky_blob_max_bytes();
     let pipeline =
         prepare_image(raw_bytes, kind).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let outcome = media_store::store_image(state, pipeline, actor_id).await?;
     let record = outcome.record;
+
+    // 保存画像が Bsky の blob 上限を超えるときは、Bsky に載せる分の変換版を非同期に作る。
+    // レスポンスは待たせない（投稿・プロフィールの Bsky コミットが完了を待ち合わせる）。
+    if let (Some(kind), Some(max_bytes)) = (bsky_kind, bsky_max_bytes) {
+        if record.size > max_bytes as i64 && !record.is_animated_image {
+            match seiran_common::repository::media_bsky_variant::insert_pending(
+                &state.db, record.id,
+            )
+            .await
+            {
+                Ok(true) => state.enqueue_bsky_image_variant(record.id, kind).await,
+                Ok(false) => {}
+                Err(e) => tracing::error!(
+                    "[drive] Bsky向け画像変換の登録失敗 media_file_id={}: {}",
+                    record.id,
+                    e
+                ),
+            }
+        }
+    }
 
     let url = build_public_url(
         state.storage_providers.as_ref(),

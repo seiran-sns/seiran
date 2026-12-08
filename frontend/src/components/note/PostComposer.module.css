@@ -801,3 +801,52 @@
   filter: grayscale(1) sepia(1) hue-rotate(215deg) saturate(1.8);
   opacity: 0.8;
 }
+
+.attachBtnWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/* アップロード中は添付ボタンが中止ボタンに変わる。見た目だけでは分からないため、
+ * 中止できることを吹き出しで常に示す。 */
+.uploadCancelHint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 6px;
+  white-space: nowrap;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+  pointer-events: none;
+  animation: popoverFade 0.15s ease-out;
+}
+
+/* 吹き出しの三角（添付ボタンを指す）。枠線色の三角の上に、本体と同じ塗り色の三角を
+ * 斜辺の枠線が本体の1pxと同じ太さに見えるよう、1pxだけずらして重ねる。 */
+.uploadCancelHint::before,
+.uploadCancelHint::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  border-style: solid;
+  border-color: transparent;
+}
+
+.uploadCancelHint::before {
+  bottom: 100%;
+  border-width: 7px;
+  border-bottom-color: var(--border-strong);
+}
+
+.uploadCancelHint::after {
+  bottom: calc(100% - 1px);
+  border-width: 7px;
+  border-bottom-color: var(--bg-elev);
+}

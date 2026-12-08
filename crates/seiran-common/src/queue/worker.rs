@@ -468,6 +468,12 @@ async fn dispatch_job(job: Job, ctx: Arc<JobContext>) -> Result<(), JobError> {
         Job::BskyVideoPoll { media_file_id } => jobs::bsky_video_poll::handle(media_file_id, ctx)
             .await
             .map_err(JobError::from),
+        Job::BskyImageVariant {
+            media_file_id,
+            kind,
+        } => jobs::bsky_image_variant::handle(media_file_id, kind, ctx)
+            .await
+            .map_err(JobError::from),
         Job::ProxyFollowSync {
             target_actor_id,
             want_follow,
@@ -641,6 +647,7 @@ fn job_name(job: &Job) -> &'static str {
         Job::ActorMetadataResolve { .. } => "ActorMetadataResolve",
         Job::AtpRepositoryPublish { .. } => "AtpRepositoryPublish",
         Job::BskyVideoPoll { .. } => "BskyVideoPoll",
+        Job::BskyImageVariant { .. } => "BskyImageVariant",
         Job::ProxyFollowSync { .. } => "ProxyFollowSync",
         Job::AccountWithdrawUnfollowAll { .. } => "AccountWithdrawUnfollowAll",
         Job::FollowRequestsBulkAccept { .. } => "FollowRequestsBulkAccept",
@@ -726,6 +733,13 @@ fn retry_config_for(job: &Job) -> RetryConfig {
             max_attempts: 10,
             base_delay_ms: 3000,
             max_delay_ms: 3000,
+        },
+        Job::BskyImageVariant { .. } => RetryConfig {
+            // S3 の取得・保存の一時的な失敗だけを再試行する（画像として変換できない入力は
+            // ハンドラが `failed` にして終わる）。
+            max_attempts: 5,
+            base_delay_ms: 1000,
+            max_delay_ms: 10_000,
         },
         Job::ProxyFollowSync { .. } => RetryConfig {
             max_attempts: 10,

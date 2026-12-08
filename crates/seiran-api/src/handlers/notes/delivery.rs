@@ -5,10 +5,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use seiran_common::atp::{cid_from_sha256_hex, BskyEmbed, BskyImage, BskyPostReply, BskyRefRecord};
+use seiran_common::atp::image_embed::{resolve_post_images, stored_image, ImagesState};
+use seiran_common::atp::{BskyEmbed, BskyImage, BskyPostReply, BskyRefRecord};
 use seiran_common::mention::convert_mentions_for_bsky;
 use seiran_common::net::{extract_body_urls, fetch_ogp};
 use seiran_common::repository::PostDeliveryMeta;
+use seiran_common::traits::BskyImageKind;
 use seiran_common::{
     prepare_image, ApDeliveryKind, MediaKind, AUDIO_VIDEO_HEIGHT, AUDIO_VIDEO_WIDTH,
 };
@@ -101,7 +103,13 @@ pub enum BskyEmbedResolution {
     Ready(Option<BskyEmbed>),
     /// 選択された添付が Bsky 動画パイプライン結合未確定のため、確定を待つ必要がある
     /// （`Job::BskyPostCommitDeferred` へ委譲、対象は `media_files.id`）。
-    Pending(i64),
+    /// 動画パイプライン、または画像の Bsky 向け変換版（`media_bsky_variants`）の完了待ち。
+    /// `quote` は引用と画像を併せて載せる投稿の引用元 strongRef（`uri`, `cid`）で、
+    /// 遅延コミットが `recordWithMedia` を組み立て直すのに使う。
+    Pending {
+        media_file_id: i64,
+        quote: Option<(String, String)>,
+    },
 }
 
 fn watch_page_fallback_embed(state: &AppState, media_file_id: i64) -> BskyEmbed {
@@ -119,17 +127,34 @@ fn watch_page_fallback_embed(state: &AppState, media_file_id: i64) -> BskyEmbed 
     }
 }
 
-fn to_bsky_image(row: &EmbedCandidateRow) -> Option<BskyImage> {
-    // CID 生成に失敗したものはスキップ
-    cid_from_sha256_hex(&row.sha256).ok()?;
-    Some(BskyImage {
-        sha256_hex: row.sha256.clone(),
-        mime_type: row.mime_type.clone(),
-        size: row.size,
-        width: row.width.unwrap_or(0),
-        height: row.height.unwrap_or(0),
-        alt: String::new(),
-    })
+/// 静止画の添付を `app.bsky.embed.images` に載せられる形へ解決する。保存画像が Bsky の
+/// blob 上限を超えるものは変換版を使い、未完了なら `Pending`、変換できなければ `Failed`。
+/// 変換版を持たない画像は、ここで変換待ちとして登録してジョブを積む。
+async fn resolve_images_state(state: &AppState, rows: &[EmbedCandidateRow]) -> ImagesState {
+    match resolve_post_images(&state.db, rows).await {
+        Ok(resolution) => {
+            for media_file_id in resolution.to_convert {
+                state
+                    .enqueue_bsky_image_variant(media_file_id, BskyImageKind::Post)
+                    .await;
+            }
+            resolution.state
+        }
+        Err(e) => {
+            tracing::error!("[resolve_bsky_embed] 画像の解決失敗: {}", e);
+            ImagesState::Failed
+        }
+    }
+}
+
+/// 画像を Bsky に載せられなかったときに代わりに付ける、投稿ページへのリンクカード。
+fn image_fallback_link_card(local_domain: &str, post_id: i64) -> BskyEmbed {
+    BskyEmbed::External {
+        url: format!("https://{}/notes/{}", local_domain, post_id),
+        title: String::new(),
+        description: String::new(),
+        thumb: None,
+    }
 }
 
 /// 1件の添付行をBsky embedへ変換する（`Attachment{id}`選択・優先順位フォールバックの
@@ -139,7 +164,7 @@ fn to_bsky_image(row: &EmbedCandidateRow) -> Option<BskyImage> {
 fn resolve_attachment_embed(state: &AppState, row: &EmbedCandidateRow) -> BskyEmbedResolution {
     if row.mime_type.starts_with("image/") {
         return BskyEmbedResolution::Ready(
-            to_bsky_image(row).map(|img| BskyEmbed::Images(vec![img])),
+            stored_image(row).map(|img| BskyEmbed::Images(vec![img])),
         );
     }
     match row.bsky_video_status.as_deref() {
@@ -164,7 +189,10 @@ fn resolve_attachment_embed(state: &AppState, row: &EmbedCandidateRow) -> BskyEm
         Some("failed") => {
             BskyEmbedResolution::Ready(Some(watch_page_fallback_embed(state, row.id)))
         }
-        _ => BskyEmbedResolution::Pending(row.id),
+        _ => BskyEmbedResolution::Pending {
+            media_file_id: row.id,
+            quote: None,
+        },
     }
 }
 
@@ -320,20 +348,13 @@ async fn fetch_embed_candidate_rows(
         .unwrap_or_default()
 }
 
-/// 引用投稿（`app.bsky.embed.record`）に静止画添付があれば、`app.bsky.embed.recordWithMedia`
-/// のmedia部分として使う`BskyImage`一覧を返す（#227の`bsky_embed_choice`は
-/// 引用投稿では無視されるため、常に「静止画があれば先頭4枚」の自動選択のみを行う）。
-/// アニメGIF・動画・URLカード・アンケートは対象外（動画はBskyPostCommitDeferredの結合待ち
-/// フローと絡み複雑なため、当面は静止画のみ対応）。添付が無い/静止画が無ければ空を返す。
-async fn collect_bsky_quote_images(state: &AppState, attachment_ids: &[i64]) -> Vec<BskyImage> {
-    fetch_embed_candidate_rows(state, attachment_ids)
-        .await
-        .iter()
-        .filter(|r| r.mime_type.starts_with("image/") && !r.is_animated_image)
-        .filter_map(to_bsky_image)
-        // app.bsky.embed.images の上限は4枚（AT Protocol仕様）。
-        .take(4)
-        .collect()
+/// 引用投稿（`app.bsky.embed.record`）の静止画添付を、`app.bsky.embed.recordWithMedia` の
+/// media 部分として解決する（#227の`bsky_embed_choice`は引用投稿では無視されるため、常に
+/// 「静止画があれば先頭4枚」の自動選択のみを行う）。アニメGIF・動画・URLカード・アンケートは
+/// 対象外。静止画が無ければ `Ready` の空を返す。
+async fn collect_bsky_quote_images(state: &AppState, attachment_ids: &[i64]) -> ImagesState {
+    let rows = fetch_embed_candidate_rows(state, attachment_ids).await;
+    resolve_images_state(state, &rows).await
 }
 
 /// Bsky配送するローカル投稿の embed を、明示選択（`CreateNoteRequest::bsky_embed_choice`）
@@ -410,17 +431,19 @@ pub async fn resolve_bsky_embed(
                 poll.expect("Target::Poll implies poll.is_some()"),
             )))
         }
-        Target::Images => {
-            let images: Vec<BskyImage> = rows
-                .iter()
-                .filter(|r| r.mime_type.starts_with("image/") && !r.is_animated_image)
-                .filter_map(to_bsky_image)
-                // app.bsky.embed.images の上限は4枚（AT Protocol仕様）。ポスト自体は最大10枚
-                // まで許容するが、Bsky embedには先頭4枚のみ含める。
-                .take(4)
-                .collect();
-            BskyEmbedResolution::Ready((!images.is_empty()).then_some(BskyEmbed::Images(images)))
-        }
+        Target::Images => match resolve_images_state(state, &rows).await {
+            ImagesState::Ready(images) => BskyEmbedResolution::Ready(
+                (!images.is_empty()).then_some(BskyEmbed::Images(images)),
+            ),
+            ImagesState::Pending(media_file_id) => BskyEmbedResolution::Pending {
+                media_file_id,
+                quote: None,
+            },
+            ImagesState::Failed => BskyEmbedResolution::Ready(Some(image_fallback_link_card(
+                &state.local_domain,
+                post_id,
+            ))),
+        },
         Target::Attachment(row) => resolve_attachment_embed(state, row),
         Target::Url(url) => {
             BskyEmbedResolution::Ready(Some(resolve_url_embed(state, actor_id, post_id, url).await))
@@ -963,15 +986,22 @@ async fn resolve_delivery_bsky_embed(
     if let Some(quote_embed) = d.bsky_quote_embed.take() {
         let embed = match quote_embed {
             BskyEmbed::Record { uri, cid } => {
-                let images = collect_bsky_quote_images(state, &d.attachment_ids).await;
-                if images.is_empty() {
-                    BskyEmbed::Record { uri, cid }
-                } else {
-                    BskyEmbed::RecordWithMedia {
-                        uri,
-                        cid,
-                        media: Box::new(BskyEmbed::Images(images)),
+                match collect_bsky_quote_images(state, &d.attachment_ids).await {
+                    ImagesState::Pending(media_file_id) => {
+                        return BskyEmbedResolution::Pending {
+                            media_file_id,
+                            quote: Some((uri, cid)),
+                        };
                     }
+                    ImagesState::Ready(images) if !images.is_empty() => {
+                        BskyEmbed::RecordWithMedia {
+                            uri,
+                            cid,
+                            media: Box::new(BskyEmbed::Images(images)),
+                        }
+                    }
+                    // 画像が無い、または変換できなかったときは引用だけを載せる。
+                    ImagesState::Ready(_) | ImagesState::Failed => BskyEmbed::Record { uri, cid },
                 }
             }
             other => other,
@@ -994,9 +1024,19 @@ async fn resolve_delivery_bsky_embed(
 /// CW 投稿は本文をCWガイド文に差し替える。失敗しても投稿自体は保存済みのためログのみ。
 async fn commit_regular_post_to_bsky(state: &AppState, d: &mut RegularPostDelivery) {
     let embed = match resolve_delivery_bsky_embed(state, d).await {
-        BskyEmbedResolution::Pending(media_file_id) => {
+        BskyEmbedResolution::Pending {
+            media_file_id,
+            quote,
+        } => {
             state
-                .enqueue_bsky_post_commit_deferred(d.actor_id, d.post_id, media_file_id)
+                .enqueue_bsky_post_commit_deferred(
+                    d.actor_id,
+                    d.post_id,
+                    media_file_id,
+                    quote
+                        .as_ref()
+                        .map(|(uri, cid)| (uri.as_str(), cid.as_str())),
+                )
                 .await;
             return;
         }

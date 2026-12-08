@@ -178,6 +178,7 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 - `visibility`（ENUM: `public`/`unlisted`/`followers_only`/`direct`）と `deliver_fedi`/`deliver_bsky`（配送先）は独立した軸。リプライは親の可視性を継承する。
 - `thread_root_post_id`: DM のスレッド起点（`direct` 以外は NULL）。
 - `reply_count`/`quote_count`/`repost_count`（非正規化）: 都度 COUNT するとタイムラインで N+1 になるため。`trg_posts_relation_counts_insert`（INSERT で親を +1）と `trg_posts_relation_counts_delete`（`deleted_at` の NULL → 非NULL で -1）が管理する。挿入経路が多いので、Rust 側ではなくトリガーに一元化している。
+- `pending_bsky_quote_uri`/`pending_bsky_quote_cid`: 画像の変換版の完了待ちで遅らせた引用投稿の引用元 strongRef。遅延コミットが `recordWithMedia` を組み立て直すのに使い、コミットで NULL に戻す。
 - `pending_bsky_media_file_id`: `BskyPostCommitDeferred` が待っている `media_files.id`。起動時リカバリが `resolve_bsky_embed` の優先順位判定を再現せずに済むよう、作成時に保存する。コミット成功で NULL に戻す（`docs/architecture.md` 5節）。
 - `bsky_reply_allow`（JSONB、NULL = 制限なし、`[]` = 投稿者以外は返信不可）/`bsky_quote_disabled`: リモート Bsky 投稿の threadgate の `allow` と、postgate の `#disableRule` の有無（`docs/protocols.md` 3節）。
 - `language`: ISO 639-1。Bsky の `langs` にだけ使う。許可値（`SUPPORTED_LANGUAGES`、7言語）はアプリ層で検証する。NULL なら `langs` を省略する。
@@ -305,6 +306,7 @@ Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本�
 ### メディア関連（`media_files` / `post_attachments`)
 - `media_files`: `width`/`height`/`blurhash` は NULL 可（動画・音声は持たない）。`bsky_video_*` は Bsky 動画パイプラインとの連携状態。`(sha256, blurhash)` の複合 UNIQUE（`NULLS NOT DISTINCT`）で全体の重複を排除する。
   - 登録は seiran UI・uploadBlob・DID 転入のすべてが `MediaFileRepository::upsert`（`INSERT ... ON CONFLICT (sha256, blurhash) DO UPDATE SET last_uploaded_at = now() RETURNING ...`）を使い、確認から挿入までを原子的にする。uploadBlob 由来は `blurhash = NULL`。
+  - `media_bsky_variants`（PK = `media_file_id`、`ON DELETE CASCADE`）: 保存画像が Bsky の blob 上限（投稿画像 2MB、アバター・バナー 1MB）を超えるときの、Bsky に載せる分の lossy WebP。`status` は `pending` → `ready`/`failed` にだけ進み、`sha256`/`size`/`mime_type`/`width`/`height`/`storage_*` は `ready` のときだけ入る。保存画像・ドライブ一覧・重複排除・孤児 GC・容量集計に影響させないため別テーブルにしてある。`getBlob` は `sha256` で引き、プロフィール材料（`repository::actor::atp_profile_material`）は `ready` かつ上限内で、保存画像が上限超過のときだけ変換版の blob を返す。
   - `last_uploaded_at`: 最後にアップロードされた時刻（重複ヒットも含む）。孤立ファイル GC の生存判定はこちらを見る。`created_at` だと、古い孤児が再アップロードで再利用された直後に GC が消してしまう。
   - `is_animated_image`: アニメーション画像由来か（`ImagePipeline::AnimatedPassthrough` のときだけ `TRUE`）。Bsky embed 選択で静止画とアニメGIFを分けるのに使う。
 - `post_attachments`: `media_file_id`（ローカル）と `remote_url`/`remote_mime_type`/`remote_thumbnail_url`（リモート）のどちらかが埋まる。

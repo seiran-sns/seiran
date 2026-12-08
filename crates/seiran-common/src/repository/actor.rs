@@ -955,11 +955,19 @@ pub async fn atp_profile_material(
 ) -> Result<AtpProfileMaterialRow, sqlx::Error> {
     sqlx::query_as(
         "SELECT a.username, a.display_name, a.bio, a.profile_fields, \
-                avatar_mf.sha256 AS avatar_sha256, avatar_mf.mime_type AS avatar_mime_type, avatar_mf.size AS avatar_size, \
-                banner_mf.sha256 AS banner_sha256, banner_mf.mime_type AS banner_mime_type, banner_mf.size AS banner_size \
+                CASE WHEN avatar_v.sha256 IS NOT NULL THEN avatar_v.sha256 ELSE avatar_mf.sha256 END AS avatar_sha256, \
+                CASE WHEN avatar_v.sha256 IS NOT NULL THEN avatar_v.mime_type ELSE avatar_mf.mime_type END AS avatar_mime_type, \
+                CASE WHEN avatar_v.sha256 IS NOT NULL THEN avatar_v.size ELSE avatar_mf.size END AS avatar_size, \
+                CASE WHEN banner_v.sha256 IS NOT NULL THEN banner_v.sha256 ELSE banner_mf.sha256 END AS banner_sha256, \
+                CASE WHEN banner_v.sha256 IS NOT NULL THEN banner_v.mime_type ELSE banner_mf.mime_type END AS banner_mime_type, \
+                CASE WHEN banner_v.sha256 IS NOT NULL THEN banner_v.size ELSE banner_mf.size END AS banner_size \
          FROM actors a
          LEFT JOIN media_files avatar_mf ON avatar_mf.id = a.avatar_media_id
          LEFT JOIN media_files banner_mf ON banner_mf.id = a.banner_media_id
+         LEFT JOIN media_bsky_variants avatar_v ON avatar_v.media_file_id = a.avatar_media_id \
+              AND avatar_v.status = 'ready' AND avatar_v.size <= 1000000 AND avatar_mf.size > 1000000
+         LEFT JOIN media_bsky_variants banner_v ON banner_v.media_file_id = a.banner_media_id \
+              AND banner_v.status = 'ready' AND banner_v.size <= 1000000 AND banner_mf.size > 1000000
          WHERE a.id = $1",
     )
     .bind(actor_id)

@@ -134,11 +134,16 @@ export async function request<T>(
 }
 
 /** FormData 送信（`request()` は JSON body 前提のため通せない）用の共通エラーハンドリング。 */
-export async function uploadFormData<T>(path: string, formData: FormData): Promise<T> {
+export async function uploadFormData<T>(
+  path: string,
+  formData: FormData,
+  signal?: AbortSignal,
+): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
     headers: { ...authHeaders() },
     body: formData,
+    signal,
   });
   checkVersionCompat(res);
   await throwIfError(res);

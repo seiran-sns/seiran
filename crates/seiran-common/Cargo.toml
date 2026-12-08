@@ -51,6 +51,7 @@ tokio-util = "0.7"
 futures-util = "0.3"
 totp-rs = { version = "5.7.2", features = ["gen_secret", "otpauth"] }
 diffy = "0.5.2"
+webp = "0.3.1"
 
 [build-dependencies]
 toml = "1.1.2"

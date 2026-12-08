@@ -2274,13 +2274,19 @@ pub struct DeferredCommitRow {
     pub created_at: DateTime<Utc>,
     pub reply_to_post_id: Option<i64>,
     pub language: Option<String>,
+    /// 画像の変換版の完了待ちで遅らせた引用投稿の、引用元 strongRef。
+    pub pending_bsky_quote_uri: Option<String>,
+    pub pending_bsky_quote_cid: Option<String>,
 }
 
 pub async fn deferred_commit_material(
     pool: &sqlx::PgPool,
     post_id: i64,
 ) -> Result<Option<DeferredCommitRow>, sqlx::Error> {
-    sqlx::query_as("SELECT body, created_at, reply_to_post_id, language FROM posts WHERE id = $1")
+    sqlx::query_as(
+        "SELECT body, created_at, reply_to_post_id, language, pending_bsky_quote_uri, pending_bsky_quote_cid
+         FROM posts WHERE id = $1",
+    )
         .bind(post_id)
         .fetch_optional(pool)
         .await

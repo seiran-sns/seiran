@@ -28,6 +28,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use sqlx::PgPool;
 
+use crate::atp::image_embed::ImagesState;
 use crate::atp::repo::{BskyEmbed, BskyPostReply, BskyRefRecord};
 use crate::mention::convert_mentions_for_bsky;
 use crate::queue::worker::JobContext;
@@ -46,6 +47,91 @@ fn watch_page_fallback_embed(local_domain: &str, media_file_id: i64) -> BskyEmbe
         title: String::new(),
         description: String::new(),
         thumb: None,
+    }
+}
+
+/// 画像の変換版の完了を待つ上限（投稿作成からの秒数）。`retry_config_for` の最大待機（60秒）より
+/// 短くして、リトライが尽きる前にフォールバックが効くようにする。
+const IMAGE_SETTLE_TIMEOUT_SECS: i64 = 50;
+
+/// 画像を Bsky に載せられなかったときのフォールバック。引用があれば引用だけ、無ければ
+/// 投稿ページへのリンクカード。
+fn image_fallback_embed(
+    local_domain: &str,
+    post_id: i64,
+    quote: Option<(String, String)>,
+) -> BskyEmbed {
+    match quote {
+        Some((uri, cid)) => BskyEmbed::Record { uri, cid },
+        None => BskyEmbed::External {
+            url: format!("https://{}/notes/{}", local_domain, post_id),
+            title: String::new(),
+            description: String::new(),
+            thumb: None,
+        },
+    }
+}
+
+/// 画像添付の変換版が揃うのを待って、`Images`（引用があれば `RecordWithMedia`）を組み立てる。
+/// 揃っていなければ `Err` でリトライさせ、時間切れ・変換失敗はフォールバックにする。
+async fn resolve_image_embed(
+    post_id: i64,
+    posted_at: chrono::DateTime<Utc>,
+    quote: Option<(String, String)>,
+    pool: &PgPool,
+    ctx: &JobContext,
+    local_domain: &str,
+) -> Result<BskyEmbed, String> {
+    let rows = crate::repository::media_file::post_embed_candidates(pool, post_id)
+        .await
+        .map_err(|e| format!("添付の取得失敗: {}", e))?;
+    let resolution = crate::atp::image_embed::resolve_post_images(pool, &rows)
+        .await
+        .map_err(|e| format!("画像の解決失敗: {}", e))?;
+    for media_file_id in resolution.to_convert {
+        let job = crate::traits::Job::BskyImageVariant {
+            media_file_id,
+            kind: crate::traits::BskyImageKind::Post,
+        };
+        if let Err(e) = ctx
+            .queue
+            .enqueue(job, crate::queue::worker::priority::HIGH)
+            .await
+        {
+            tracing::error!(
+                "[BskyPostCommitDeferred] BskyImageVariant enqueue失敗 media_file_id={}: {}",
+                media_file_id,
+                e
+            );
+        }
+    }
+
+    match resolution.state {
+        ImagesState::Ready(images) if !images.is_empty() => {
+            let media = BskyEmbed::Images(images);
+            Ok(match quote {
+                Some((uri, cid)) => BskyEmbed::RecordWithMedia {
+                    uri,
+                    cid,
+                    media: Box::new(media),
+                },
+                None => media,
+            })
+        }
+        ImagesState::Pending(_) => {
+            let elapsed_secs = (Utc::now() - posted_at).num_seconds();
+            if elapsed_secs < IMAGE_SETTLE_TIMEOUT_SECS {
+                return Err(format!("画像の変換待ち（経過{}秒）", elapsed_secs));
+            }
+            tracing::warn!(
+                "[BskyPostCommitDeferred] {}秒経過しても画像の変換が終わらないためフォールバックコミット post_id={}",
+                elapsed_secs, post_id
+            );
+            Ok(image_fallback_embed(local_domain, post_id, quote))
+        }
+        ImagesState::Ready(_) | ImagesState::Failed => {
+            Ok(image_fallback_embed(local_domain, post_id, quote))
+        }
     }
 }
 
@@ -122,6 +208,8 @@ async fn process_locked(
         created_at: now,
         reply_to_post_id,
         language,
+        pending_bsky_quote_uri,
+        pending_bsky_quote_cid,
     }) = crate::repository::post::deferred_commit_material(pool, post_id)
         .await
         .map_err(|e| format!("投稿取得失敗: {}", e))?
@@ -139,63 +227,71 @@ async fn process_locked(
         .await
         .map_err(|e| format!("media_files取得失敗: {}", e))?;
 
-    let embed = match row {
-        None => {
-            tracing::warn!(
+    let is_image = row
+        .as_ref()
+        .is_some_and(|r| r.mime_type.starts_with("image/"));
+    let embed = if is_image {
+        let quote = pending_bsky_quote_uri.zip(pending_bsky_quote_cid);
+        resolve_image_embed(post_id, now, quote, pool, ctx, &cfg.local_domain).await?
+    } else {
+        match row {
+            None => {
+                tracing::warn!(
                 "[BskyPostCommitDeferred] media_file_id={} が見つからないため視聴ページへフォールバック post_id={}",
                 pending_media_file_id, post_id
             );
-            watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id)
-        }
-        Some(row) => {
-            let status = row.bsky_video_status;
-            let created_at = row.created_at;
+                watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id)
+            }
+            Some(row) => {
+                let status = row.bsky_video_status;
+                let created_at = row.created_at;
 
-            if !matches!(status.as_deref(), Some("ready") | Some("failed")) {
-                let elapsed_secs = (Utc::now() - created_at).num_seconds();
-                if elapsed_secs < SETTLE_TIMEOUT_SECS {
-                    return Err(format!(
-                        "動画パイプライン結合待ち（経過{}秒）",
-                        elapsed_secs
-                    ));
-                }
-                tracing::warn!(
+                if !matches!(status.as_deref(), Some("ready") | Some("failed")) {
+                    let elapsed_secs = (Utc::now() - created_at).num_seconds();
+                    if elapsed_secs < SETTLE_TIMEOUT_SECS {
+                        return Err(format!(
+                            "動画パイプライン結合待ち（経過{}秒）",
+                            elapsed_secs
+                        ));
+                    }
+                    tracing::warn!(
                     "[BskyPostCommitDeferred] {}秒経過してもbsky_video_statusが確定しないためフォールバックコミット post_id={}",
                     elapsed_secs, post_id
                 );
-            }
-
-            if status.as_deref() == Some("ready") {
-                match row.bsky_video_cid {
-                    Some(video_cid) => {
-                        let (mime_type, width, height, size, bsky_size) = (
-                            row.mime_type,
-                            row.width,
-                            row.height,
-                            row.size,
-                            row.bsky_video_size,
-                        );
-                        // 音声を変換したグレー背景動画の解像度は
-                        // crate::storage::media_probe::AUDIO_VIDEO_WIDTH/HEIGHT
-                        // （convert_audio_to_gray_video が実際に生成する解像度）と必ず一致させる。
-                        let is_audio = mime_type.starts_with("audio/");
-                        let (embed_width, embed_height) = if is_audio {
-                            (AUDIO_VIDEO_WIDTH as i32, AUDIO_VIDEO_HEIGHT as i32)
-                        } else {
-                            (width.unwrap_or(0), height.unwrap_or(0))
-                        };
-                        BskyEmbed::Video {
-                            cid: video_cid,
-                            mime_type: "video/mp4".to_string(),
-                            size: bsky_size.unwrap_or(size),
-                            width: embed_width,
-                            height: embed_height,
-                        }
-                    }
-                    None => watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id),
                 }
-            } else {
-                watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id)
+
+                if status.as_deref() == Some("ready") {
+                    match row.bsky_video_cid {
+                        Some(video_cid) => {
+                            let (mime_type, width, height, size, bsky_size) = (
+                                row.mime_type,
+                                row.width,
+                                row.height,
+                                row.size,
+                                row.bsky_video_size,
+                            );
+                            // 音声を変換したグレー背景動画の解像度は
+                            // crate::storage::media_probe::AUDIO_VIDEO_WIDTH/HEIGHT
+                            // （convert_audio_to_gray_video が実際に生成する解像度）と必ず一致させる。
+                            let is_audio = mime_type.starts_with("audio/");
+                            let (embed_width, embed_height) = if is_audio {
+                                (AUDIO_VIDEO_WIDTH as i32, AUDIO_VIDEO_HEIGHT as i32)
+                            } else {
+                                (width.unwrap_or(0), height.unwrap_or(0))
+                            };
+                            BskyEmbed::Video {
+                                cid: video_cid,
+                                mime_type: "video/mp4".to_string(),
+                                size: bsky_size.unwrap_or(size),
+                                width: embed_width,
+                                height: embed_height,
+                            }
+                        }
+                        None => watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id),
+                    }
+                } else {
+                    watch_page_fallback_embed(&cfg.local_domain, pending_media_file_id)
+                }
             }
         }
     };

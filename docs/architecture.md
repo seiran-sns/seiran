@@ -200,7 +200,8 @@ DB プールの上限（`DB_MAX_CONNECTIONS` 未設定時）は `db::recommended
 | `ActorMetadataResolve` | 相互申告マージの相手を取りに行く（`docs/protocols.md` 11節） | 低 |
 | `AtpRepositoryPublish` | 使われていない（enqueue する箇所が無い） | — |
 | `BskyVideoPoll{media_file_id}` | Bsky 動画パイプラインの完了待ち | — |
-| `BskyPostCommitDeferred{actor_id, post_id, pending_media_file_id}` | 動画付き投稿の ATP コミットを動画の準備完了まで遅らせる | — |
+| `BskyPostCommitDeferred{actor_id, post_id, pending_media_file_id}` | 動画・画像付き投稿の ATP コミットを、動画の準備完了または画像の変換版の完成まで遅らせる | — |
+| `BskyImageVariant{media_file_id, kind}` | Bsky の blob 上限を超える保存画像から、Bsky に載せる分の lossy WebP を作る。アバター・バナーは完了後にプロフィールを再コミットする | — |
 | `ProxyFollowSync` | list-relay 仮想アクターの代理フォロー同期 | — |
 | `AccountWithdrawUnfollowAll{actor_id, username}` | 退会時の一括アンフォロー | — |
 | `BskyDmSend` / `BskyDmReactionAdd` / `BskyDmReactionRemove` / `BskyDmHide` | Bsky DM の送信・リアクション・「隠す」（`docs/protocols.md` 9節） | 高 |
@@ -237,6 +238,7 @@ DB プールの上限（`DB_MAX_CONNECTIONS` 未設定時）は `db::recommended
 | `AccountWithdrawUnfollowAll` | `actors.withdrawn_at IS NOT NULL` かつ `follows` に残存行 | `resume_account_withdraw_unfollow_all` |
 | `BskyVideoPoll` | `media_files.bsky_video_status = 'pending'` | `resume_bsky_video_poll` |
 | `BskyPostCommitDeferred` | `posts.pending_bsky_media_file_id IS NOT NULL AND at_uri IS NULL` | `resume_bsky_post_commit_deferred` |
+| `BskyImageVariant` | `media_bsky_variants.status = 'pending'`（あわせて、変換版を持たない 1MB 超のローカル actor のアバター・バナーを変換待ちに登録する） | `resume_bsky_image_variants` |
 | DID 転入の各ジョブ | `at_migration_requests.status` ごとに振り分け | `resume_running_migrations` |
 | `MigrationImportFollows` | 未反映の follow 行がある `request_id` | 同上（`list_request_ids_with_pending_follow_materialization`） |
 
@@ -295,7 +297,7 @@ pub struct SearchSession {
 
 **動画の faststart 化**: `video/mp4`/`video/quicktime` は保存直前に `media_probe.rs::faststart_video()`（`ffmpeg -c copy -movflags +faststart`、再エンコードなし）を通す。`moov` アトムがファイル末尾にある mp4 は、ブラウザが `moov` を読むまで再生を始められない（Safari/iOS はほぼ再生不能）。sha256 の重複判定・ffprobe・Bsky 動画パイプラインへの提出は faststart 化前のバイト列で行う。失敗したら元のバイト列を保存する。
 
-**画像アップロード**（`storage/image.rs::prepare_image()`）: 不要に劣化させないため候補を2つ作る。(1) `storage/exif.rs`（`img-parts`）で JPEG/PNG の Exif を Orientation だけに絞った無劣化の候補（画素は再エンコードしない）、(2) Orientation を画素に適用し `MediaKind` ごとの最大サイズにリサイズして WebP ロスレスにした候補。`seiran-common::storage::media_store`（`MediaStore::store_image()`）が両方の sha256+blurhash で重複を確認し、未登録なら小さい方を保存する。API とジョブ（絵文字インポート）が共有し、API 側の `handlers::media_store` はエラーを API のエラーに変換するだけ。img-parts 非対応（静止画 WebP・AVIF・単一フレーム GIF 等）は (2) だけ。アニメーション画像（GIF/APNG/WebP）は元のバイト列を保存する。
+**画像アップロード**（`storage/image.rs::prepare_image()`）: 不要に劣化させないため候補を2つ作る。(1) `storage/exif.rs`（`img-parts`）で JPEG/PNG の Exif を Orientation だけに絞った無劣化の候補（画素は再エンコードしない）、(2) Orientation を画素に適用し `MediaKind` ごとの最大サイズにリサイズして WebP ロスレスにした候補。`seiran-common::storage::media_store`（`MediaStore::store_image()`）が両方の sha256+blurhash で重複を確認し、未登録なら小さい方を保存する。保存画像は Bsky の blob 上限に合わせて変えない（AP・画面には元の画質を出す）。Bsky の blob は 1 つの大きさに上限があり（投稿画像 2MB、アバター・バナー 1MB。`MediaKind::bsky_blob_max_bytes`）、超えるレコードは bsky.app のフロントエンドが検証に失敗してフィードから落とすので、保存画像が上限を超えるときは Bsky に載せる分だけの lossy WebP（変換版）を `media_bsky_variants` に別に作る。アップロードのレスポンスは変換を待たず、`Job::BskyImageVariant` が非同期に作る（`storage::make_bsky_variant`）。lossy は長辺 2048px 以内（アバター 600px・バナー 2048×768）で、品質 1〜100 を最大5回のエンコードで二分探索して上限内に収まる最大の品質を採り、1つも収まらなければ縦横を半分にして探索し直す。エンコードは CPU を使うので `spawn_blocking` で行う。変換版は保存画像・ドライブ一覧・重複排除・孤児 GC・容量集計に影響させないため別テーブルにあり、`getBlob` は `media_files` に無い CID をここから引く。アニメーション画像は対象外。API とジョブ（絵文字インポート）が共有し、API 側の `handlers::media_store` はエラーを API のエラーに変換するだけ。img-parts 非対応（静止画 WebP・AVIF・単一フレーム GIF 等）は (2) だけ。アニメーション画像（GIF/APNG/WebP）は元のバイト列を保存する。
 
 **リモートメディアプロキシ（`GET /proxy?url=...`）**: フロントは別オリジンのアバター・添付・サムネイル・絵文字について、直リンクとこのプロキシ経由URLの両方を候補にして順に試す（`mediaSources`。SNS由来は直リンク優先、OGPサムネイルはプロキシ優先）。同一オリジンと、`/api/meta` の `internalMediaOrigins`（有効なストレージの公開URL。R2 等は別サブドメインのことが多い）は直接参照する（25MiB の上限にかからないように）。
 - HTTP(S) のみ、資格情報・fragment を拒否、DNS 解決した全IPについて非公開IPを拒否。リダイレクト先も毎回検証し、5回・25MiB・20秒まで。画像・動画・音声以外は中継しない。
