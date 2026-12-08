@@ -726,6 +726,7 @@ export default function PostComposer({
       !text.trim() ||
       overLimit ||
       posting ||
+      uploading ||
       embedChoiceMissing ||
       pollInvalid ||
       cwInvalid ||
@@ -907,6 +908,7 @@ export default function PostComposer({
 
   const postButtonsGenericDisabled =
     posting ||
+    uploading ||
     !text.trim() ||
     overLimit ||
     embedChoiceMissing ||
@@ -1544,7 +1546,7 @@ export default function PostComposer({
                   ref={publicBtnRef}
                   type="button"
                   className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "public" ? styles.postBtnDefault : ""}`}
-                  disabled={posting || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
+                  disabled={posting || uploading || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
                   onClick={() => submitWithVisibility("public")}
                   onFocus={() => handleSubmitBtnFocus("public")}
                   onBlur={handleSubmitBtnBlur}
@@ -1562,7 +1564,7 @@ export default function PostComposer({
                   ref={unlistedBtnRef}
                   type="button"
                   className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "unlisted" ? styles.postBtnDefault : ""}`}
-                  disabled={posting || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
+                  disabled={posting || uploading || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
                   onClick={() => submitWithVisibility("unlisted")}
                   onFocus={() => handleSubmitBtnFocus("unlisted")}
                   onBlur={handleSubmitBtnBlur}
@@ -1580,7 +1582,7 @@ export default function PostComposer({
                   ref={privateBtnRef}
                   type="button"
                   className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "followers_only" ? styles.postBtnDefault : ""}`}
-                  disabled={posting || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
+                  disabled={posting || uploading || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
                   onClick={() => submitWithVisibility("followers_only")}
                   onFocus={() => handleSubmitBtnFocus("followers_only")}
                   onBlur={handleSubmitBtnBlur}
@@ -1602,6 +1604,7 @@ export default function PostComposer({
                 className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "public" ? styles.postBtnDefault : ""}`}
                 disabled={
                   posting ||
+                  uploading ||
                   !text.trim() ||
                   overLimit ||
                   embedChoiceMissing ||
@@ -1633,7 +1636,7 @@ export default function PostComposer({
                 ref={unlistedBtnRef}
                 type="button"
                 className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "unlisted" ? styles.postBtnDefault : ""}`}
-                disabled={posting || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
+                disabled={posting || uploading || !text.trim() || overLimit || embedChoiceMissing || pollInvalid || cwInvalid || scheduleInvalid || user?.did_moved_out}
                 onClick={() => submitWithVisibility("unlisted")}
                 onFocus={() => handleSubmitBtnFocus("unlisted")}
                 onBlur={handleSubmitBtnBlur}
@@ -1655,7 +1658,7 @@ export default function PostComposer({
                   ref={privateBtnRef}
                   type="button"
                   className={`${styles.postBtnVariant} ${effectiveDefaultVisibility === "followers_only" ? styles.postBtnDefault : ""}`}
-                  disabled={posting || !text.trim() || overLimit || deliverBsky || scheduleInvalid || user?.did_moved_out}
+                  disabled={posting || uploading || !text.trim() || overLimit || deliverBsky || scheduleInvalid || user?.did_moved_out}
                   onClick={() => submitWithVisibility("followers_only")}
                   onFocus={() => handleSubmitBtnFocus("followers_only")}
                   onBlur={handleSubmitBtnBlur}
