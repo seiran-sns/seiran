@@ -75,6 +75,7 @@ pub fn fallback_color_for_software(software_name: &str) -> Option<&'static str> 
         "akkoma" => Some("#ddd9f5"),            // 薄い青紫
         "littlefedi" => Some("#d4f5e4"),        // ミントグリーン
         "concrnt-ap-bridge" => Some("#1d9bf0"), // rgb(29, 155, 240)
+        "hollo" => Some("#0073aa"),
         _ => None,
     }
 }
