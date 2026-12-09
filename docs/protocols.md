@@ -105,7 +105,7 @@ AT Protocol には非公開アカウントの概念が無いため、Bluesky 側
 - `metadata` にはサイト設定から `nodeName`・`themeColor`・`iconUrl`・`nodeDescription` を載せる（Misskey 系の慣習）。`themeColor` はサイトカラーが未設定でも既定色（`seiran_common::DEFAULT_SITE_COLOR`、画面の既定アクセント色と同じ）を載せる。省くと相手の実装ごとの汎用の色でサーバー表示されるため。
 - `services`（`inbound`/`outbound`、RSS/Atom等未実装のため常に空配列）と、本家 Misskey が必ず持つ `metadata.maxNoteTextLength`・`disableRegistration`・`disableLocalTimeline`・`disableGlobalTimeline`・`emailRequiredForSignup`・`enableEmail`・`enableServiceWorker`（Web Push/Service Worker未実装のため常に`false`）も同梱する。これらが丸ごと欠けていると、厳密な型のJSONデコーダを使う Misskey クライアント（Mewk 等）が必須フィールド欠落で例外を投げ、nodeinfo自体の取得に成功していても「Misskey互換サーバーではない」と判定される。`maxNoteTextLength`は配信先により実際の上限が変わる（Bsky配信あり: 300書記素、Fedi限定: 3000書記素）ため、デフォルト設定（Bsky配信あり）の上限である`300`を広告する。
 
-**リモート nodeinfo の取得**: `jobs::remote_instance_info_resolve` が相手の `/.well-known/nodeinfo` → 本体を取得し、`software.name`/`metadata.nodeName`/`metadata.themeColor` を `remote_instance_meta` にキャッシュする（NoteCard のサーバー表示）。`themeColor` を宣言しない software（fedibird/kmyblue/mitra/akkoma/littlefedi/concrnt-ap-bridge）の代替色もここで決める。Bsky はこの経路を使わない。
+**リモート nodeinfo の取得**: `jobs::remote_instance_info_resolve` が相手の `/.well-known/nodeinfo` → 本体を取得し、`software.name`/`metadata.nodeName`/`metadata.themeColor` を `remote_instance_meta` にキャッシュする（NoteCard のサーバー表示）。`themeColor` を宣言しない software（fedibird/kmyblue/mitra/akkoma/littlefedi/concrnt-ap-bridge/hollo）の代替色もここで決める。Bsky はこの経路を使わない。
 
 - このジョブは未キャッシュのドメインにしか積まれないため、起動時タスク `backfill_remote_instance_meta` が、汎用デフォルト色（`#e4e4e7`）のまま固有色表に載った software の行と、`software_name` が NULL の行を再解決する。固有色表に無い software は対象外。
 - discovery 文書は `application/jrd+json` で返す実装（concrnt-ap-bridge 等）があるため、`fetch_validated_with_accept` の `ACCEPT_JSON` にこれを含める。含めないと非対応サーバーとして恒久キャッシュされる。
