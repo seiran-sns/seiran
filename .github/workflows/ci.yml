@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 既定は読み取りだけ。書き込みが要るジョブは自分の permissions で足す。
+# 既定を絞っておくと、権限を書き忘れたジョブが書き込みのトークンを持つことが無い。
+permissions:
+  contents: read
+
 jobs:
   # ─── 検査の要否の判定 ────────────────────────────────────────────────────
   # 検査ジョブごとに検査対象のファイル群の指紋を取り、同じ指紋で通った記録（各ジョブが最後に
@@ -30,7 +35,7 @@ jobs:
       frontend_fp: ${{ steps.changes.outputs.frontend_fp }}
       e2e_fp: ${{ steps.changes.outputs.e2e_fp }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Decide which checks to run
         id: changes
         env:
@@ -42,7 +47,7 @@ jobs:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Install gitleaks
@@ -67,8 +72,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           # `stable`任せだとRustリリースのたびにclippyの新規lintが追加され、
           # コード変更なしにCIが突然落ちることがある（実機確認: result_large_err
@@ -76,7 +81,7 @@ jobs:
           # 明示的にバージョンを固定し、更新は意図した時にだけ行う。
           toolchain: "1.96.1"
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # e2eジョブと依存クレートのビルド成果物を共有する（e2e側はsave-if:falseで
           # 読み取り専用にし、保存はこちらに一本化する。同一キーへの保存はGitHub
@@ -94,7 +99,7 @@ jobs:
       # 失敗してジョブを落とすことがあるので使わない。
       - name: Cache cargo-audit
         id: cargo-audit-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-0.23.0
@@ -107,7 +112,7 @@ jobs:
         run: cargo test --workspace
       # 同じ中身なら次から省けるよう、通った記録を残す（.github/scripts/ci-changes.sh）
       - name: Record pass
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-pass-rust-${{ needs.changes.outputs.rust_fp }}
           path: .github/workflows/ci.yml
@@ -124,8 +129,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: npm
@@ -144,7 +149,7 @@ jobs:
         run: npm test
       # 同じ中身なら次から省けるよう、通った記録を残す（.github/scripts/ci-changes.sh）
       - name: Record pass
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-pass-frontend-${{ needs.changes.outputs.frontend_fp }}
           path: .github/workflows/ci.yml
@@ -159,16 +164,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           # rustジョブと同じバージョンに固定する（上記コメント参照）。
           toolchain: "1.96.1"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: "ci-rust"
           save-if: "false" # 保存はrustジョブに一本化（上記コメント参照）
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: npm
@@ -186,16 +191,16 @@ jobs:
         working-directory: e2e
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
       - name: Install Chromium
         working-directory: e2e
         run: npx playwright install --with-deps chromium
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build E2E Postgres image (cached)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: docker/Dockerfile.postgres
@@ -230,7 +235,7 @@ jobs:
         run: npm test
       - name: Upload Playwright artifacts
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-report
           path: |
@@ -240,7 +245,7 @@ jobs:
           retention-days: 7
       # 同じ中身なら次から省けるよう、通った記録を残す（.github/scripts/ci-changes.sh）
       - name: Record pass
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-pass-e2e-${{ needs.changes.outputs.e2e_fp }}
           path: .github/workflows/ci.yml
@@ -261,6 +266,9 @@ jobs:
   # キャッシュが消えていても作り直すだけで、検査を通っていないイメージが出ることはない。
   # 必要なシークレット: DOCKERHUB_USERNAME、DOCKERHUB_TOKEN（seiranorg へ push できるトークン）。
   # GHCR は GITHUB_TOKEN で push する。
+  # シークレットは Environment `release`（デプロイできるブランチを main だけにする）に置く。
+  # リポジトリのシークレットに置くと、書き込み権限のある人が任意のブランチのワークフローで
+  # 読み出せてしまう。
   image-build:
     name: Image build (${{ matrix.arch }})
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -272,16 +280,21 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    # シークレット（DOCKERHUB_*）は Environment に置き、main の実行にだけ渡す（docs/architecture.md 9節）
+    environment: release
+    permissions:
+      contents: read
+      packages: read # GHCR の既存タグの確認
     outputs:
       build: ${{ steps.targets.outputs.build }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -289,12 +302,12 @@ jobs:
       - name: Check existing tags
         id: targets
         run: .github/scripts/image-targets.sh
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: steps.targets.outputs.build == 'true'
       # Trivy で検査するためにランナーの docker に載せる
       - name: Build
         if: steps.targets.outputs.build == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: docker/seiran/Dockerfile
@@ -318,7 +331,7 @@ jobs:
       # 何度作り直しても変わらない）。
       - name: Rebuild the runtime stage without cache
         if: steps.scan.outputs.found == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: docker/seiran/Dockerfile
@@ -347,17 +360,18 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    environment: release
     permissions:
       contents: read
       packages: write # GHCR への push
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -365,14 +379,14 @@ jobs:
       - name: Check existing tags
         id: targets
         run: .github/scripts/image-targets.sh
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: steps.targets.outputs.build == 'true'
       # タグは付けず digest だけで両方のレジストリへ push する（タグは image-publish が
       # 2つのアーキテクチャをまとめてから付ける）。タグの無い digest は、どの版も指さない。
       - name: Push by digest
         id: push
         if: steps.targets.outputs.build == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: docker/seiran/Dockerfile
@@ -394,7 +408,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/digest"
           echo "$DIGEST" > "$RUNNER_TEMP/digest/${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.targets.outputs.build == 'true'
         with:
           name: image-digest-${{ matrix.arch }}
@@ -409,6 +423,7 @@ jobs:
       always() &&
       needs.image-push.result == 'success'
     runs-on: ubuntu-latest
+    environment: release
     # 同じ版を2つのコミットが同時に出さないよう直列にする（後発は下で既存と判定される）
     concurrency:
       group: image-publish
@@ -420,13 +435,13 @@ jobs:
       published: ${{ steps.targets.outputs.build }}
       version: ${{ steps.targets.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -435,9 +450,9 @@ jobs:
       - name: Check existing tags
         id: targets
         run: .github/scripts/image-targets.sh
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: steps.targets.outputs.build == 'true'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: steps.targets.outputs.build == 'true'
         with:
           pattern: image-digest-*
@@ -484,8 +499,9 @@ jobs:
       needs.image-publish.result == 'success' &&
       needs.image-publish.outputs.published == 'true'
     runs-on: ubuntu-latest
+    environment: release
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # 前の版のタグとの差分を変更点として示すため
           fetch-tags: true

@@ -1,0 +1,16 @@
+# GitHub Actions を SHA で固定しているので（docs/architecture.md 9節「CI のセキュリティ」）、
+# 版の更新はこの設定で PR にする。cargo・npm は設定せず、セキュリティ更新だけを Dependabot の
+# 既定（リポジトリの設定）に任せる。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-trivy
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

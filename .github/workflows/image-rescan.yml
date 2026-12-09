@@ -97,8 +97,8 @@ jobs:
     steps:
       # 検査の道具（スクリプト・Trivy の設定）は main のものを使い、イメージは公開イメージと
       # 同じコミットから作る（古いコミットにはこの道具が無いことがある）
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.revision }}
           path: build-src
@@ -121,12 +121,12 @@ jobs:
           else
               echo "no_cache=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: steps.published.outputs.found == 'true'
       # キャッシュは読むだけにする（古いコミットの層で main のキャッシュを上書きしない）
       - name: Rebuild from the same commit
         if: steps.published.outputs.found == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: build-src
           file: build-src/docker/seiran/Dockerfile
@@ -157,7 +157,7 @@ jobs:
               echo "### 作り直すと消える脆弱性（${{ matrix.arch }}）: $(wc -l < "$out") 件"
               if [ -s "$out" ]; then echo; echo '```'; cat "$out"; echo '```'; fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rescan-${{ matrix.arch }}
           path: ${{ runner.temp }}/rescan/fixed-${{ matrix.arch }}.tsv
@@ -168,8 +168,10 @@ jobs:
     name: Bump revision
     needs: [resolve, scan]
     runs-on: ubuntu-latest
+    # RELEASE_APP_* は Environment に置き、main の実行にだけ渡す（bump.yml の自動の版上げと同じ）
+    environment: bump
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: rescan-*
           path: ${{ runner.temp }}/rescan
@@ -185,19 +187,19 @@ jobs:
               echo "found=false" >> "$GITHUB_OUTPUT"
               echo "作り直して消える脆弱性は無いので、版を上げません" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/create-github-app-token@v3
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: app
         if: steps.collect.outputs.found == 'true'
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.collect.outputs.found == 'true'
         with:
           ref: main
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.collect.outputs.found == 'true'
         with:
           node-version: 26

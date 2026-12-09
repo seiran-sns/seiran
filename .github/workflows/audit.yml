@@ -34,21 +34,23 @@ jobs:
   audit:
     name: Audit and notify
     runs-on: ubuntu-latest
+    # RELEASE_APP_*・ANNOUNCE_TARGETS は Environment に置き、main の実行にだけ渡す
+    environment: release
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
       - name: Cache cargo-audit
         id: cargo-audit-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT_VERSION }}
       - name: Install cargo-audit
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
-      - uses: actions/create-github-app-token@v3
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: app
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
@@ -81,7 +83,7 @@ jobs:
       # 同じキーへ上書きできないので、キーに試行回数を含める（含めないと再実行で保存できず、
       # 次の実行で同じ DM をまた送る）
       - name: Restore notified state
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/audit-notified
           key: audit-notified-${{ github.run_id }}-${{ github.run_attempt }}
@@ -99,7 +101,7 @@ jobs:
               "$out/alerts.json" "$out/prs.json" "$out/cargo.json" "$out/npm.json"
       - name: Save notified state
         if: always()
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/audit-notified
           key: audit-notified-${{ github.run_id }}-${{ github.run_attempt }}
