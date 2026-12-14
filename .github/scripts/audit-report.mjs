@@ -1,7 +1,7 @@
 // 依存監査の結果から、人の対応が必要なものの一覧を作って標準出力へ出す（何も無ければ空）。
 // .github/scripts/audit-notify.sh から呼ぶ。
 //
-//   node audit-report.mjs <dependabot-alerts.json> <dependabot-prs.json> <cargo-audit.json> <npm-audit.json> [<fixing.txt>]
+//   node audit-report.mjs <dependabot-alerts.json> <dependabot-prs.json> <cargo-audit.json> <npm-audit.json> [<fixing.txt> [<skipped.txt>]]
 //
 // 対象:
 //   - Dependabot のアラートを読めないこと（Dependabot alerts が無効・権限不足等）
@@ -9,13 +9,14 @@
 //     判断待ち）。作られてから GRACE_HOURS 以内のものは、自動の修正（PR→CI→マージ）が
 //     進行中でありうるので除く。
 //   - 自動マージが付いていない Dependabot の PR（勧告に紐づかない更新）
+//   - audit-fix-cargo.sh が見送った修正（skipped.txt の内容をそのまま）
 //   - cargo audit の脆弱性（fixing.txt に書かれた、自動の修正 PR が待っている勧告を除く）、npm audit（フロントの本番依存）の high 以上のうち、上の
 //     アラートと同じ勧告（GHSA）でないもの。GitHub の勧告データベースに載っていない勧告は
 //     Dependabot が扱えないため。
 import { existsSync, readFileSync } from "node:fs";
 
 const GRACE_HOURS = 2;
-const [alertsPath, prsPath, cargoPath, npmPath, fixingPath] = process.argv.slice(2);
+const [alertsPath, prsPath, cargoPath, npmPath, fixingPath, skippedPath] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 // audit-fix-cargo.sh が修正 PR を作った勧告の ID（無ければ空）
@@ -49,6 +50,10 @@ for (const a of Array.isArray(alerts) ? alerts : []) {
 for (const pr of read(prsPath)) {
   if (pr.autoMergeRequest) continue;
   lines.push(`・人の判断待ちの PR: ${pr.title} ${pr.url}`);
+}
+
+if (skippedPath && existsSync(skippedPath)) {
+  lines.push(...readFileSync(skippedPath, "utf8").split("\n").filter(Boolean));
 }
 
 for (const v of read(cargoPath).vulnerabilities?.list ?? []) {

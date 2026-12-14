@@ -9,7 +9,7 @@
 # 後続のステップに任せる。ここで非0にすると、DM を送れたのに通知が失敗したように見えるため。
 # 非0で終わるのは通知そのものに失敗したとき（宛先・送り元の設定漏れ、DM の送信失敗）だけ。
 #
-# Usage: audit-notify.sh <alerts.json> <prs.json> <cargo-audit.json> <npm-audit.json> [<fixing.txt>]
+# Usage: audit-notify.sh <alerts.json> <prs.json> <cargo-audit.json> <npm-audit.json> [<fixing.txt> [<skipped.txt>]]
 # 環境変数: ANNOUNCE_TARGETS、NOTIFY_DM_TO、RUN_URL、NOTIFIED_FILE（前回送った一覧のハッシュ）
 set -euo pipefail
 source "$(dirname "$0")/seiran-api.sh"

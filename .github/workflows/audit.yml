@@ -91,8 +91,8 @@ jobs:
           git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
           out="$RUNNER_TEMP/audit"
           # 失敗しても通知は続ける（直せなかった勧告として DM に残る）
-          .github/scripts/audit-fix-cargo.sh "$out/cargo.json" "$out/fixing.txt" \
-              || { echo "::warning::cargo の勧告の自動修正に失敗しました"; : > "$out/fixing.txt"; }
+          .github/scripts/audit-fix-cargo.sh "$out/cargo.json" "$out/fixing.txt" "$out/skipped.txt" \
+              || { echo "::warning::cargo の勧告の自動修正に失敗しました"; : > "$out/fixing.txt"; : > "$out/skipped.txt"; }
 
       # 前回 DM した一覧のハッシュ。同じ内容を毎回送らないため（audit-notify.sh）。キャッシュは
       # 同じキーへ上書きできないので、キーに試行回数を含める（含めないと再実行で保存できず、
@@ -113,7 +113,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/audit"
           .github/scripts/audit-notify.sh \
-              "$out/alerts.json" "$out/prs.json" "$out/cargo.json" "$out/npm.json" "$out/fixing.txt"
+              "$out/alerts.json" "$out/prs.json" "$out/cargo.json" "$out/npm.json" "$out/fixing.txt" "$out/skipped.txt"
       - name: Save notified state
         if: always()
         uses: actions/cache/save@v6
