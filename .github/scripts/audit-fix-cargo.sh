@@ -11,7 +11,8 @@
 #      公開からの日数に関わらず取り込む（攻撃者の版なら勧告は出ない）。ただし、それに伴って入る
 #      ほかの crate（勧告に無い間接依存）に3日未満の版があれば、PR にせず見送って <skipped-file> に
 #      理由を書く（DM で知らせる。3日たてば次の実行で進む）。
-# 更新後の cargo audit で実際に消えた勧告があれば、ブランチ audit/cargo-lock へ push して main 向けの
+# 更新後の cargo audit で、更新前に無かった勧告が増えるなら見送る（これも <skipped-file> に書く）。
+# 実際に消えた勧告があれば、ブランチ audit/cargo-lock へ push して main 向けの
 # PR を作り（あれば更新し）、auto-merge を設定する。マージ後の版上げとリリースは bump.yml が、
 # コミットの件名の接頭辞 fix(deps-audit): を見て行う。
 #
@@ -126,6 +127,18 @@ fi
 after_json="$(mktemp)"
 cargo audit --json > "$after_json" || true
 ids() { jq -r '.vulnerabilities.list[]?.advisory.id' "$1" | sort -u; }
+# 更新で参照先が古い版に切り替わる crate がありうる（cargo の再解決）ので、更新前に無かった
+# 勧告が増えるなら PR にしない
+introduced="$(comm -13 <(ids "$before_json") <(ids "$after_json"))"
+if [ -n "$introduced" ]; then
+    {
+        echo "・cargo の勧告の修正を見送りました（更新すると、新たに次の勧告に当たるため。人が確認してください）:"
+        while read -r id; do echo "　$id https://rustsec.org/advisories/$id"; done <<< "$introduced"
+    } > "$skipped_file"
+    cat "$skipped_file"
+    restore
+    exit 0
+fi
 fixed="$(comm -23 <(ids "$before_json") <(ids "$after_json"))"
 if [ -z "$fixed" ]; then
     echo "更新しても勧告が消えないので、PR にしません"
