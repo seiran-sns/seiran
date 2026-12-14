@@ -166,6 +166,7 @@ Authorized Fetch（secure mode）のインスタンスは未署名 GET に 401 �
 `reactions.content` の正規形は Misskey 準拠の `:shortcode@host:`（ローカルは `:shortcode@.:`、リモート絵文字は reactor のドメイン。`docs/database.md`）。
 
 - 送信: `build_reaction_object`（`deliver/activity.rs`）が `tag: [{"type":"Emoji","name":":shortcode:","icon":{...}}]` 付きの `EmojiReact` を組み立てる。`content`/`_misskey_reaction` にはホスト付き正規形を載せるが、`tag[].id`/`tag[].name` は Misskey に合わせてホスト無しの shortcode にする（`parse_reaction_shortcode_and_host` で分離）。
+- `@context`: `EmojiReact` と `tag` の `Emoji` は ActivityStreams の語彙に無いため、`EmojiReact`（Undo を含む）は `reaction_context`（`deliver/activity.rs`）で `litepub:EmojiReact`・`toot:Emoji`・`_misskey_reaction` を定義した配列にする。定義が無いと Fedify 等の厳密な JSON-LD 実装は型を認識せず、受信処理に回らず捨てる。`Like` は標準語彙だけで通じるので ActivityStreams のみ。
 - 受信: `handle_reaction` は `content` からホストを除いた shortcode で tag を照合する（`build_emoji_map`/`extract_emoji_tag_url`）。
 - 画像URLは `EmojiRepository::find_url_by_shortcode` で解決し、未登録なら `INVALID_REACTION_CONTENT`/`UNKNOWN_EMOJI`。他サーバー由来のリモートホスト付き shortcode（`:name@host:`）は、`validate_reaction_content` がホストを捨てて同名のローカル絵文字として扱う（ローカルに無ければ `UNKNOWN_EMOJI`）。
 - ATP はカスタム絵文字非対応のため、`commit_like` の `emoji` 拡張フィールドに正規形を載せるだけ（画像は送らない）。

@@ -463,6 +463,29 @@ pub(super) fn reaction_activity_type(content: &str) -> &'static str {
     }
 }
 
+/// Like/EmojiReact アクティビティ（Undo を含む）の `@context`。
+/// `EmojiReact` と `tag` の `Emoji` は ActivityStreams の語彙に無く、`@context` で定義しないと
+/// JSON-LD を厳密に扱う実装（Fedify 等）が型を認識できず、受信処理に回らず捨てられる。
+/// `Like` は標準語彙だけで通じるので、従来どおり ActivityStreams のみにする。
+pub(super) fn reaction_context(activity_type: &str) -> serde_json::Value {
+    const AS: &str = "https://www.w3.org/ns/activitystreams";
+    if activity_type == "EmojiReact" {
+        serde_json::json!([
+            AS,
+            {
+                "toot": "http://joinmastodon.org/ns#",
+                "Emoji": "toot:Emoji",
+                "litepub": "http://litepub.social/ns#",
+                "EmojiReact": "litepub:EmojiReact",
+                "misskey": "https://misskey-hub.net/ns#",
+                "_misskey_reaction": "misskey:_misskey_reaction"
+            }
+        ])
+    } else {
+        serde_json::Value::String(AS.to_string())
+    }
+}
+
 /// Like/EmojiReact アクティビティ（またはその埋め込みオブジェクト）を組み立てる。
 /// `emoji_url` があれば（カスタム絵文字リアクション）、Misskey/Fedibird 互換の
 /// `tag: [{type: Emoji, name, icon: {url}}]` を付与する（受信側のパースは
@@ -1328,6 +1351,19 @@ mod tests {
         assert_eq!(full["icon"]["mediaType"], "image/png");
         assert_eq!(full["image"]["url"], "https://cdn.example/b.png");
         assert_eq!(full["image"]["mediaType"], "image/png");
+    }
+
+    #[test]
+    fn reaction_context_defines_emoji_react_only_for_emoji_react() {
+        assert_eq!(
+            reaction_context("Like"),
+            serde_json::json!("https://www.w3.org/ns/activitystreams")
+        );
+        let ctx = reaction_context("EmojiReact");
+        let defs = &ctx[1];
+        assert_eq!(defs["EmojiReact"], "litepub:EmojiReact");
+        assert_eq!(defs["Emoji"], "toot:Emoji");
+        assert_eq!(defs["_misskey_reaction"], "misskey:_misskey_reaction");
     }
 
     #[test]

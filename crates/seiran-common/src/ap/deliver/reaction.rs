@@ -132,8 +132,7 @@ pub async fn deliver_ap_reaction(
         emoji_url,
         local_domain,
     );
-    activity["@context"] =
-        serde_json::Value::String("https://www.w3.org/ns/activitystreams".to_string());
+    activity["@context"] = reaction_context(activity_type);
     activity["published"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
     activity["to"] = serde_json::json!(targets.to);
     if !targets.is_dm {
@@ -270,6 +269,7 @@ pub async fn deliver_ap_undo_reaction(
     );
     let mut activity =
         build_undo_reaction_activity(&addr, &undo_id, &chrono::Utc::now().to_rfc3339(), inner);
+    activity["@context"] = reaction_context(activity_type);
     activity["to"] = serde_json::json!(targets.to);
     // `build_undo_reaction_activity`はデフォルトで`cc: [followers_uri]`を持つため、
     // DM宛の場合は明示的に消す（フォロワーへ漏らさないため、通常投稿宛はそのまま残す）。
