@@ -10,6 +10,7 @@
 //! Follow は`follow.rs`で、Reject を返すために別に扱う。HTTP は 202 のまま受け取って
 //! 捨てる（リレー経由で 4xx を返し続けると購読ごと切られるため）。
 
+use super::emoji::ap_tag_values;
 use super::note_input::extract_ap_quote_uri;
 use super::*;
 
@@ -112,7 +113,7 @@ fn interaction_targets(
         let id_of =
             |v: &serde_json::Value| v.as_str().or_else(|| v["id"].as_str()).map(str::to_string);
         post_uris.extend(id_of(&object["inReplyTo"]));
-        let tags = object["tag"].as_array().cloned().unwrap_or_default();
+        let tags = ap_tag_values(object);
         post_uris.extend(extract_ap_quote_uri(object, &tags));
 
         let mut addressees: Vec<String> = Vec::new();
