@@ -2,7 +2,8 @@ name: Dependency audit
 
 # 依存の勧告はコードを変えなくても後から出るので、push 時の CI とは別に8時間ごとに検査する。
 # 修正版のある勧告は Dependabot のセキュリティ更新が PR にし、dependabot-auto-merge.yml・
-# bump.yml がリリースまで進める。ここでは、自動では直せなかったもの（修正版が
+# bump.yml がリリースまで進める。GitHub の勧告データベースに載らない cargo の勧告は、ここで
+# Cargo.lock の更新 PR を作って auto-merge する（audit-fix-cargo.sh）。ここでは、自動では直せなかったもの（修正版が
 # 無い、最小限の更新では届かない、人の判断待ちの PR、Dependabot が扱えない勧告）を集めて
 # seiran の DM で知らせる（.github/scripts/audit-notify.sh）。そうしたものが残っている間、
 # このワークフローは失敗になる（通知の成否と分けるため、最後の Check findings ステップで失敗させる）。
@@ -77,6 +78,22 @@ jobs:
           (cd frontend && npm audit --omit=dev --json > "$out/npm.json") || true
           for f in alerts prs cargo npm; do jq -e . "$out/$f.json" > /dev/null; done
 
+      # 修正版のある cargo の勧告は、Cargo.lock の更新 PR にして auto-merge する。
+      # RUSTSEC だけの勧告は Dependabot が扱えないため（.github/scripts/audit-fix-cargo.sh）。
+      - name: Fix cargo advisories
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          out="$RUNNER_TEMP/audit"
+          # 失敗しても通知は続ける（直せなかった勧告として DM に残る）
+          .github/scripts/audit-fix-cargo.sh "$out/cargo.json" "$out/fixing.txt" \
+              || { echo "::warning::cargo の勧告の自動修正に失敗しました"; : > "$out/fixing.txt"; }
+
       # 前回 DM した一覧のハッシュ。同じ内容を毎回送らないため（audit-notify.sh）。キャッシュは
       # 同じキーへ上書きできないので、キーに試行回数を含める（含めないと再実行で保存できず、
       # 次の実行で同じ DM をまた送る）
@@ -96,7 +113,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/audit"
           .github/scripts/audit-notify.sh \
-              "$out/alerts.json" "$out/prs.json" "$out/cargo.json" "$out/npm.json"
+              "$out/alerts.json" "$out/prs.json" "$out/cargo.json" "$out/npm.json" "$out/fixing.txt"
       - name: Save notified state
         if: always()
         uses: actions/cache/save@v6

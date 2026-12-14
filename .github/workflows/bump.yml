@@ -4,7 +4,8 @@ name: Bump
 # image-build・image-publish）が公開イメージを出す。
 #
 # - auto-merge（squash。コミットの作者が Dependabot のまま）で入ったセキュリティ修正は、人を
-#   待たずに版を上げる（判断と版上げは .github/scripts/security-bump.sh）。
+#   待たずに版を上げる（判断と版上げは .github/scripts/security-bump.sh）。audit.yml が作る
+#   Cargo.lock の更新 PR（コミットの件名が fix(deps-audit): で始まる）も同じ扱い。
 # - それ以外で、main がリリース済みの版から進んでいれば（人がマージした PR。Dependabot の PR を
 #   含む）、版上げのジョブを Environment bump-review の承認待ちにする。開発機での
 #   画面・動作確認が済んだら承認すると版を上げる（.github/scripts/manual-bump.sh）。承認しなければ
@@ -49,6 +50,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           AUTHOR: ${{ github.event.workflow_run.head_commit.author.name }}
+          MESSAGE: ${{ github.event.workflow_run.head_commit.message }}
         run: |
           # $SHA がリリース済みの版（タグ v<版>）より進んでいるか。版上げのコミット自身（その CI が
           # タグを付けた）で承認待ちを作らないため。タグが無い（その版がまだリリースされていない）
@@ -62,7 +64,7 @@ jobs:
           }
           if [ "$EVENT" = workflow_dispatch ]; then
               mode=review
-          elif [ "$AUTHOR" = "dependabot[bot]" ]; then
+          elif [ "$AUTHOR" = "dependabot[bot]" ] || [[ "$MESSAGE" == "fix(deps-audit):"* ]]; then
               mode=auto
           elif unreleased; then
               mode=review
