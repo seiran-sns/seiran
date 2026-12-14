@@ -280,8 +280,27 @@ mod extract_emoji_tag_url_from_tags_tests {
 
 #[cfg(test)]
 mod ap_tag_values_tests {
-    use super::ap_tag_values;
+    use super::{ap_tag_values, extract_emoji_tag_url_from_tags};
     use serde_json::json;
+
+    #[test]
+    fn concrntのlikeの形から画像urlを取り出せる() {
+        let like = json!({
+            "type": "Like",
+            "content": ":ohayoo:",
+            "tag": {
+                "id": "https://cdn.example/ohayoo.png",
+                "type": "Emoji",
+                "icon": {"type": "Image", "url": "https://cdn.example/ohayoo.png"},
+                "name": ":ohayoo:"
+            }
+        });
+        let tags = ap_tag_values(&like);
+        assert_eq!(
+            extract_emoji_tag_url_from_tags(&tags, ":ohayoo:").as_deref(),
+            Some("https://cdn.example/ohayoo.png")
+        );
+    }
 
     #[test]
     fn 配列_単一オブジェクト_欠落のいずれも列にする() {
