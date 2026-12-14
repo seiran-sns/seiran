@@ -138,6 +138,39 @@ test.describe("Fedi配送", () => {
     }
   });
 
+  test("tagが単一オブジェクトのカスタム絵文字Like（concrnt形式）が画像付きで反映される", async ({ request }) => {
+    const user = await registerUserViaApi(request, "e2afedilikeone");
+    await followAndWaitAccepted(fedi, user.username);
+    const text = `絵文字Like受信 ${Date.now()}`;
+    const createRes = await request.post("/api/notes/create", {
+      headers: { Authorization: `Bearer ${user.token}` },
+      data: { text, deliver_to_fedi: true, deliver_to_bsky: false, visibility: "public" },
+    });
+    expect(createRes.ok(), await createRes.text()).toBeTruthy();
+    const note = await createRes.json();
+    await expect
+      .poll(() => fedi.receivedActivities().some((a) => a.type === "Create" && (a.object as any)?.content?.includes(text)), {
+        timeout: 15_000,
+      })
+      .toBeTruthy();
+    const created = fedi
+      .receivedActivities()
+      .find((a) => a.type === "Create" && (a.object as any)?.content?.includes(text)) as any;
+
+    const shortcode = `concrntlike${Date.now().toString(36)}`;
+    const imageUrl = await fedi.sendEmojiLike(SEIRAN_BASE_URL, created.object.id, shortcode);
+
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`/api/notes/${note.id}`, { headers: { Authorization: `Bearer ${user.token}` } });
+          return ((await res.json()).reactions ?? []).find((r: any) => r.emoji.startsWith(`:${shortcode}@`))?.emojiUrl;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(imageUrl);
+  });
+
   test("返信がFediフォロワーへinReplyTo付きで配送される", async ({ page, request }) => {
     const user = await registerUserViaApi(request, "e2afedireply");
     await followAndWaitAccepted(fedi, user.username);

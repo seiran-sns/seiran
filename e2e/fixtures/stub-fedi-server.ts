@@ -60,6 +60,10 @@ export interface StubFediServer {
   /** このスタブアクターが送った投稿（`sendCreateNote`が返した Note ID）に対する
    * Delete(Tombstone)をseiranへ送る（リモート削除反映のE2E用）。 */
   sendDeleteNote(seiranBaseUrl: string, noteId: string): Promise<void>;
+  /** seiranのノート（AP Note ID）へ、このスタブアクターからカスタム絵文字付きの`Like`を送る。
+   * concrnt（Fedify）と同じく、絵文字が1つなので`tag`は配列でなく単一オブジェクトで送り、
+   * `_misskey_reaction`は付けず`content`は`:shortcode:`にする。返り値は画像URL。 */
+  sendEmojiLike(seiranBaseUrl: string, objectUri: string, shortcode: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -250,6 +254,20 @@ export function startStubFediServer(port = 0): Promise<StubFediServer> {
             object: { type: "Tombstone", id: noteId },
           };
           await signedPost(`${seiranBaseUrl}/inbox`, activity, stub.actorUri, privateKey);
+        },
+        async sendEmojiLike(seiranBaseUrl, objectUri, shortcode) {
+          const imageUrl = `${base}/emoji/${shortcode}.png`;
+          const activity = {
+            "@context": "https://www.w3.org/ns/activitystreams",
+            type: "Like",
+            id: `${base}/likes/${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            actor: stub.actorUri,
+            object: objectUri,
+            content: `:${shortcode}:`,
+            tag: { id: imageUrl, type: "Emoji", icon: { type: "Image", url: imageUrl }, name: `:${shortcode}:` },
+          };
+          await signedPost(`${seiranBaseUrl}/inbox`, activity, stub.actorUri, privateKey);
+          return imageUrl;
         },
         close: () => new Promise((res, rej) => server.close((err) => (err ? rej(err) : res()))),
       };
