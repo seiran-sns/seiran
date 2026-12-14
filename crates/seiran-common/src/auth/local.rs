@@ -167,16 +167,6 @@ impl LocalAuthProvider {
         self.generate_token_with_exp(user_id, email, None)
     }
 
-    /// MiAuth（#60: アプリトークン管理）発行用。`app_tokens.revoked_at` による
-    /// 明示的な無効化まで有効なトークンを発行する（`generate_token`と実質同じ挙動）。
-    pub fn generate_app_token(
-        &self,
-        user_id: i64,
-        email: &str,
-    ) -> Result<(String, uuid::Uuid), AuthError> {
-        self.generate_token_with_exp(user_id, email, None)
-    }
-
     fn generate_token_with_exp(
         &self,
         user_id: i64,
@@ -396,15 +386,6 @@ mod tests {
         assert_eq!(verified.user_id, 1);
         assert_eq!(verified.jti, jti);
         assert_eq!(verified.exp, None);
-    }
-
-    #[test]
-    fn generate_app_token_has_no_exp_and_verifies() {
-        let auth = LocalAuthProvider::new(b"test-secret".to_vec());
-        let (token, jti) = auth.generate_app_token(1, "a@example.com").unwrap();
-        let verified = auth.verify_token_ignoring_exp(&token).unwrap();
-        assert_eq!(verified.user_id, 1);
-        assert_eq!(verified.jti, jti);
     }
 
     /// 無期限化（この変更）より前に発行されたトークンは `exp`（旧仕様の7日失効）が

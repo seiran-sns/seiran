@@ -29,6 +29,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::error::ApiError;
+use crate::middleware::authenticate_bearer;
 use crate::AppState;
 
 #[derive(Deserialize)]
@@ -63,15 +64,22 @@ pub async fn streaming(
     Query(q): Query<StreamQuery>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    let verified = match state.local_auth.verify_token_ignoring_exp(&q.token) {
-        Ok(v) => v,
+    let user = match authenticate_bearer(
+        &q.token,
+        &state.local_auth,
+        state.app_tokens.as_ref(),
+        state.users.as_ref(),
+    )
+    .await
+    {
+        Ok(u) => u,
         Err(_) => return ApiError::Unauthorized("invalid token").into_response(),
     };
-    let actor_id = match state.actors.find_local_by_user_id(verified.user_id).await {
+    let actor_id = match state.actors.find_local_by_user_id(user.user_id).await {
         Ok(Some(a)) => a.id,
         _ => return ApiError::NotFound("actor not found").into_response(),
     };
-    let user_id = verified.user_id;
+    let user_id = user.user_id;
     ws.on_upgrade(move |socket| handle_stream(socket, actor_id, user_id, state))
 }
 

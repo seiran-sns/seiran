@@ -7,7 +7,7 @@
 //!    リダイレクト先を返す。
 //! 4. `POST /oauth/token` — クライアントがコードをアクセストークンに引き換える。
 //!
-//! 発行するアクセストークンは MiAuth と同じ無期限 JWT（`generate_app_token`）で、既存の
+//! 発行するアクセストークンは MiAuth と同じ無期限のランダムトークンで、既存の
 //! `extract_auth` がそのまま検証する。`app_tokens` に記録するので、設定画面の連携アプリ
 //! 一覧から無効化できる。scope は記録するが強制しない（MiAuth と同じく、アプリ単位の権限
 //! 制限は未対応）。
@@ -22,11 +22,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use seiran_common::repository::oauth::{
-    self, random_token, sha256_hex, NewAuthorizationCode, NewOAuthApp, OAuthAppRow,
+    self, random_token, sha256_hex, NewAppToken, NewAuthorizationCode, NewOAuthApp, OAuthAppRow,
 };
+use seiran_common::repository::{generate_app_token, hash_app_token};
 
 use crate::error::ApiError;
-use crate::middleware::{extract_auth, AuthedUser};
+use crate::middleware::{app_token_id, extract_auth, AuthedUser};
 use crate::AppState;
 
 use super::extract::{lenient, MastodonParams};
@@ -176,11 +177,10 @@ pub async fn verify_app_credentials(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .ok_or(ApiError::Unauthorized("The access token is invalid"))?;
-    let verified = state
-        .local_auth
-        .verify_token_ignoring_exp(bearer)
-        .map_err(|_| ApiError::Unauthorized("The access token is invalid"))?;
-    let app = oauth::find_app_by_token_id(&state.db, verified.jti)
+    let token_id = app_token_id(bearer, &state.local_auth, state.app_tokens.as_ref())
+        .await?
+        .ok_or(ApiError::Unauthorized("The access token is invalid"))?;
+    let app = oauth::find_app_by_token_id(&state.db, token_id)
         .await
         .map_err(internal)?
         .ok_or(ApiError::Unauthorized("The access token is invalid"))?;
@@ -435,15 +435,19 @@ pub async fn token(
         );
     }
 
-    let (access_token, jti) = match state
-        .local_auth
-        .generate_app_token(consumed.user_id, &consumed.email)
-    {
-        Ok(t) => t,
-        Err(e) => return internal(e).into_response(),
-    };
-    if let Err(e) =
-        oauth::insert_app_token(&state.db, jti, consumed.user_id, &app.name, app.id, None).await
+    let access_token = generate_app_token();
+    if let Err(e) = oauth::insert_app_token(
+        &state.db,
+        &NewAppToken {
+            id: uuid::Uuid::new_v4(),
+            user_id: consumed.user_id,
+            client_name: &app.name,
+            app_id: app.id,
+            token_hash: &hash_app_token(&access_token),
+            misskey_hash: None,
+        },
+    )
+    .await
     {
         return internal(e).into_response();
     }
@@ -494,10 +498,14 @@ pub async fn revoke(
         }
         Err(e) => return internal(e).into_response(),
     };
-    if let Ok(verified) = state.local_auth.verify_token_ignoring_exp(&token) {
-        if let Err(e) = oauth::revoke_app_token(&state.db, verified.jti, app.id).await {
-            return internal(e).into_response();
+    match app_token_id(&token, &state.local_auth, state.app_tokens.as_ref()).await {
+        Ok(Some(token_id)) => {
+            if let Err(e) = oauth::revoke_app_token(&state.db, token_id, app.id).await {
+                return internal(e).into_response();
+            }
         }
+        Ok(None) => {}
+        Err(e) => return e.into_response(),
     }
     Json(serde_json::json!({})).into_response()
 }

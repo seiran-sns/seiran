@@ -181,28 +181,33 @@ pub async fn consume_authorization_code(
     .await
 }
 
+/// `insert_app_token` の入力。
+pub struct NewAppToken<'a> {
+    pub id: Uuid,
+    pub user_id: i64,
+    pub client_name: &'a str,
+    pub app_id: i64,
+    /// `app_token::hash_app_token` の値。
+    pub token_hash: &'a str,
+    /// Misskey クライアント（misskey4j 等）が `i` として送ってくる
+    /// `sha256(accessToken + appSecret)` の値（`extract_auth` のフォールバック照合用）。
+    /// Mastodon 互換 OAuth 発行分は `None`。
+    pub misskey_hash: Option<&'a str>,
+}
+
 /// OAuth・Misskey 旧来 app 認証フローで発行したトークンを `app_tokens` に記録する
 /// （設定画面の「連携アプリ」一覧・無効化の対象になる。MiAuth 発行分と同じテーブル）。
-/// `misskey_hash` は Misskey クライアント（misskey4j 等）が `i` として送ってくる
-/// `sha256(accessToken + appSecret)` の値（`extract_auth` のフォールバック照合用）。
-/// Mastodon 互換 OAuth 発行分は `None`。
-pub async fn insert_app_token(
-    pool: &PgPool,
-    token_id: Uuid,
-    user_id: i64,
-    client_name: &str,
-    app_id: i64,
-    misskey_hash: Option<&str>,
-) -> Result<(), sqlx::Error> {
+pub async fn insert_app_token(pool: &PgPool, token: &NewAppToken<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO app_tokens (id, user_id, client_name, oauth_app_id, misskey_hash)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO app_tokens (id, user_id, client_name, oauth_app_id, token_hash, misskey_hash)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
-    .bind(token_id)
-    .bind(user_id)
-    .bind(client_name)
-    .bind(app_id)
-    .bind(misskey_hash)
+    .bind(token.id)
+    .bind(token.user_id)
+    .bind(token.client_name)
+    .bind(token.app_id)
+    .bind(token.token_hash)
+    .bind(token.misskey_hash)
     .execute(pool)
     .await
     .map(|_| ())
