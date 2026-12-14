@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::ApiError;
 use crate::middleware::extract_auth;
 use crate::AppState;
+use seiran_common::repository::{generate_app_token, hash_app_token};
 
 /// MiAuth セッションの認可状態。認可（`POST /api/miauth/:session_id/authorize`）が
 /// 成立して初めて `token`/`user_id`/`username` が埋まる。
@@ -182,24 +183,11 @@ pub async fn miauth_authorize(
         }
     };
 
-    // third-party クライアントへ渡すアクセストークンは、既存の `Authorization: Bearer`
-    // 認証（`extract_auth`/`LocalAuthProvider::verify_token_ignoring_exp`）がそのまま
-    // 検証できるよう、自社ログインと同じ JWT 検証経路を使う（トークン検証の経路を
-    // もう一本増やさない）。`generate_app_token`は`exp`クレームを持たない無期限
-    // トークンを発行する（自社ログインの`generate_token`も現在は同じく無期限）。
-    // 失効は `app_tokens.revoked_at`（本関数末尾で記録）でのみ行う。
-    // 既知の制約: アプリ単位の権限スコープは未対応
-    // （自社ログインのトークンと同じ扱いのため）。
-    let (token, jti) = match state
-        .local_auth
-        .generate_app_token(auth_user.user_id, &auth_user.email)
-    {
-        Ok(t) => t,
-        Err(e) => {
-            tracing::error!("[miauth] トークン生成失敗: {}", e);
-            return ApiError::Internal(e.to_string()).into_response();
-        }
-    };
+    // third-party クライアントへ渡すアクセストークンは Misskey と同じ32文字のランダム
+    // 文字列で、無期限。失効は `app_tokens.revoked_at`（本関数末尾で記録）でのみ行う。
+    // 既知の制約: アプリ単位の権限スコープは未対応（自社ログインのトークンと同じ扱いのため）。
+    let token = generate_app_token();
+    let jti = uuid::Uuid::new_v4();
 
     // #60: 発行済みトークンを記録する。失敗しても認可自体は継続する
     // （一覧・無効化ができなくなるだけで、発行したトークン自体は有効なため）。
@@ -209,7 +197,12 @@ pub async fn miauth_authorize(
         .unwrap_or_else(|| "Unknown".to_string());
     if let Err(e) = state
         .app_tokens
-        .insert(jti, auth_user.user_id, &client_name)
+        .insert(
+            jti,
+            auth_user.user_id,
+            &client_name,
+            &hash_app_token(&token),
+        )
         .await
     {
         tracing::error!("[miauth] トークン記録失敗: {}", e);

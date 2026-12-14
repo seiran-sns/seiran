@@ -81,7 +81,10 @@ pub use actor::{
     LocalProfileUpdate, NewLocalActor, PgActorRepository, ProfileEdit,
 };
 pub use also_known_as::{AlsoKnownAsRepository, AlsoKnownAsRow, PgAlsoKnownAsRepository};
-pub use app_token::{AppTokenRepository, AppTokenRow, PgAppTokenRepository};
+pub use app_token::{
+    generate_app_token, hash_app_token, AppTokenOwner, AppTokenRepository, AppTokenRow,
+    PgAppTokenRepository, APP_TOKEN_LENGTH,
+};
 pub use at_migration::{
     AtMigrationRepository, AtMigrationRequestRow, NewMigrationRequest, PgAtMigrationRepository,
     StagedRecord,

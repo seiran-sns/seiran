@@ -24,7 +24,7 @@ use seiran_common::{
 use crate::{
     error::ApiError,
     handlers::media_store,
-    middleware::auth::{extract_auth, AuthUser},
+    middleware::auth::{authenticate_bearer, extract_auth, AuthUser},
     AppState,
 };
 
@@ -172,14 +172,14 @@ pub async fn create_drive_file(
         Ok(auth) => auth,
         Err(err) => {
             let token = token_field.ok_or(err)?;
-            let verified = state
-                .local_auth
-                .verify_token_ignoring_exp(&token)
-                .map_err(|_| ApiError::Unauthorized("トークンが無効です"))?;
-            AuthUser {
-                user_id: verified.user_id,
-                email: verified.email,
-            }
+            authenticate_bearer(
+                &token,
+                &state.local_auth,
+                state.app_tokens.as_ref(),
+                state.users.as_ref(),
+            )
+            .await
+            .map_err(|_| ApiError::Unauthorized("トークンが無効です"))?
         }
     };
 

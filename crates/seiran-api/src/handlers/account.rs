@@ -8,7 +8,7 @@ use axum::{
 use serde::Deserialize;
 
 use seiran_common::edit_diff::Edit;
-use seiran_common::repository::AppTokenRow;
+use seiran_common::repository::{generate_app_token, hash_app_token, AppTokenRow};
 
 use seiran_common::generate_snowflake_id;
 use seiran_common::is_supported_display_language;
@@ -753,7 +753,7 @@ pub struct CreateAppTokenRequest {
 pub struct CreateAppTokenResponse {
     pub id: uuid::Uuid,
     /// トークン文字列そのもの。発行直後のこのレスポンスでしか返さない
-    /// （DBには`app_tokens.id`＝JWTの`jti`しか保存せず、後から再表示できない）。
+    /// （DBにはハッシュしか保存せず、後から再表示できない）。
     pub token: String,
     pub client_name: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -762,7 +762,7 @@ pub struct CreateAppTokenResponse {
 /// `POST /api/account/app-tokens`
 /// MiAuth（外部クライアント連携）を介さず、設定画面から直接アプリトークンを発行する。
 /// 生成・記録のロジックはMiAuth認可成立時（`miauth::miauth_authorize`）と同じで、
-/// 無期限（`exp`クレーム無し）・`app_tokens.revoked_at`でのみ失効する点も共通。
+/// 無期限・`app_tokens.revoked_at`でのみ失効する点も共通。
 pub async fn create_app_token(
     headers: HeaderMap,
     State(state): State<AppState>,
@@ -776,10 +776,8 @@ pub async fn create_app_token(
     )
     .await?;
 
-    let (token, jti) = state
-        .local_auth
-        .generate_app_token(auth_user.user_id, &auth_user.email)
-        .map_err(|e| ApiError::Internal(format!("[create-app-token] トークン生成失敗: {}", e)))?;
+    let token = generate_app_token();
+    let jti = uuid::Uuid::new_v4();
 
     let client_name = body
         .and_then(|Json(b)| b.name)
@@ -789,7 +787,12 @@ pub async fn create_app_token(
 
     state
         .app_tokens
-        .insert(jti, auth_user.user_id, &client_name)
+        .insert(
+            jti,
+            auth_user.user_id,
+            &client_name,
+            &hash_app_token(&token),
+        )
         .await
         .map_err(|e| ApiError::Internal(format!("[create-app-token] DB エラー: {}", e)))?;
 

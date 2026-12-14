@@ -16,8 +16,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use seiran_common::repository::oauth::{
-    self, random_token, sha256_hex, NewMisskeyAuthSession, NewOAuthApp,
+    self, random_token, sha256_hex, NewAppToken, NewMisskeyAuthSession, NewOAuthApp,
 };
+use seiran_common::repository::{generate_app_token, hash_app_token};
 
 use crate::error::ApiError;
 use crate::handlers::miauth::{build_check_response_user, is_valid_callback, CheckResponseUser};
@@ -235,22 +236,23 @@ pub async fn session_userkey(
         .map_err(internal)?
         .ok_or(ApiError::NotFound("USER_NOT_FOUND"))?;
 
-    let (access_token, jti) = state
-        .local_auth
-        .generate_app_token(consumed.user_id, &consumed.email)
-        .map_err(internal)?;
+    let access_token = generate_app_token();
     // Misskey クライアント（misskey4j 等）はこのトークンを生のまま送らず、
     // `sha256(accessToken + appSecret)` を `i` として送ってくる（本家 Misskey の
-    // `AuthenticateService` も同じ形式を `hash` 列との照合で受け付ける）。この値を
-    // 保存しておき、`extract_auth` が JWT として検証できなかった受信値をこれで引き当てる。
+    // `AuthenticateService` も同じ形式を `hash` 列との照合で受け付ける）。この値も
+    // 保存しておき、`extract_auth` が生のトークンとして引き当てられなかった受信値を
+    // これで引き当てる。
     let misskey_hash = sha256_hex(&format!("{access_token}{}", params.app_secret));
     oauth::insert_app_token(
         &state.db,
-        jti,
-        consumed.user_id,
-        &app.name,
-        app.id,
-        Some(&misskey_hash),
+        &NewAppToken {
+            id: uuid::Uuid::new_v4(),
+            user_id: consumed.user_id,
+            client_name: &app.name,
+            app_id: app.id,
+            token_hash: &hash_app_token(&access_token),
+            misskey_hash: Some(&misskey_hash),
+        },
     )
     .await
     .map_err(internal)?;
