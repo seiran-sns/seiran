@@ -3,7 +3,7 @@ use super::content::{
     strip_quote_inline_paragraph_html,
 };
 use super::emoji::{
-    has_same_origin, has_unresolved_emoji_shortcodes, record_remote_emojis,
+    ap_tag_values, has_same_origin, has_unresolved_emoji_shortcodes, record_remote_emojis,
     resolve_emoji_map_with_fallback,
 };
 use super::note_input::{
@@ -330,7 +330,7 @@ async fn convert_note_content(
     ap_client: &ApClient,
 ) -> ConvertedNoteContent {
     let content_html = note["content"].as_str().unwrap_or("").to_string();
-    let mut tags = note["tag"].as_array().cloned().unwrap_or_default();
+    let mut tags = ap_tag_values(note);
 
     // kmyblue系は`<p class="quote-inline">RE: <a>URL</a></p>`を本文の**先頭**（Fedibird/
     // Misskeyが本文末尾に付ける`RE:`/`QT:`行とは逆の位置）に自動挿入する（実例:
@@ -372,16 +372,14 @@ async fn convert_note_content(
             .await
         {
             Ok(canonical_note) => {
-                if let Some(canonical_tags) = canonical_note["tag"].as_array() {
-                    for tag in canonical_tags {
-                        if !tags.contains(tag) {
-                            tags.push(tag.clone());
-                        }
+                for tag in ap_tag_values(&canonical_note) {
+                    if !tags.contains(&tag) {
+                        tags.push(tag);
                     }
-                    body = ap_content_to_markdown_body(&content_html_pre, &tags, &remote.domain);
-                    content_html_sanitized =
-                        sanitize_ap_content_html(&content_html_pre, &tags, &remote.domain);
                 }
+                body = ap_content_to_markdown_body(&content_html_pre, &tags, &remote.domain);
+                content_html_sanitized =
+                    sanitize_ap_content_html(&content_html_pre, &tags, &remote.domain);
             }
             Err(error) => {
                 tracing::warn!(

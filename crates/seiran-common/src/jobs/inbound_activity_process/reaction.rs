@@ -1,4 +1,4 @@
-use super::emoji::{record_remote_emojis, resolve_single_emoji_url_with_fallback};
+use super::emoji::{ap_tag_values, record_remote_emojis, resolve_single_emoji_url_with_fallback};
 use super::*;
 use crate::repository::NewNotification;
 
@@ -52,7 +52,7 @@ pub(super) async fn handle_reaction(
     let actor_id = remote.actor_id;
 
     // tag 配列から画像 URL を取り出す。tag に欠落している場合は remote_emojis カタログからフォールバック検索する（#126）。
-    let tags = activity["tag"].as_array().cloned().unwrap_or_default();
+    let tags = ap_tag_values(&activity);
     let emoji_url = match bare_shortcode.as_deref() {
         Some(shortcode) => {
             resolve_single_emoji_url_with_fallback(inbox, &remote.domain, &tags, shortcode).await

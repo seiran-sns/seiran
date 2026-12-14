@@ -76,7 +76,7 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 | `Delete` | `object`（URI または Tombstone）に一致する投稿を、署名済みの送信者が投稿者本人の場合だけ論理削除する。`Delete(Actor)` は未対応 |
 | `Update` | `Question`（票数更新）だけ受理する。`Delete` と同じ本人確認の上で `posts.poll` を更新し、`poll_update_received=true`・`poll_fetched_at=now()` をセットして `pollUpdated` を配信する（3節「アンケート」）。本文再編集は無視 |
 | `Announce` | リポスト保存。元ポストが未登録なら `resolve_reference` で1段だけ取得を試みる（404/410 → `gone`、他の失敗 → `pending`）。取得の成否によらずリポストの箱は保存する。取得した元ポストは `save_ap_note_core` で保存するが、DMスレッド解決・通知・WS配信はしない。元ポスト未解決の間はリポスト通知もしない |
-| `Like` \| `EmojiReact` | Misskey は絵文字リアクションも `type:"Like"` で送るため、wire type ではなく `content`/`_misskey_reaction` の有無で判定する |
+| `Like` \| `EmojiReact` | Misskey は絵文字リアクションも `type:"Like"` で送るため、wire type ではなく `content`/`_misskey_reaction` の有無で判定する。`tag` は JSON-LD の圧縮で要素1つだと配列でなく単一オブジェクトになる（Fedify 製の concrnt が `Like` に絵文字1つを載せる形）ので、配列・単一オブジェクトの両方を `ap_tag_values` で読む（Note の `tag` も同じ） |
 | `Move` | 下記「アカウント引っ越し（Move）の受信」 |
 
 ### フォロー承認制（`actors.is_locked`）

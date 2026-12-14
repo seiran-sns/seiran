@@ -1,5 +1,16 @@
 use super::*;
 
+/// アクティビティ/オブジェクトの `tag` を値の列として取り出す。JSON-LD の圧縮では要素が
+/// 1つだけの配列が単一オブジェクトに畳まれる（Fedify 製の実装は絵文字が1つのとき
+/// `"tag": {…}` で送る）ため、配列だけを見ると絵文字が丸ごと落ちる。
+pub(super) fn ap_tag_values(value: &serde_json::Value) -> Vec<serde_json::Value> {
+    match &value["tag"] {
+        serde_json::Value::Array(items) => items.clone(),
+        serde_json::Value::Object(_) => vec![value["tag"].clone()],
+        _ => Vec::new(),
+    }
+}
+
 /// `tag` 配列から指定した shortcode に対応するカスタム絵文字タグの画像 URL を取り出す。
 /// `name` が `:shortcode:`, `:shortcode@domain:`, `shortcode` のいずれの表記であっても柔軟にパース比較する。
 pub(super) fn extract_emoji_tag_url_from_tags(
@@ -264,5 +275,22 @@ mod extract_emoji_tag_url_from_tags_tests {
             extract_emoji_tag_url_from_tags(&tags, "otu2"),
             Some("https://seiran-beta.org/files/otu2.png".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod ap_tag_values_tests {
+    use super::ap_tag_values;
+    use serde_json::json;
+
+    #[test]
+    fn 配列_単一オブジェクト_欠落のいずれも列にする() {
+        let emoji = json!({"type": "Emoji", "name": ":heart:", "icon": {"url": "https://e/h.png"}});
+        assert_eq!(
+            ap_tag_values(&json!({"tag": [emoji.clone(), emoji.clone()]})).len(),
+            2
+        );
+        assert_eq!(ap_tag_values(&json!({"tag": emoji.clone()})), vec![emoji]);
+        assert!(ap_tag_values(&json!({})).is_empty());
     }
 }
