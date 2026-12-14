@@ -36,7 +36,11 @@ jobs:
     name: Audit and notify
     runs-on: ubuntu-latest
     steps:
+      # checkout の認証（GITHUB_TOKEN）を残さない。残ると、audit-fix-cargo.sh が App のトークンで
+      # push するときに、そちらの認証が優先されて拒否される。
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
