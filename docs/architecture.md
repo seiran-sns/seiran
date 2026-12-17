@@ -316,7 +316,7 @@ pub struct SearchSession {
 
 **未設定アバター（#211）**: アバターの無いローカル actor には、`actor_id` をシードに色相・目・口を決めた顔を `GET /api/avatars/:actor_id` で返す（生成と URL は `seiran-common::avatar`）。形式は SVG 非対応の Misskey クライアントのため PNG。内容は ID で決まるので `immutable` で長期キャッシュし、生成仕様を変えたら URL の `v` を上げる（現在 `v=5`）。フロント用 API・Misskey 互換 API とも同じ URL を返す。`/api` 配下に置くのは Cloudflare Tunnel の既存ルーティングを使うため。顔は目の間隔3段階（18/23/28）、口は原型の80%、笑顔の一種は上辺が直線のD型。ATP 側の扱いは `docs/protocols.md` 7節「代替アバターの ATP blob」。
 
-**PWA**: `GET /manifest.webmanifest` が `site_settings`（`site_name`/`site_color`/`site_icon_sha256`）から Web App Manifest を毎回生成する（`display: standalone`）。アイコンは `GET /api/site-icon/:sha256/:size` がサイトアイコンを指定サイズの PNG にして返す。URL が sha256 を含むので `immutable` で長期キャッシュできる。アニメーション画像はリサイズせずそのまま返す（`image` crate がアニメーション PNG/WebP を書き出せず、演出を静止画にしないため）。`/favicon.ico` は `site_icon_sha256` があれば `/api/site-icon/:sha256/32`、無ければ `site_icon_url` へリダイレクトする。nginx は `/favicon.ico` と `/manifest.webmanifest` を API ロールへ振る。Service Worker は無い（オフライン動作・プッシュ通知は非対応）。
+**PWA**: `GET /manifest.webmanifest` が `site_settings`（`site_name`/`site_color`/`site_icon_sha256`）から Web App Manifest を毎回生成する（`display: standalone`）。アイコンは `GET /api/site-icon/:sha256/:size` がサイトアイコンを指定サイズの PNG にして返す。URL が sha256 を含むので `immutable` で長期キャッシュできる。アニメーション画像はリサイズせずそのまま返す（`image` crate がアニメーション PNG/WebP を書き出せず、演出を静止画にしないため）。`/favicon.ico` は `site_icon_sha256` があれば `/api/site-icon/:sha256/32`、無ければ `site_icon_url` へリダイレクトする。`GET /api/apple-touch-icon.png` は iOS/iPadOS のホーム画面用で、iOS がマニフェストの `icons` を当てにできず `<link rel="apple-touch-icon">` を使うため index.html から指す。透過部分は黒で塗られるので、180px のアイコンを `site_color` と白を等分に混ぜた不透明な背景に重ねて返す（設定変更に追従するため `max-age=300`）。nginx は `/favicon.ico` と `/manifest.webmanifest` を API ロールへ振る。Service Worker は無い（オフライン動作・プッシュ通知は非対応）。
 
 ## 8. フロントエンド
 
