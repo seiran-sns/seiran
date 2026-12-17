@@ -305,6 +305,11 @@ fn base_routes() -> Router<AppState> {
             "/api/site-icon/:sha256/:size",
             get(handlers::site_icon::site_icon),
         )
+        // iOS/iPadOS のホーム画面用アイコン（透過を避けた不透明背景付き）
+        .route(
+            "/api/apple-touch-icon.png",
+            get(handlers::site_icon::apple_touch_icon),
+        )
         .route(
             "/api/avatars/:actor_id",
             get(handlers::avatar::fallback_avatar),
