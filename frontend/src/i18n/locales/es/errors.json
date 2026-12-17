@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "No se encontró la autorización",
   "EDIT_CONFLICT": "Parece que esta configuración se cambió desde otra pantalla. Vuelva a cargar la página",
   "EMAIL_SEND_FAILED": "No se pudo enviar el correo con el código de verificación",
-  "EMAIL_2FA_NOT_ENABLED": "La autenticación en dos pasos por correo no está activada"
+  "EMAIL_2FA_NOT_ENABLED": "La autenticación en dos pasos por correo no está activada",
+  "GOOGLE_NOT_CONFIGURED": "El inicio de sesión con Google no está configurado",
+  "GOOGLE_STATE_INVALID": "El inicio de sesión con Google ha caducado. Inténtelo de nuevo",
+  "GOOGLE_AUTH_FAILED": "Error al iniciar sesión con Google",
+  "GOOGLE_AUTH_DENIED": "Se canceló el inicio de sesión con Google",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "El correo electrónico de esta cuenta de Google no está verificado",
+  "GOOGLE_NOT_LINKED": "Esta cuenta de Google no está vinculada",
+  "GOOGLE_ALREADY_LINKED": "Esta cuenta de Google ya está vinculada",
+  "GOOGLE_USER_ALREADY_LINKED": "Ya ha vinculado una cuenta de Google",
+  "GOOGLE_EMAIL_TAKEN": "El correo electrónico de esta cuenta de Google lo usa otro usuario",
+  "GOOGLE_TICKET_INVALID": "Ha caducado. Inténtelo de nuevo"
 }

@@ -179,7 +179,12 @@
     "operatorNameLabel": "运营者名称",
     "operatorUrlLabel": "运营者网址",
     "contactEmailLabel": "联系邮箱地址",
-    "aboutFieldsHint": "均为选填。只有已设置的项目会显示在“关于本站”（/about）。运营者名称和邮箱地址也会作为 Misskey／Mastodon 兼容 API 的运营者信息。运营者网址必须以 http:// 或 https:// 开头。"
+    "aboutFieldsHint": "均为选填。只有已设置的项目会显示在“关于本站”（/about）。运营者名称和邮箱地址也会作为 Misskey／Mastodon 兼容 API 的运营者信息。运营者网址必须以 http:// 或 https:// 开头。",
+    "googleSectionTitle": "Google 认证",
+    "googleClientIdLabel": "客户端 ID",
+    "googleClientSecretLabel": "客户端密钥",
+    "googleRedirectUriLabel": "已获授权的重定向 URI",
+    "googleHint": "请在 Google Cloud Console 中创建 OAuth 客户端（Web 应用），并登记上方的重定向 URI。两项都设置后，登录和注册页面会显示“使用 Google 登录”“使用 Google 注册”。"
   },
   "storageProvidersPanel": {
     "title": "对象存储",

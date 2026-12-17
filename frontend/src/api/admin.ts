@@ -131,6 +131,7 @@ export const admin = {
     patch: { [K in Exclude<keyof SiteSettings, `${string}_set`>]?: Edit<string> } & {
       smtp_password?: string;
       turnstile_secret_key?: string;
+      google_client_secret?: string;
       cloudflare_api_token?: string;
     },
   ) {

@@ -3,15 +3,99 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
+/// 新規ローカルアカウントの作成内容（`create_account`）。
+pub struct NewAccount<'a> {
+    pub email: &'a str,
+    /// 外部プロバイダ経由の登録ではパスワードを持たない（`None`）。
+    pub password_hash: Option<&'a str>,
+    pub role: &'a str,
+    pub actor: &'a crate::repository::actor::NewLocalActor<'a>,
+    pub pending_did: Option<&'a crate::repository::did_provision::NewPendingDid<'a>>,
+    /// 登録画面の利用規約同意チェックボックスがONだった場合のみ`Some`
+    /// （`terms_of_service_agreements`への証跡記録も同じトランザクションに含める）。
+    pub agreed_tos_text: Option<&'a str>,
+    /// 外部プロバイダのアカウントを紐付けて作る場合の `(provider, subject)`。
+    pub oidc: Option<(&'a str, &'a str)>,
+}
+
+/// `create_account` の失敗。
+#[derive(Debug, thiserror::Error)]
+pub enum AccountCreateError {
+    /// メールアドレスが、他のユーザーに紐付いた外部プロバイダ側のメールアドレスと重なる。
+    #[error("メールアドレスが他のユーザーに紐付いた外部アカウントのものと重なる")]
+    EmailLinkedToOidc,
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
 /// 新規ローカルアカウント（users 行＋ローカル actors 行）を1トランザクションで作成し、
 /// users.id を返す。別々に挿入すると、同名ユーザーの同時登録で actors 側だけが一意制約違反に
 /// なった際に actor の無い users 行が残り、そのメールアドレスは以後登録もログインもできなく
 /// なる。ユーザー名・メールアドレスは名簿（`account_claims`）にも同じトランザクションで
 /// 入れ、転入中の名前・メールと重なれば主キー違反になる。一意制約違反はそのまま
-/// `sqlx::Error::Database`として返す（呼び出し側で`USERNAME_TAKEN`等へ変換する）。
+/// `AccountCreateError::Db`として返す（呼び出し側で`USERNAME_TAKEN`等へ変換する）。
 ///
-/// `agreed_tos_text`は登録画面の利用規約同意チェックボックスがONだった場合のみ`Some`
-/// （`terms_of_service_agreements`への証跡記録も同じトランザクションに含める）。
+/// 他ユーザーに紐付いた外部プロバイダ側のメールアドレスとの重なりは DB の制約で表せない
+/// （`repository::oidc`）ため、SERIALIZABLE トランザクションで確かめ、直列化失敗はやり直す。
+pub async fn create_account(
+    pool: &PgPool,
+    account: &NewAccount<'_>,
+) -> Result<i64, AccountCreateError> {
+    crate::db::retry_on_serialization_failure(|| create_account_once(pool, account))
+        .await
+        .map_err(AccountCreateError::Db)?
+}
+
+async fn create_account_once(
+    pool: &PgPool,
+    account: &NewAccount<'_>,
+) -> Result<Result<i64, AccountCreateError>, sqlx::Error> {
+    let actor = account.actor;
+    let mut tx = crate::db::begin_serializable(pool).await?;
+    let user_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (email, password_hash, role, created_at, updated_at)
+         VALUES ($1, $2, $3::user_role, NOW(), NOW())
+         RETURNING id",
+    )
+    .bind(account.email)
+    .bind(account.password_hash)
+    .bind(account.role)
+    .fetch_one(&mut *tx)
+    .await?;
+    if crate::repository::oidc::email_linked_to_other(&mut tx, account.email, Some(user_id)).await?
+    {
+        return Ok(Err(AccountCreateError::EmailLinkedToOidc));
+    }
+    crate::repository::actor::insert_local_actor_row(&mut tx, user_id, actor).await?;
+    crate::repository::account_claims::insert_account_claims(
+        &mut tx,
+        actor.username,
+        actor.id,
+        account.email,
+        user_id,
+    )
+    .await?;
+    if let Some((provider, subject)) = account.oidc {
+        crate::repository::oidc::insert_link(
+            &mut tx,
+            user_id,
+            provider,
+            subject,
+            &crate::email_norm::normalize(account.email),
+        )
+        .await?;
+    }
+    if let Some(p) = account.pending_did {
+        crate::repository::did_provision::insert_pending_row(&mut tx, actor.id, p).await?;
+    }
+    if let Some(text) = account.agreed_tos_text {
+        crate::repository::terms_of_service::record_agreement_tx(&mut tx, user_id, text).await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(user_id))
+}
+
+/// パスワードで登録する通常のアカウント作成（`create_account`の薄いラッパー）。
 pub async fn create_local_account(
     pool: &PgPool,
     email: &str,
@@ -20,35 +104,20 @@ pub async fn create_local_account(
     actor: &crate::repository::actor::NewLocalActor<'_>,
     pending_did: Option<&crate::repository::did_provision::NewPendingDid<'_>>,
     agreed_tos_text: Option<&str>,
-) -> Result<i64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let user_id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (email, password_hash, role, created_at, updated_at)
-         VALUES ($1, $2, $3::user_role, NOW(), NOW())
-         RETURNING id",
+) -> Result<i64, AccountCreateError> {
+    create_account(
+        pool,
+        &NewAccount {
+            email,
+            password_hash: Some(password_hash),
+            role,
+            actor,
+            pending_did,
+            agreed_tos_text,
+            oidc: None,
+        },
     )
-    .bind(email)
-    .bind(password_hash)
-    .bind(role)
-    .fetch_one(&mut *tx)
-    .await?;
-    crate::repository::actor::insert_local_actor_row(&mut tx, user_id, actor).await?;
-    crate::repository::account_claims::insert_account_claims(
-        &mut tx,
-        actor.username,
-        actor.id,
-        email,
-        user_id,
-    )
-    .await?;
-    if let Some(p) = pending_did {
-        crate::repository::did_provision::insert_pending_row(&mut tx, actor.id, p).await?;
-    }
-    if let Some(text) = agreed_tos_text {
-        crate::repository::terms_of_service::record_agreement_tx(&mut tx, user_id, text).await?;
-    }
-    tx.commit().await?;
-    Ok(user_id)
+    .await
 }
 
 /// ログイン処理用の users + actors 結合行。

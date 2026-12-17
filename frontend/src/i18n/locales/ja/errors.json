@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "連携が見つかりません",
   "EDIT_CONFLICT": "他の画面から変更されているようです。リロードしてください",
   "EMAIL_SEND_FAILED": "確認コードのメールを送信できませんでした",
-  "EMAIL_2FA_NOT_ENABLED": "メールによる二段階認証は有効になっていません"
+  "EMAIL_2FA_NOT_ENABLED": "メールによる二段階認証は有効になっていません",
+  "GOOGLE_NOT_CONFIGURED": "Google認証は設定されていません",
+  "GOOGLE_STATE_INVALID": "Google認証の有効期限が切れました。もう一度お試しください",
+  "GOOGLE_AUTH_FAILED": "Google認証に失敗しました",
+  "GOOGLE_AUTH_DENIED": "Google認証がキャンセルされました",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "Googleアカウントのメールアドレスが確認されていません",
+  "GOOGLE_NOT_LINKED": "連携されていないGoogleアカウントです",
+  "GOOGLE_ALREADY_LINKED": "このGoogleアカウントはすでに連携されています",
+  "GOOGLE_USER_ALREADY_LINKED": "すでにGoogleアカウントを連携しています",
+  "GOOGLE_EMAIL_TAKEN": "このGoogleアカウントのメールアドレスは、他のユーザーが使用しています",
+  "GOOGLE_TICKET_INVALID": "有効期限が切れました。もう一度お試しください"
 }

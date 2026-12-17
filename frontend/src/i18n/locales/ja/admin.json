@@ -196,7 +196,12 @@
     "operatorNameLabel": "運営者名",
     "operatorUrlLabel": "運営者のURL",
     "contactEmailLabel": "問い合わせ先メールアドレス",
-    "aboutFieldsHint": "いずれも任意です。設定したものだけが「このサイトについて」（/about）に表示されます。運営者名とメールアドレスは Misskey・Mastodon 互換 API の運営者情報にも使われます。運営者のURLは http:// または https:// で始まるものに限ります。"
+    "aboutFieldsHint": "いずれも任意です。設定したものだけが「このサイトについて」（/about）に表示されます。運営者名とメールアドレスは Misskey・Mastodon 互換 API の運営者情報にも使われます。運営者のURLは http:// または https:// で始まるものに限ります。",
+    "googleSectionTitle": "Google認証",
+    "googleClientIdLabel": "クライアントID",
+    "googleClientSecretLabel": "クライアントシークレット",
+    "googleRedirectUriLabel": "承認済みのリダイレクトURI",
+    "googleHint": "Google Cloud ConsoleでOAuthクライアント（ウェブアプリケーション）を作り、上のリダイレクトURIを登録してください。両方設定すると、ログイン・登録画面に「Googleでログイン」「Googleで登録」が表示されます。"
   },
   "storageProvidersPanel": {
     "title": "オブジェクトストレージ",

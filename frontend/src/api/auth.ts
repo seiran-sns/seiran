@@ -104,6 +104,30 @@ export const auth = {
       credential: credentialJson(credential),
     });
   },
+  google: {
+    /** Google の認可画面の URL を取得する（呼び出し側が遷移する）。 */
+    start(purpose: "login" | "register") {
+      return request<{ url: string }>("POST", "/auth/google/start", { purpose });
+    },
+    /** コールバックで受け取ったチケットを、通常のログインと同じ応答に引き換える。 */
+    finishLogin(ticket: string) {
+      return request<AuthResponse>("POST", "/auth/google/login", { ticket });
+    },
+    registerTicket(ticket: string) {
+      return request<{ email: string }>(
+        "GET",
+        `/auth/google/register-ticket?ticket=${encodeURIComponent(ticket)}`,
+      );
+    },
+    register(ticket: string, username: string, birthday?: string, agreeTos?: boolean) {
+      return request<AuthResponse>("POST", "/auth/google/register", {
+        ticket,
+        username,
+        birthday: birthday || undefined,
+        agree_tos: agreeTos,
+      });
+    },
+  },
   me() {
     // /auth/me は AuthContext がリトライ結果を見て認証失効を判断する。
     // ここでグローバル401ハンドラを発火すると、一時的な401でも確認前に

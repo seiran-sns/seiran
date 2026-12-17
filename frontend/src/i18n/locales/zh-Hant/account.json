@@ -115,7 +115,15 @@
     "passkeyNameLabel": "金鑰名稱",
     "passkeyAddButton": "新增金鑰",
     "passkeyDeleteButton": "刪除",
-    "passkeyDeleteConfirm": "要刪除這組金鑰嗎？"
+    "passkeyDeleteConfirm": "要刪除這組金鑰嗎？",
+    "googleTitle": "Google 驗證",
+    "googleDescription": "連結 Google 帳號後，可透過「使用 Google 登入」登入此帳號。只能連結一個。",
+    "googleLinked": "已連結：{{email}}",
+    "googleNotLinked": "尚未連結。",
+    "googleLink": "連結 Google 帳號",
+    "googleUnlink": "取消連結",
+    "googleUnlinkConfirm": "要取消連結 Google 帳號嗎？",
+    "googleLinkedNotice": "已連結 Google 帳號。"
   },
   "verifyEmailChange": {
     "verifying": "正在確認您的電子郵件變更...",

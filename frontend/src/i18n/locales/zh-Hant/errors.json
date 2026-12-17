@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "找不到該授權",
   "EDIT_CONFLICT": "這些設定似乎已在其他畫面中被變更。請重新載入頁面",
   "EMAIL_SEND_FAILED": "無法寄出驗證碼郵件",
-  "EMAIL_2FA_NOT_ENABLED": "尚未啟用電子郵件兩步驟驗證"
+  "EMAIL_2FA_NOT_ENABLED": "尚未啟用電子郵件兩步驟驗證",
+  "GOOGLE_NOT_CONFIGURED": "尚未設定 Google 驗證",
+  "GOOGLE_STATE_INVALID": "Google 驗證已過期，請重試",
+  "GOOGLE_AUTH_FAILED": "Google 驗證失敗",
+  "GOOGLE_AUTH_DENIED": "已取消 Google 驗證",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "此 Google 帳號的電子郵件地址未經驗證",
+  "GOOGLE_NOT_LINKED": "此 Google 帳號尚未連結",
+  "GOOGLE_ALREADY_LINKED": "此 Google 帳號已被連結",
+  "GOOGLE_USER_ALREADY_LINKED": "您已連結了 Google 帳號",
+  "GOOGLE_EMAIL_TAKEN": "此 Google 帳號的電子郵件地址已被其他使用者使用",
+  "GOOGLE_TICKET_INVALID": "已過期，請重試"
 }

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -7,6 +7,7 @@ import Turnstile, { useTurnstileToken } from "../../components/Turnstile";
 import TermsOfServiceField from "../../components/auth/TermsOfServiceField";
 import RegistrationUnavailableNotice from "../../components/auth/RegistrationUnavailableNotice";
 import { useSiteMeta } from "../../contexts/SiteMetaContext";
+import GoogleButton from "../../components/auth/GoogleButton";
 import styles from "../Auth.module.css";
 
 /** 他パネルへ切り替えて戻ってきても再開できるよう、親（`AuthCarouselPage`）に持たせる状態。 */
@@ -56,7 +57,12 @@ export default function RegisterPanel({ state, onChange }: RegisterPanelProps) {
   const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
   const turnstile = useTurnstileToken();
 
-  const [error, setError] = useState("");
+  // Google 認証から戻ってきたときの失敗理由（`/api/auth/google/callback` が `google_error` で渡す）。
+  const [searchParams] = useSearchParams();
+  const googleErrorCode = searchParams.get("google_error");
+  const [error, setError] = useState(
+    googleErrorCode ? t(`errors:${googleErrorCode}`, { defaultValue: t("errors:UNKNOWN_WITH_CODE", { code: googleErrorCode }) }) : "",
+  );
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -127,6 +133,7 @@ export default function RegisterPanel({ state, onChange }: RegisterPanelProps) {
           >
             {loading ? t("auth:register.sending") : t("auth:register.sendVerificationEmail")}
           </button>
+          <GoogleButton purpose="register" disabled={loading} />
         </form>
       </>
     );
@@ -211,6 +218,7 @@ export default function RegisterPanel({ state, onChange }: RegisterPanelProps) {
         <button type="submit" className={styles.button} disabled={loading || (!!turnstileSiteKey && !turnstile.token)}>
           {loading ? t("auth:register.submitting") : t("auth:register.submit")}
         </button>
+        <GoogleButton purpose="register" disabled={loading} />
       </form>
     </>
   );

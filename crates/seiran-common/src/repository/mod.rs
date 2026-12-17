@@ -51,6 +51,7 @@ pub mod mute;
 pub mod note_extras;
 pub mod notification;
 pub mod oauth;
+pub mod oidc;
 pub mod passkey;
 pub mod password_reset;
 pub mod pinned_post;
@@ -154,4 +155,7 @@ pub use storage_provider::{
     StorageProviderRepository, UpdateStorageProvider,
 };
 pub use totp::{PgTotpRepository, TotpRepository};
-pub use user::{create_local_account, AdminUserRow, LoginRow, PgUserRepository, UserRepository};
+pub use user::{
+    create_account, create_local_account, AccountCreateError, AdminUserRow, LoginRow, NewAccount,
+    PgUserRepository, UserRepository,
+};

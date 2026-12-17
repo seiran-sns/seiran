@@ -12,6 +12,7 @@ use seiran_common::repository::account_claims::{
     self, EMAIL_CLAIM_CONSTRAINT, USERNAME_CLAIM_CONSTRAINT,
 };
 use seiran_common::repository::at_migration::{self, MaterializeOutcome, MigratedAccount};
+use seiran_common::repository::AccountCreateError;
 use seiran_common::repository::{
     AtMigrationRepository, NewLocalActor, NewMigrationRequest, PgAtMigrationRepository,
 };
@@ -22,7 +23,7 @@ async fn start_migration(
     pool: &sqlx::PgPool,
     username: &str,
     email: &str,
-) -> Result<i64, sqlx::Error> {
+) -> Result<i64, AccountCreateError> {
     let id = seiran_common::generate_snowflake_id(chrono::Utc::now());
     let did = format!("did:plc:claims{}", unique_suffix());
     PgAtMigrationRepository::new(pool.clone())
@@ -47,7 +48,11 @@ async fn start_migration(
         .map(|_| id)
 }
 
-async fn register(pool: &sqlx::PgPool, username: &str, email: &str) -> Result<i64, sqlx::Error> {
+async fn register(
+    pool: &sqlx::PgPool,
+    username: &str,
+    email: &str,
+) -> Result<i64, AccountCreateError> {
     seiran_common::repository::create_local_account(
         pool,
         email,
@@ -68,9 +73,9 @@ async fn register(pool: &sqlx::PgPool, username: &str, email: &str) -> Result<i6
     .await
 }
 
-fn violated_constraint(e: &sqlx::Error) -> Option<String> {
+fn violated_constraint(e: &AccountCreateError) -> Option<String> {
     match e {
-        sqlx::Error::Database(db) => db.constraint().map(str::to_owned),
+        AccountCreateError::Db(sqlx::Error::Database(db)) => db.constraint().map(str::to_owned),
         _ => None,
     }
 }

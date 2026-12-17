@@ -115,8 +115,7 @@ async fn ensure_test_user(pool: &sqlx::PgPool, username: &str) {
     .await;
     // 並列実行された別テストが同時に作成した場合の一意制約違反は無視する。
     if let Err(e) = result {
-        let is_unique_violation =
-            matches!(&e, sqlx::Error::Database(db) if db.is_unique_violation());
+        let is_unique_violation = matches!(&e, seiran_common::repository::AccountCreateError::Db(sqlx::Error::Database(db)) if db.is_unique_violation());
         assert!(is_unique_violation, "テストユーザー作成に失敗: {e}");
     }
 }

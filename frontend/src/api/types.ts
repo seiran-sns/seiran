@@ -140,6 +140,9 @@ export interface SiteSettings {
   auth_ip_block_duration_hours: string;
   turnstile_site_key: string;
   turnstile_secret_key_set: boolean;
+  google_client_id: string;
+  google_client_secret_set: boolean;
+  google_redirect_uri: string;
   cloudflare_api_token_set: boolean;
   cloudflare_zone_id: string;
   password_reset_max_active: string;
@@ -295,6 +298,12 @@ export function isTotpRequired(res: LoginResult): res is TotpRequiredResponse {
 
 export function isMigrationResume(res: LoginResult): res is MigrationResumeResponse {
   return "migration_resume" in res;
+}
+
+export interface GoogleLinkStatus {
+  enabled: boolean;
+  linked: boolean;
+  email: string | null;
 }
 
 export interface PasskeySummary {
@@ -1173,6 +1182,8 @@ export interface MetaResponse {
   };
   requireEmailVerification: boolean;
   turnstileSiteKey: string;
+  /** Google 認証の client id / secret が管理者に設定済みか。 */
+  googleLoginEnabled?: boolean;
   siteColor?: string;
   siteIconUrl?: string;
   mediaProxyUrl?: string;

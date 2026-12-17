@@ -179,7 +179,12 @@
     "operatorNameLabel": "Name des Betreibers",
     "operatorUrlLabel": "URL des Betreibers",
     "contactEmailLabel": "Kontakt-E-Mail-Adresse",
-    "aboutFieldsHint": "Alle Angaben sind optional. Auf „Über diese Website“ (/about) erscheint nur, was gesetzt ist. Name und E-Mail-Adresse werden außerdem als Betreiberangaben in den Misskey- und Mastodon-kompatiblen APIs ausgegeben. Die URL muss mit http:// oder https:// beginnen."
+    "aboutFieldsHint": "Alle Angaben sind optional. Auf „Über diese Website“ (/about) erscheint nur, was gesetzt ist. Name und E-Mail-Adresse werden außerdem als Betreiberangaben in den Misskey- und Mastodon-kompatiblen APIs ausgegeben. Die URL muss mit http:// oder https:// beginnen.",
+    "googleSectionTitle": "Google-Anmeldung",
+    "googleClientIdLabel": "Client-ID",
+    "googleClientSecretLabel": "Client-Secret",
+    "googleRedirectUriLabel": "Autorisierter Weiterleitungs-URI",
+    "googleHint": "Erstellen Sie in der Google Cloud Console einen OAuth-Client (Webanwendung) und tragen Sie den obigen Weiterleitungs-URI ein. Sind beide Werte gesetzt, erscheinen „Mit Google anmelden“ und „Mit Google registrieren“ auf den Anmelde- und Registrierungsseiten."
   },
   "storageProvidersPanel": {
     "title": "Objektspeicher",

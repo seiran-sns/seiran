@@ -389,6 +389,31 @@ fn auth_account_routes() -> Router<AppState> {
             post(handlers::migration::abandon),
         )
         .route("/api/auth/login", post(handlers::auth::login))
+        .route("/api/auth/google/start", post(handlers::google_auth::start))
+        .route(
+            "/api/auth/google/callback",
+            get(handlers::google_auth::callback),
+        )
+        .route(
+            "/api/auth/google/login",
+            post(handlers::google_auth::login_finish),
+        )
+        .route(
+            "/api/auth/google/register-ticket",
+            get(handlers::google_auth::register_ticket),
+        )
+        .route(
+            "/api/auth/google/register",
+            post(handlers::google_auth::register),
+        )
+        .route(
+            "/api/account/google",
+            get(handlers::google_auth::link_status).delete(handlers::google_auth::unlink),
+        )
+        .route(
+            "/api/account/google/start",
+            post(handlers::google_auth::link_start),
+        )
         .route("/api/auth/me", get(handlers::auth::me))
         .route(
             "/api/auth/request-password-reset",

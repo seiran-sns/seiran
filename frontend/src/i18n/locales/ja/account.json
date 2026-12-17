@@ -115,7 +115,15 @@
     "passkeyNameLabel": "パスキーの名前",
     "passkeyAddButton": "パスキーを追加",
     "passkeyDeleteButton": "削除",
-    "passkeyDeleteConfirm": "このパスキーを削除しますか？"
+    "passkeyDeleteConfirm": "このパスキーを削除しますか？",
+    "googleTitle": "Google認証",
+    "googleDescription": "Googleアカウントを連携すると、「Googleでログイン」でこのアカウントにログインできます。連携できるのは1つまでです。",
+    "googleLinked": "連携中: {{email}}",
+    "googleNotLinked": "連携していません。",
+    "googleLink": "Googleアカウントを連携",
+    "googleUnlink": "連携を解除",
+    "googleUnlinkConfirm": "Google認証の連携を解除しますか？",
+    "googleLinkedNotice": "Googleアカウントを連携しました。"
   },
   "verifyEmailChange": {
     "verifying": "メールアドレスの変更を確認中...",

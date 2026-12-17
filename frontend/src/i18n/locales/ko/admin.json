@@ -179,7 +179,12 @@
     "operatorNameLabel": "운영자 이름",
     "operatorUrlLabel": "운영자 URL",
     "contactEmailLabel": "문의용 이메일 주소",
-    "aboutFieldsHint": "모두 선택 사항입니다. 설정한 항목만 '이 사이트에 대해'(/about)에 표시됩니다. 운영자 이름과 이메일 주소는 Misskey·Mastodon 호환 API의 운영자 정보로도 사용됩니다. 운영자 URL은 http:// 또는 https://로 시작해야 합니다."
+    "aboutFieldsHint": "모두 선택 사항입니다. 설정한 항목만 '이 사이트에 대해'(/about)에 표시됩니다. 운영자 이름과 이메일 주소는 Misskey·Mastodon 호환 API의 운영자 정보로도 사용됩니다. 운영자 URL은 http:// 또는 https://로 시작해야 합니다.",
+    "googleSectionTitle": "Google 인증",
+    "googleClientIdLabel": "클라이언트 ID",
+    "googleClientSecretLabel": "클라이언트 보안 비밀",
+    "googleRedirectUriLabel": "승인된 리디렉션 URI",
+    "googleHint": "Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만들고 위의 리디렉션 URI를 등록하세요. 둘 다 설정하면 로그인·가입 화면에 「Google로 로그인」「Google로 가입」이 표시됩니다."
   },
   "storageProvidersPanel": {
     "title": "객체 스토리지",

@@ -18,6 +18,7 @@ pub mod follow_import;
 pub mod follow_requests;
 pub mod follows;
 pub mod frontend;
+pub mod google_auth;
 pub mod hashtags;
 pub mod health;
 pub mod lists;

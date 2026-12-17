@@ -115,7 +115,15 @@
     "passkeyNameLabel": "Passkey-Name",
     "passkeyAddButton": "Passschlüssel hinzufügen",
     "passkeyDeleteButton": "Löschen",
-    "passkeyDeleteConfirm": "Diesen Passkey löschen?"
+    "passkeyDeleteConfirm": "Diesen Passkey löschen?",
+    "googleTitle": "Google-Anmeldung",
+    "googleDescription": "Verknüpfen Sie ein Google-Konto, um sich mit „Mit Google anmelden“ bei diesem Konto anzumelden. Es kann ein Konto verknüpft werden.",
+    "googleLinked": "Verknüpft: {{email}}",
+    "googleNotLinked": "Nicht verknüpft.",
+    "googleLink": "Google-Konto verknüpfen",
+    "googleUnlink": "Verknüpfung aufheben",
+    "googleUnlinkConfirm": "Die Verknüpfung mit dem Google-Konto aufheben?",
+    "googleLinkedNotice": "Google-Konto verknüpft."
   },
   "verifyEmailChange": {
     "verifying": "Bestätigen Sie Ihre E-Mail-Änderung...",

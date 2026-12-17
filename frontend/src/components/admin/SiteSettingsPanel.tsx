@@ -18,7 +18,7 @@ const FORM_KEYS = [
   "operator_url", "contact_email", "login_bg_url", "login_bg_type", "login_bg_media_file_id",
   "auth_bruteforce_window_minutes", "auth_bruteforce_max_variants",
   "auth_ip_block_window_minutes", "auth_ip_block_threshold", "auth_ip_block_duration_hours",
-  "turnstile_site_key", "cloudflare_zone_id", "password_reset_max_active",
+  "turnstile_site_key", "google_client_id", "cloudflare_zone_id", "password_reset_max_active",
   "account_creation_ip_window_minutes", "account_creation_ip_max", "oembed_allowed_domains",
   "max_user_accounts", "registration_closed",
 ] as const satisfies readonly (keyof SiteSettings)[];
@@ -83,6 +83,10 @@ export default function SiteSettingsPanel() {
   // 動作確認: "widget" の間はウィジェットを出してトークン待ち、"verifying" は Siteverify 待ち
   const [turnstileTesting, setTurnstileTesting] = useState<"" | "widget" | "verifying">("");
   const [turnstileTestMessage, setTurnstileTestMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [googleClientId, setGoogleClientId] = useState("");
+  const [googleClientSecret, setGoogleClientSecret] = useState("");
+  const [googleClientSecretSet, setGoogleClientSecretSet] = useState(false);
+  const [googleRedirectUri, setGoogleRedirectUri] = useState("");
   const [cloudflareApiToken, setCloudflareApiToken] = useState("");
   const [cloudflareApiTokenSet, setCloudflareApiTokenSet] = useState(false);
   const [cloudflareZoneId, setCloudflareZoneId] = useState("");
@@ -131,6 +135,7 @@ export default function SiteSettingsPanel() {
       auth_ip_block_threshold: ipBlockThreshold,
       auth_ip_block_duration_hours: ipBlockDurationHours,
       turnstile_site_key: turnstileSiteKey,
+      google_client_id: googleClientId,
       cloudflare_zone_id: cloudflareZoneId,
       password_reset_max_active: passwordResetMaxActive,
       account_creation_ip_window_minutes: accountCreationIpWindowMinutes,
@@ -170,6 +175,7 @@ export default function SiteSettingsPanel() {
     setIpBlockThreshold(f.auth_ip_block_threshold);
     setIpBlockDurationHours(f.auth_ip_block_duration_hours);
     setTurnstileSiteKey(f.turnstile_site_key);
+    setGoogleClientId(f.google_client_id);
     setCloudflareZoneId(f.cloudflare_zone_id);
     setPasswordResetMaxActive(f.password_reset_max_active);
     setAccountCreationIpWindowMinutes(f.account_creation_ip_window_minutes);
@@ -179,6 +185,8 @@ export default function SiteSettingsPanel() {
     setRegistrationClosed(f.registration_closed === "true");
     setPasswordSet(s.smtp_password_set);
     setTurnstileSecretKeySet(s.turnstile_secret_key_set);
+    setGoogleClientSecretSet(s.google_client_secret_set);
+    setGoogleRedirectUri(s.google_redirect_uri);
     setCloudflareApiTokenSet(s.cloudflare_api_token_set);
   }
 
@@ -311,11 +319,13 @@ export default function SiteSettingsPanel() {
       // パスワード/シークレットは入力があったときだけ送る（未入力なら既存値を維持）。
       if (password) patch.smtp_password = password;
       if (turnstileSecretKey) patch.turnstile_secret_key = turnstileSecretKey;
+      if (googleClientSecret) patch.google_client_secret = googleClientSecret;
       if (cloudflareApiToken) patch.cloudflare_api_token = cloudflareApiToken;
       // 別の画面の変更も取り込んだ保存後の値を表示し直す
       applySettings(await api.admin.updateSiteSettings(patch));
       setPassword("");
       setTurnstileSecretKey("");
+      setGoogleClientSecret("");
       setCloudflareApiToken("");
       setSaved(true);
     } catch (e) {
@@ -596,6 +606,29 @@ export default function SiteSettingsPanel() {
             <input className={styles.input} type="number" min={0} value={maxUserAccounts} onChange={(e) => setMaxUserAccounts(e.target.value)} />
           </label>
           <p className={styles.hint}>{t("admin:siteSettingsPanel.maxUserAccountsHint")}</p>
+        </div>
+
+        <div style={{ fontWeight: 700, fontSize: "0.9rem", margin: "4px 0 8px" }}>{t("admin:siteSettingsPanel.googleSectionTitle")}</div>
+        <div className={styles.card}>
+          <label className={styles.label}>
+            {t("admin:siteSettingsPanel.googleClientIdLabel")}
+            <input className={styles.input} value={googleClientId} onChange={(e) => setGoogleClientId(e.target.value)} />
+          </label>
+          <label className={styles.label}>
+            {t("admin:siteSettingsPanel.googleClientSecretLabel")}
+            <input
+              className={styles.input}
+              type="password"
+              value={googleClientSecret}
+              onChange={(e) => setGoogleClientSecret(e.target.value)}
+              placeholder={googleClientSecretSet ? t("admin:siteSettingsPanel.passwordSetPlaceholder") : t("admin:siteSettingsPanel.passwordUnsetPlaceholder")}
+            />
+          </label>
+          <label className={styles.label}>
+            {t("admin:siteSettingsPanel.googleRedirectUriLabel")}
+            <input className={styles.input} value={googleRedirectUri} readOnly onFocus={(e) => e.currentTarget.select()} />
+          </label>
+          <p className={styles.hint}>{t("admin:siteSettingsPanel.googleHint")}</p>
         </div>
 
         <div style={{ fontWeight: 700, fontSize: "0.9rem", margin: "4px 0 8px" }}>{t("admin:siteSettingsPanel.turnstileSectionTitle")}</div>

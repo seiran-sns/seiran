@@ -5,6 +5,7 @@ import { api, getErrorMessage, isMigrationResume, isTotpRequired } from "../../a
 import type { TotpRequiredResponse } from "../../api/types";
 import { useAuth } from "../../contexts/AuthContext";
 import { storeMigrationRequest } from "../migrationStorage";
+import GoogleButton from "../../components/auth/GoogleButton";
 import styles from "../Auth.module.css";
 
 /**
@@ -24,7 +25,11 @@ export default function LoginPanel() {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  // Google 認証から戻ってきたときの失敗理由（`/api/auth/google/callback` が `google_error` で渡す）。
+  const googleErrorCode = searchParams.get("google_error");
+  const [error, setError] = useState(
+    googleErrorCode ? t(`errors:${googleErrorCode}`, { defaultValue: t("errors:UNKNOWN_WITH_CODE", { code: googleErrorCode }) }) : "",
+  );
   const [loading, setLoading] = useState(false);
   // 二段階認証が有効なユーザーの場合、パスワード検証後にこのstateへ切り替わり
   // 二段階目（コード入力）を表示する。
@@ -264,6 +269,7 @@ export default function LoginPanel() {
         <button type="button" className={styles.button} disabled={loading || !window.PublicKeyCredential} onClick={handlePasskeyLogin}>
           {t("auth:login.passkeySubmit")}
         </button>
+        <GoogleButton purpose="login" disabled={loading} />
       </form>
       <p className={styles.link}>
         {t("auth:login.forgotPasswordPrefix")} <Link to="/forgot-password">{t("auth:login.forgotPasswordLink")}</Link>

@@ -179,7 +179,12 @@
     "operatorNameLabel": "營運者名稱",
     "operatorUrlLabel": "營運者網址",
     "contactEmailLabel": "聯絡用電子郵件地址",
-    "aboutFieldsHint": "皆為選填。只有已設定的項目會顯示在「關於本站」（/about）。營運者名稱與電子郵件地址也會作為 Misskey／Mastodon 相容 API 的營運者資訊。營運者網址必須以 http:// 或 https:// 開頭。"
+    "aboutFieldsHint": "皆為選填。只有已設定的項目會顯示在「關於本站」（/about）。營運者名稱與電子郵件地址也會作為 Misskey／Mastodon 相容 API 的營運者資訊。營運者網址必須以 http:// 或 https:// 開頭。",
+    "googleSectionTitle": "Google 驗證",
+    "googleClientIdLabel": "用戶端 ID",
+    "googleClientSecretLabel": "用戶端密鑰",
+    "googleRedirectUriLabel": "已授權的重新導向 URI",
+    "googleHint": "請在 Google Cloud Console 建立 OAuth 用戶端（網頁應用程式），並登錄上方的重新導向 URI。兩項都設定後，登入與註冊畫面會顯示「使用 Google 登入」「使用 Google 註冊」。"
   },
   "storageProvidersPanel": {
     "title": "物件儲存",

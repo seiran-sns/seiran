@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
-import { api, getErrorMessage, type PasskeySummary } from "../api/client";
+import { api, getErrorMessage, type GoogleLinkStatus, type PasskeySummary } from "../api/client";
 import type { UserProfile } from "../api/types";
 import SettingsShell from "../components/settings/SettingsShell";
 import SwitchField from "../components/common/SwitchField";
@@ -36,6 +37,19 @@ export default function AccountSettingsPage() {
   const [passkeyName, setPasskeyName] = useState("");
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState("");
+  const [google, setGoogle] = useState<GoogleLinkStatus | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  // 紐付けの結果（`/api/auth/google/callback` が `google` / `google_error` で渡す）。
+  const [searchParams] = useSearchParams();
+  const googleErrorCode = searchParams.get("google_error");
+  const [googleMessage, setGoogleMessage] = useState(
+    googleErrorCode
+      ? t(`errors:${googleErrorCode}`, { defaultValue: t("errors:UNKNOWN_WITH_CODE", { code: googleErrorCode }) })
+      : searchParams.get("google") === "linked"
+        ? t("account:accountSettings.googleLinkedNotice")
+        : "",
+  );
+  const googleMessageIsError = googleErrorCode !== null;
 
   // メールアドレス変更
   const [newEmail, setNewEmail] = useState("");
@@ -80,6 +94,7 @@ export default function AccountSettingsPage() {
       setTrustedDevices(st.trusted_devices);
     });
     api.account.passkeys.list().then((items) => !cancelled && setPasskeys(items));
+    api.account.google.status().then((status) => !cancelled && setGoogle(status)).catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -97,6 +112,32 @@ export default function AccountSettingsPage() {
       setPasskeyError(getErrorMessage(err));
     } finally {
       setPasskeyBusy(false);
+    }
+  }
+
+  async function linkGoogle() {
+    setGoogleBusy(true);
+    setGoogleMessage("");
+    try {
+      const { url } = await api.account.google.start();
+      window.location.assign(url);
+    } catch (err) {
+      setGoogleMessage(getErrorMessage(err));
+      setGoogleBusy(false);
+    }
+  }
+
+  async function unlinkGoogle() {
+    if (!confirm(t("account:accountSettings.googleUnlinkConfirm"))) return;
+    setGoogleBusy(true);
+    setGoogleMessage("");
+    try {
+      await api.account.google.unlink();
+      setGoogle((current) => (current ? { ...current, linked: false, email: null } : current));
+    } catch (err) {
+      setGoogleMessage(getErrorMessage(err));
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -475,6 +516,31 @@ export default function AccountSettingsPage() {
           </button>
         </form>
       </section>
+
+      {google?.enabled && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>{t("account:accountSettings.googleTitle")}</h3>
+          <p>{t("account:accountSettings.googleDescription")}</p>
+          {googleMessage && (
+            <p className={googleMessageIsError ? styles.error : undefined} role="status">{googleMessage}</p>
+          )}
+          {google.linked ? (
+            <>
+              <p>{t("account:accountSettings.googleLinked", { email: google.email ?? "" })}</p>
+              <button className={styles.ghost} type="button" onClick={unlinkGoogle} disabled={googleBusy}>
+                {t("account:accountSettings.googleUnlink")}
+              </button>
+            </>
+          ) : (
+            <>
+              <p>{t("account:accountSettings.googleNotLinked")}</p>
+              <button className={styles.save} type="button" onClick={linkGoogle} disabled={googleBusy}>
+                {t("account:accountSettings.googleLink")}
+              </button>
+            </>
+          )}
+        </section>
+      )}
 
       {/* 退会（#29、旧プロフィール編集画面からこちらへ移動、#55） */}
       <div className={styles.dangerZone}>

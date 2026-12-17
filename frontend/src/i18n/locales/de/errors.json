@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "Autorisierung nicht gefunden",
   "EDIT_CONFLICT": "Diese Einstellungen wurden anscheinend in einem anderen Fenster geändert. Bitte laden Sie die Seite neu",
   "EMAIL_SEND_FAILED": "Die E-Mail mit dem Bestätigungscode konnte nicht gesendet werden",
-  "EMAIL_2FA_NOT_ENABLED": "Die Zwei-Faktor-Authentifizierung per E-Mail ist nicht aktiviert"
+  "EMAIL_2FA_NOT_ENABLED": "Die Zwei-Faktor-Authentifizierung per E-Mail ist nicht aktiviert",
+  "GOOGLE_NOT_CONFIGURED": "Die Google-Anmeldung ist nicht eingerichtet",
+  "GOOGLE_STATE_INVALID": "Die Google-Anmeldung ist abgelaufen. Bitte versuchen Sie es erneut",
+  "GOOGLE_AUTH_FAILED": "Die Google-Anmeldung ist fehlgeschlagen",
+  "GOOGLE_AUTH_DENIED": "Die Google-Anmeldung wurde abgebrochen",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "Die E-Mail-Adresse dieses Google-Kontos ist nicht bestätigt",
+  "GOOGLE_NOT_LINKED": "Dieses Google-Konto ist nicht verknüpft",
+  "GOOGLE_ALREADY_LINKED": "Dieses Google-Konto ist bereits verknüpft",
+  "GOOGLE_USER_ALREADY_LINKED": "Sie haben bereits ein Google-Konto verknüpft",
+  "GOOGLE_EMAIL_TAKEN": "Die E-Mail-Adresse dieses Google-Kontos wird von einem anderen Benutzer verwendet",
+  "GOOGLE_TICKET_INVALID": "Dies ist abgelaufen. Bitte versuchen Sie es erneut"
 }
