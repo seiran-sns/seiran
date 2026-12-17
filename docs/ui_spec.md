@@ -195,7 +195,7 @@
 
 #### URLカード（`LinkCard`）
 * 添付の直下に `Note.linkCards` を並べる（Bsky は0〜1件、Fedi・ローカルは複数ありうる。`key={card.url}`、`indent` で通常カード/引用カード内のインデントを分ける）。フロントは個別サービスの URL を解析せず、`card.embedSrc` の有無だけで3種に振り分ける。Fedi 受信投稿のカードは投稿の配信より遅れて出来上がるので、タイムラインに出た後で WebSocket の `linkCardAdded` が届いたら、表示中の NoteCard の末尾にそのカードを足す（リロード不要）。
-  * **埋め込みプレーヤー**（`embedSrc` あり）: 最初はサムネイルと再生ボタンだけで、クリックしてから `embedSrc`（バックエンドが oEmbed で解決し許可リストで判定済み）の iframe を読み込む。iframe には `sandbox`（トップレベル遷移禁止等）を付ける。対象サービスは管理画面の許可リスト（既定 YouTube/Spotify/Apple Music/SoundCloud/Vimeo）で決まる。
+  * **埋め込みプレーヤー**（`embedSrc` あり）: 最初はサムネイルと再生ボタンだけで、クリックしてから `embedSrc`（バックエンドが oEmbed で解決し許可リストで判定済み）の iframe を読み込む。iframe には `sandbox`（トップレベル遷移禁止等）を付ける。「YouTubeで開く」等で開く新しいタブがsandboxを継承すると配信元のヘッダで拒否されて開けないため、`allow-popups-to-escape-sandbox` を付けてポップアップはsandbox外で開く。対象サービスは管理画面の許可リスト（既定 YouTube/Spotify/Apple Music/SoundCloud/Vimeo）で決まる。
   * **x.com / twitter.com**（`embedSrc` なし）: サムネイル・タイトル・説明のカードで、クリックしてから `platform.twitter.com/widgets.js`（複数カードでも1回だけ）でツイートを埋め込む。
   * **その他**: サムネイル・タイトル・説明・ドメインのカードで、クリックで新しいタブに開く。
   * どれもクリックするまで埋め込みを読み込まない（第三者トラッキングを既定で避ける）。
