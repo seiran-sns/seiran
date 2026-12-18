@@ -214,8 +214,24 @@ impl SeiranPost {
     /// AP Note の `seiranPost` フィールド、または ATP post record の `seiranPost`
     /// フィールドから抽出する。フィールド自体が無い・型が合わない場合は`None`
     /// （標準フィールドへのベストエフォート変換フォールバックを呼び出し側が行う）。
+    ///
+    /// フィールドはあるのに読めないときは警告を出す。黙って標準フィールドへ落ちると、
+    /// 添付・リンクカード・改行が欠けた投稿になるのに原因が残らないため。
     pub fn extract(obj: &serde_json::Value) -> Option<Self> {
-        serde_json::from_value(obj.get("seiranPost")?.clone()).ok()
+        let field = obj.get("seiranPost")?;
+        match serde_json::from_value(field.clone()) {
+            Ok(post) => Some(post),
+            Err(error) => {
+                tracing::warn!(
+                    "[SeiranPost] seiranPost を読めず標準フィールドで代替します id={} error={}",
+                    obj.get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("-"),
+                    error
+                );
+                None
+            }
+        }
     }
 
     /// 受信側で`post_attachments`へ保存する添付と、それぞれを NSFW 指定にするか。
