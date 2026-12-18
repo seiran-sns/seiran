@@ -8,11 +8,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::queue::worker::priority;
-use crate::repository::post_extras::{
-    apply_post_extras, attachments_from_parsed, BskyGates, NewLinkCardInput, PostExtras,
-};
-use crate::traits::{Job, JobQueue};
+use crate::traits::JobQueue;
 
 /// Bsky AppView のベース URL。未設定時は本番の公開AppView。
 /// E2E テストではローカルのスタブサーバーに向けるために使う。
@@ -25,6 +21,9 @@ fn appview_base_url() -> String {
 
 // ─── 型定義 ────────────────────────────────────────────────────────────────
 
+/// AppView の PostView から取り出した投稿。本文・embed・facets・`seiranPost` 等は
+/// `record`（`app.bsky.feed.post` の生 JSON）のまま持ち、保存時に Jetstream と同じ
+/// `crate::atp::ingest` が解釈する（取得経路ごとに解釈を書かない）。
 #[derive(Debug, Clone)]
 pub struct BskyPost {
     /// `at://did:plc:.../app.bsky.feed.post/{rkey}`
@@ -34,27 +33,9 @@ pub struct BskyPost {
     pub author_handle: String,
     pub author_display_name: Option<String>,
     pub author_avatar: Option<String>,
-    pub text: String,
-    pub created_at: DateTime<Utc>,
     pub indexed_at: DateTime<Utc>,
-    /// `record.embed`（画像・動画・URLカード・引用）。存在すればそのまま保持し、
-    /// `upsert_bsky_post` で `parse_bsky_embed_attachments` 等により添付を復元する。
-    pub embed: Option<serde_json::Value>,
-    /// `record.facets`（リンク・メンション）。存在すればそのまま保持し、`apply_bsky_facets`
-    /// で本文への焼き込みと mention_facets 抽出に使う。
-    pub facets: Option<serde_json::Value>,
-    /// brid.gy(Bridgy Fed)ブリッジポスト対応（`crate::bridge_post`）: `record.bridgyOriginalUrl`
-    /// （レキシコン外の非標準フィールド、Bridgy Fedが元AP投稿のURLをそのまま埋め込む）。
-    /// 実データで元投稿の`ap_object_id`と完全一致することを確認済み。無ければ`None`
-    /// （通常のATPネイティブ投稿）。
-    pub bridged_original_url: Option<String>,
-    /// 投稿者が閲覧注意系の self-label（`record.labels`）を付けているか。付いていれば
-    /// 添付すべてを NSFW 指定で保存する（`crate::atp::record_has_media_self_label`）。
-    pub is_sensitive: bool,
-    /// `record.seiranPost`（他 seiran の投稿）があれば、その添付とそれぞれの NSFW 指定。
-    /// あれば `embed`・`is_sensitive` の代わりにこちらを保存する
-    /// （`crate::seiran_post::SeiranPost::received_attachments`）。
-    pub seiran_attachments: Option<Vec<(crate::atp::ParsedAttachment, bool)>>,
+    /// `app.bsky.feed.post` レコード本体。
+    pub record: serde_json::Value,
     /// `record.seiranPost.counterpartAuthorId`（他 seiran の投稿者が AP 側の相手として申告する
     /// Actor URI）。投稿者の保存で宣言レコードの代わりに使う（`DeclarationLookup::Known`）。
     pub seiran_counterpart_author: Option<String>,
@@ -62,6 +43,35 @@ pub struct BskyPost {
     /// PostView から読み取っていなければ `None`）。`upsert_bsky_post_deferring_gates` が
     /// 後追いのジョブを待たずに返信制限を保存するのに使う。
     pub threadgate_allow: Option<serde_json::Value>,
+}
+
+impl BskyPost {
+    /// AppView の PostView（`getPosts`・`searchPosts` の `posts[]` の要素）から組み立てる。
+    fn from_post_view(p: &serde_json::Value) -> Option<Self> {
+        let record = p.get("record")?;
+        let created_at = record
+            .get("createdAt")
+            .and_then(|v| v.as_str())
+            .and_then(|value| value.parse::<DateTime<Utc>>().ok());
+        let indexed_at = p
+            .get("indexedAt")
+            .and_then(|v| v.as_str())
+            .and_then(|value| value.parse::<DateTime<Utc>>().ok())
+            .or(created_at)
+            .unwrap_or_else(Utc::now);
+        Some(Self {
+            uri: p["uri"].as_str()?.to_string(),
+            cid: p["cid"].as_str()?.to_string(),
+            author_did: p["author"]["did"].as_str()?.to_string(),
+            author_handle: p["author"]["handle"].as_str()?.to_string(),
+            author_display_name: p["author"]["displayName"].as_str().map(str::to_string),
+            author_avatar: p["author"]["avatar"].as_str().map(str::to_string),
+            indexed_at,
+            record: record.clone(),
+            seiran_counterpart_author: seiran_counterpart_author_of(record),
+            threadgate_allow: threadgate_allow_of_post_view(p),
+        })
+    }
 }
 
 /// PostView の `threadgate.record.allow`（`BskyPost::threadgate_allow`）。threadgate があって
@@ -74,13 +84,6 @@ fn threadgate_allow_of_post_view(post_view: &serde_json::Value) -> Option<serde_
             .cloned()
             .unwrap_or_else(|| serde_json::json!([])),
     )
-}
-
-/// `record.seiranPost` の添付（`BskyPost::seiran_attachments`）。
-fn seiran_attachments_of(
-    record: &serde_json::Value,
-) -> Option<Vec<(crate::atp::ParsedAttachment, bool)>> {
-    crate::seiran_post::SeiranPost::extract(record).map(|sp| sp.received_attachments())
 }
 
 /// `record.seiranPost.counterpartAuthorId` が `https://` の URI ならそれ（AP の Actor URI。
@@ -160,19 +163,11 @@ struct CreateRecordResp {
     cid: String,
 }
 
-// ─── 公開 API ─────────────────────────────────────────────────────────────
+use crate::atp::ingest::{
+    parse_post_record, prepare_bsky_post, save_bsky_post, BskyPostAuthor, GateFetch,
+};
 
-/// `BskyPost::facets`（AppView `record.facets` の生 JSON）を本文へ焼き込む。
-/// facets が無い・パース失敗時は本文をそのまま返す（取得経路自体は失敗させない）。
-pub fn apply_bsky_post_facets(
-    text: &str,
-    facets: Option<&serde_json::Value>,
-) -> (String, serde_json::Value) {
-    let parsed_facets: Vec<crate::atp::ParsedFacet> = facets
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    crate::atp::apply_bsky_facets(text, parsed_facets)
-}
+// ─── 公開 API ─────────────────────────────────────────────────────────────
 
 /// Bluesky AppView から過去ログを最大 `max_posts` 件 / `max_days` 日分取得する。
 ///
@@ -238,12 +233,6 @@ pub async fn fetch_atp_history(
                 continue;
             }
 
-            let text = record
-                .get("text")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-
             let created_at = record
                 .get("createdAt")
                 .and_then(|v| v.as_str())
@@ -260,13 +249,6 @@ pub async fn fetch_atp_history(
                 .parse::<DateTime<Utc>>()
                 .unwrap_or_else(|_| Utc::now());
 
-            let embed = record.get("embed").cloned();
-            let facets = record.get("facets").cloned();
-            let bridged_original_url = record
-                .get("bridgyOriginalUrl")
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-
             posts.push(BskyPost {
                 uri: post.uri,
                 cid: post.cid,
@@ -274,15 +256,9 @@ pub async fn fetch_atp_history(
                 author_handle: post.author.handle,
                 author_display_name: post.author.display_name,
                 author_avatar: post.author.avatar,
-                text,
-                created_at,
                 indexed_at,
-                embed,
-                facets,
-                bridged_original_url,
-                is_sensitive: crate::atp::record_has_media_self_label(record),
-                seiran_attachments: seiran_attachments_of(record),
-                seiran_counterpart_author: seiran_counterpart_author_of(record),
+                seiran_counterpart_author: seiran_counterpart_author_of(&post.record),
+                record: post.record,
                 threadgate_allow: None,
             });
 
@@ -333,40 +309,7 @@ pub async fn fetch_single_bsky_post(
         _ => return Ok(None),
     };
 
-    let p = &posts[0];
-    let text = p["record"]["text"].as_str().unwrap_or("").to_string();
-    let created_at_str = p["record"]["createdAt"].as_str().unwrap_or("");
-    let created_at = created_at_str
-        .parse::<DateTime<Utc>>()
-        .unwrap_or_else(|_| Utc::now());
-    let embed = p["record"]["embed"]
-        .as_object()
-        .map(|_| p["record"]["embed"].clone());
-    let facets = p["record"]["facets"]
-        .as_array()
-        .map(|_| p["record"]["facets"].clone());
-    let bridged_original_url = p["record"]["bridgyOriginalUrl"]
-        .as_str()
-        .map(str::to_string);
-
-    Ok(Some(BskyPost {
-        uri: p["uri"].as_str().unwrap_or("").to_string(),
-        cid: p["cid"].as_str().unwrap_or("").to_string(),
-        author_did: p["author"]["did"].as_str().unwrap_or("").to_string(),
-        author_handle: p["author"]["handle"].as_str().unwrap_or("").to_string(),
-        author_display_name: p["author"]["displayName"].as_str().map(str::to_string),
-        author_avatar: p["author"]["avatar"].as_str().map(str::to_string),
-        text,
-        created_at,
-        indexed_at: Utc::now(),
-        embed,
-        facets,
-        bridged_original_url,
-        is_sensitive: crate::atp::record_has_media_self_label(&p["record"]),
-        seiran_attachments: seiran_attachments_of(&p["record"]),
-        seiran_counterpart_author: seiran_counterpart_author_of(&p["record"]),
-        threadgate_allow: None,
-    }))
+    Ok(BskyPost::from_post_view(&posts[0]))
 }
 
 /// `com.atproto.repo.getRecord` で任意コレクションのレコード`value`だけを取得する
@@ -567,15 +510,17 @@ pub struct BskyProfile {
 }
 
 /// Bsky ポストを `posts` テーブルへ反映し、ローカル post_id を返す（既存なら既存の id、
-/// 無ければ新規挿入）。リモートアクターのピン留め（`pinnedPost`）同期専用（#61）。
+/// 無ければ新規挿入）。Jetstream と同じ取り込み処理（`crate::atp::ingest`）を通すので、
+/// `seiranPost`・facets・絵文字・返信/引用の解決も同じになる。
+/// ピン留め（`pinnedPost`）・過去ログ同期・ブリッジ元の取得で使う。
 pub async fn upsert_bsky_post(
     pool: &sqlx::PgPool,
     queue: &Arc<dyn JobQueue>,
     http: &reqwest::Client,
     actor_id: i64,
     post: &BskyPost,
-) -> Result<i64, sqlx::Error> {
-    upsert_bsky_post_with(pool, queue, http, actor_id, post, GateFetch::Inline).await
+) -> Result<i64, String> {
+    ingest_appview_post(pool, queue, http, actor_id, post, &GateFetch::Inline).await
 }
 
 /// `upsert_bsky_post` と同じだが、返信許可・引用可否の取得（投稿1件ごとに `getRecord` 2回）を
@@ -588,231 +533,41 @@ pub async fn upsert_bsky_post_deferring_gates(
     http: &reqwest::Client,
     actor_id: i64,
     post: &BskyPost,
-) -> Result<i64, sqlx::Error> {
-    upsert_bsky_post_with(pool, queue, http, actor_id, post, GateFetch::Deferred).await
+) -> Result<i64, String> {
+    let gate_fetch = GateFetch::Deferred {
+        threadgate_allow: post.threadgate_allow.clone(),
+    };
+    ingest_appview_post(pool, queue, http, actor_id, post, &gate_fetch).await
 }
 
-/// 返信許可・引用可否をいつ取得するか。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GateFetch {
-    /// 保存の中で取得する（取り込んだ投稿にすぐ返信・引用しうる経路）。
-    Inline,
-    /// `Job::BskyGatesFetch` に回す。
-    Deferred,
-}
-
-async fn upsert_bsky_post_with(
+async fn ingest_appview_post(
     pool: &sqlx::PgPool,
     queue: &Arc<dyn JobQueue>,
     http: &reqwest::Client,
     actor_id: i64,
     post: &BskyPost,
-    gate_fetch: GateFetch,
-) -> Result<i64, sqlx::Error> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM posts WHERE at_uri = $1 LIMIT 1")
-        .bind(&post.uri)
-        .fetch_optional(pool)
-        .await?
-    {
-        return Ok(id);
-    }
-
-    let post_id = crate::generate_snowflake_id(post.created_at);
-    let (body, mention_facets) = apply_bsky_post_facets(&post.text, post.facets.as_ref());
-
-    // brid.gy(Bridgy Fed)ブリッジポスト対応（`crate::bridge_post`参照）: `bridgyOriginalUrl`
-    // が元AP投稿の`ap_object_id`と一致する既存行を探す。見つかれば`bridge_of_post_id`を
-    // 即座に解決し、無ければ`bridged_original_uri`だけ保存する（呼び出し元がINSERT後に
-    // `Job::FetchBridgeOriginal`を積む）。
-    let bridge_of_post_id = match &post.bridged_original_url {
-        Some(url) => crate::bridge_post::resolve_bridge_target(
-            pool,
-            url,
-            crate::bridge_post::BridgeTargetProtocol::Ap,
-        )
+    gate_fetch: &GateFetch,
+) -> Result<i64, String> {
+    let parsed = parse_post_record(&post.author_did, &post.record, post.cid.clone())
+        .ok_or_else(|| format!("投稿レコードに text/createdAt がありません: {}", post.uri))?;
+    // 拒否サーバーの働きかけで捨てる場合は、保存せず既存の id も無い。
+    let author = BskyPostAuthor {
+        actor_id,
+        username: post.author_handle.clone(),
+        display_name: post.author_display_name.clone(),
+        avatar_url: post.author_avatar.clone(),
+    };
+    let Some(incoming) = prepare_bsky_post(pool, &post.author_did, &post.uri, parsed, author).await
+    else {
+        return Err(format!(
+            "拒否サーバーの投稿のため保存しません: {}",
+            post.uri
+        ));
+    };
+    save_bsky_post(pool, queue, http, &incoming, gate_fetch)
         .await
-        .unwrap_or(None),
-        None => None,
-    };
-
-    // 返信許可（threadgate）・引用可否（postgate）（#返信/引用グレーアウト）。HTTP 呼び出しなので
-    // トランザクションの前に取得する。取得失敗時は両方とも「制限なし」（デフォルト値:
-    // bsky_reply_allow=NULL, bsky_quote_disabled=false）のままにしておくのが安全（誤ってボタンを
-    // グレーアウトしない）。`Deferred` ではここでは取得せず、コミット後に取得ジョブを積む。
-    let gates = match gate_fetch {
-        GateFetch::Inline => {
-            let (reply_allow, quote_disabled) =
-                fetch_bsky_gates(http, &post.author_did, &post.uri).await;
-            Some(BskyGates {
-                reply_allow,
-                quote_disabled,
-            })
-        }
-        GateFetch::Deferred => post.threadgate_allow.clone().map(|allow| BskyGates {
-            reply_allow: Some(allow),
-            quote_disabled: false,
-        }),
-    };
-    let attachments = match &post.seiran_attachments {
-        Some(attachments) => attachments.clone(),
-        None => post
-            .embed
-            .as_ref()
-            .map(|embed| crate::atp::parse_bsky_embed_attachments(embed, &post.author_did))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|att| (att, post.is_sensitive))
-            .collect(),
-    };
-    let link_card = post
-        .embed
-        .as_ref()
-        .and_then(|embed| crate::atp::parse_bsky_embed_link_card(embed, &post.author_did));
-    let extras = PostExtras {
-        content_metadata: None,
-        // Jetstream 経由（`firehose.rs`）と同じく、facets を焼き込んだ後の本文から拾う
-        // （検索のハッシュタグ条件・ハッシュタグタイムラインは `post_hashtags` を見る）。
-        hashtag_text: Some(body.clone()),
-        attachments: attachments_from_parsed(&attachments),
-        link_cards: link_card
-            .iter()
-            .map(|card| NewLinkCardInput {
-                url: card.url.clone(),
-                title: card.title.clone(),
-                description: card.description.clone(),
-                thumbnail_url: card.thumbnail_url.clone(),
-            })
-            .collect(),
-        bsky_gates: gates,
-    };
-
-    // 投稿本体と付帯情報（添付・URLカード・返信可否/引用可否）を1つのトランザクションで書く
-    // （`crate::repository::post_extras`）。途中で失敗したら何も残らないので、呼び出し元が
-    // やり直せば最初から保存し直せる。ON CONFLICT でスキップされた場合（並行競合）は、先に
-    // 作成した側が同じトランザクションで付帯情報まで書いている。
-    let mut tx = pool.begin().await?;
-    let result = sqlx::query(
-        "INSERT INTO posts (id, actor_id, body, at_uri, at_cid, created_at, mention_facets, bridge_of_post_id, bridged_original_uri)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (at_uri) DO NOTHING",
-    )
-    .bind(post_id)
-    .bind(actor_id)
-    .bind(&body)
-    .bind(&post.uri)
-    .bind(&post.cid)
-    .bind(post.created_at)
-    .bind(&mention_facets)
-    .bind(bridge_of_post_id)
-    .bind(&post.bridged_original_url)
-    .execute(&mut *tx)
-    .await?;
-    let inserted = result.rows_affected() > 0;
-    if inserted {
-        apply_post_extras(&mut tx, post_id, &extras).await?;
-    }
-    tx.commit().await?;
-
-    // ON CONFLICT で INSERT がスキップされた場合（並行同期の競合）に備え、確定した id を引き直す。
-    let final_id = sqlx::query_scalar::<_, i64>("SELECT id FROM posts WHERE at_uri = $1 LIMIT 1")
-        .bind(&post.uri)
-        .fetch_one(pool)
-        .await?;
-
-    // ここから先はコミット後の後処理（ジョブの積み込み・ブリッジの結合）。新規作成できた場合
-    // のみ行う（並行競合時は先に作成した側で処理済み）。失敗しても投稿そのものは完全なので
-    // ログだけ残す。
-    if !inserted {
-        return Ok(final_id);
-    }
-    if let Some(url) = &post.bridged_original_url {
-        match bridge_of_post_id {
-            Some(original_id) => {
-                if let Err(e) = crate::bridge_post::set_original_bridge_pointer(
-                    pool,
-                    original_id,
-                    final_id,
-                    crate::bridge_post::BridgeTargetProtocol::Atp,
-                )
-                .await
-                {
-                    tracing::warn!(
-                        "[upsert_bsky_post] 元ポストへのブリッジ逆参照更新に失敗: {}",
-                        e
-                    );
-                }
-            }
-            None => {
-                if let Err(e) = queue
-                    .enqueue(
-                        Job::FetchBridgeOriginal {
-                            bridge_post_id: final_id,
-                            target_uri: url.clone(),
-                            protocol: "ap".to_string(),
-                        },
-                        priority::NORMAL,
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        "[upsert_bsky_post] FetchBridgeOriginalの積み込みに失敗: {}",
-                        e
-                    );
-                }
-            }
-        }
-    }
-
-    // 受動的リンク: このATP投稿自身（at_uri）を待っている未解決ブリッジポストが
-    // 無いか確認し、あれば結合する（安全網）。
-    if let Err(e) = crate::bridge_post::link_pending_bridges_for_new_original(
-        pool,
-        final_id,
-        None,
-        Some(&post.uri),
-    )
-    .await
-    {
-        tracing::warn!(
-            "[upsert_bsky_post] 待機中ブリッジポストの結合チェックに失敗: {}",
-            e
-        );
-    }
-
-    // URLカードの埋め込みプレーヤー（oEmbed discovery）の解決はジョブへ委ねる。
-    if let Some(card) = &link_card {
-        if let Err(e) = queue
-            .enqueue(
-                Job::LinkCardEmbedResolve {
-                    post_id: final_id,
-                    position: 0,
-                    url: card.url.clone(),
-                },
-                priority::LOW,
-            )
-            .await
-        {
-            tracing::error!("[upsert_bsky_post] LinkCardEmbedResolve enqueue失敗: {}", e);
-        }
-    }
-
-    if gate_fetch == GateFetch::Deferred {
-        if let Err(e) = queue
-            .enqueue(
-                Job::BskyGatesFetch {
-                    post_id: final_id,
-                    author_did: post.author_did.clone(),
-                    at_uri: post.uri.clone(),
-                },
-                priority::NORMAL,
-            )
-            .await
-        {
-            tracing::error!("[upsert_bsky_post] BskyGatesFetch enqueue失敗: {}", e);
-        }
-    }
-
-    Ok(final_id)
+        .map(|outcome| outcome.post_id())
+        .map_err(|e| e.to_string())
 }
 
 /// AppView `app.bsky.actor.getProfile` でプロフィールを取得する。
@@ -986,46 +741,7 @@ pub async fn search_appview_posts(
     let cursor_next = json["cursor"].as_str().map(str::to_string);
     let posts: Vec<BskyPost> = json["posts"]
         .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|p| {
-                    let uri = p["uri"].as_str()?.to_string();
-                    let cid = p["cid"].as_str()?.to_string();
-                    let author_did = p["author"]["did"].as_str()?.to_string();
-                    let author_handle = p["author"]["handle"].as_str()?.to_string();
-                    let created_at = p["record"]["createdAt"]
-                        .as_str()
-                        .and_then(|value| value.parse::<DateTime<Utc>>().ok())
-                        .unwrap_or_else(Utc::now);
-                    let indexed_at = p["indexedAt"]
-                        .as_str()
-                        .and_then(|value| value.parse::<DateTime<Utc>>().ok())
-                        .unwrap_or(created_at);
-                    Some(BskyPost {
-                        uri,
-                        cid,
-                        author_did,
-                        author_handle,
-                        author_display_name: p["author"]["displayName"]
-                            .as_str()
-                            .map(str::to_string),
-                        author_avatar: p["author"]["avatar"].as_str().map(str::to_string),
-                        text: p["record"]["text"].as_str().unwrap_or("").to_string(),
-                        created_at,
-                        indexed_at,
-                        embed: p["record"].get("embed").cloned(),
-                        facets: p["record"].get("facets").cloned(),
-                        bridged_original_url: p["record"]["bridgyOriginalUrl"]
-                            .as_str()
-                            .map(str::to_string),
-                        is_sensitive: crate::atp::record_has_media_self_label(&p["record"]),
-                        seiran_attachments: seiran_attachments_of(&p["record"]),
-                        seiran_counterpart_author: seiran_counterpart_author_of(&p["record"]),
-                        threadgate_allow: threadgate_allow_of_post_view(p),
-                    })
-                })
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(BskyPost::from_post_view).collect())
         .unwrap_or_default();
 
     (posts, cursor_next)

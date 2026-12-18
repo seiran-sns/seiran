@@ -31,6 +31,7 @@
   リポジトリ関数に入れる（例: `user::withdraw_local_actor`、`rate_limit_log::record_search_if_under_limit`）。
   トランザクション内の判断を呼び出し側に任せたい場合はクロージャで受け取る（`poll::record_local_vote`）。
 - Misskey 互換 API とカスタム API は同じ手順・リポジトリ関数を共有し、差分はレスポンス整形に閉じ込める。
+- リモート投稿の取り込みは、取得経路（受信・過去ログ・ピン留め・検索・ノート詳細の前後取得・Jetstream）にかかわらず共通の保存関数を通す（AP: `save_ap_note_core`／`save_fetched_notes`、ATP: `atp::ingest`）。取得側は投稿の生 JSON を渡すだけにし、`seiranPost`・本文・添付・リンクカードの解釈を経路ごとに書かない。
 
 ---
 
