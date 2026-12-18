@@ -382,7 +382,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **Like**: create/delete で `reactions` を INSERT/DELETE し、通知・配信する。
 - **投稿の delete**: `at://{did}/app.bsky.feed.post/{rkey}` に一致する投稿を論理削除する。URI をイベント発行元の DID から組み立てるので他人の投稿は指せない。未取り込みの投稿は無視する。
 - **Repost**: `handle_inbound_repost_create` がタイムライン投稿として保存する（AP の `Announce` と対称）。対象が未取り込みなら `app.bsky.feed.getPosts` で著者ごと取得してから `repost_of_post_id` でリンクする。`at_uri` はリポストレコード自体の URI、`visibility` は `public`。delete は投稿と同じ `at_uri` ベースの論理削除（`soft_delete_by_at_uri`）。対象がローカル投稿なら通知する。
-- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知だけが Jetstream 固有。
+- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）だけが Jetstream 固有で、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
 
 ### 返信許可（threadgate）・引用可否（postgate）
 リモート Bsky 投稿について、閲覧者が返信・引用できるかを評価し、NoteCard のボタンをグレーアウトする。

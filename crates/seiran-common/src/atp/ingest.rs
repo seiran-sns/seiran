@@ -197,15 +197,28 @@ pub async fn denied_interaction(
         .unwrap_or(true)
 }
 
+/// 投稿を取り込む契機。拒否サーバー（`docs/architecture.md`「拒否サーバー」）の制限は、
+/// 向こうから届いたものにだけ掛け、こちらからの能動的な取得には掛けない。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IngestMode {
+    /// Jetstream で届いた投稿。拒否サーバーのアクターの投稿が、返信先・引用元・メンション先の
+    /// ローカルユーザー本人にフォローされていない働きかけなら捨てる。
+    Received,
+    /// 「開く」・検索・プロフィール表示（ピン留め）・フォロー時の過去ログなど、こちらから
+    /// 取りに行ったもの。拒否サーバーの制限は受けない。
+    Fetched,
+}
+
 /// 解析済みの投稿を、リプライ先・引用先の解決、facet・絵文字の適用、seiranPost による上書きを
-/// 経て保存できる形にする。拒否サーバーのアクターの投稿が、返信先・引用元・メンション先の
-/// ローカルユーザー本人にフォローされていない働きかけだった場合は `None`（投稿ごと捨てる）。
+/// 経て保存できる形にする。`mode` が `Received` で拒否サーバーの働きかけに当たるときは
+/// `None`（投稿ごと捨てる）。
 pub async fn prepare_bsky_post(
     pool: &PgPool,
     did: &str,
     at_uri: &str,
     parsed: ParsedPostRecord,
     author: BskyPostAuthor,
+    mode: IngestMode,
 ) -> Option<IncomingBskyPost> {
     // 親・引用先が未取得のリモート投稿等でローカルDBに存在しない場合は通常投稿として保存する。
     let reply_to_post_id =
@@ -224,14 +237,15 @@ pub async fn prepare_bsky_post(
         .into_iter()
         .chain(quote_of_post_id)
         .collect();
-    if denied_interaction(
-        pool,
-        author.actor_id,
-        did,
-        &referenced_posts,
-        &mentioned_dids,
-    )
-    .await
+    if mode == IngestMode::Received
+        && denied_interaction(
+            pool,
+            author.actor_id,
+            did,
+            &referenced_posts,
+            &mentioned_dids,
+        )
+        .await
     {
         tracing::debug!("[BskyIngest] 拒否サーバーのポストを破棄: {}", at_uri);
         return None;

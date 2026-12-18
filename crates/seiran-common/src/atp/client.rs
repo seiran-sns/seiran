@@ -164,7 +164,7 @@ struct CreateRecordResp {
 }
 
 use crate::atp::ingest::{
-    parse_post_record, prepare_bsky_post, save_bsky_post, BskyPostAuthor, GateFetch,
+    parse_post_record, prepare_bsky_post, save_bsky_post, BskyPostAuthor, GateFetch, IngestMode,
 };
 
 // ─── 公開 API ─────────────────────────────────────────────────────────────
@@ -550,19 +550,24 @@ async fn ingest_appview_post(
 ) -> Result<i64, String> {
     let parsed = parse_post_record(&post.author_did, &post.record, post.cid.clone())
         .ok_or_else(|| format!("投稿レコードに text/createdAt がありません: {}", post.uri))?;
-    // 拒否サーバーの働きかけで捨てる場合は、保存せず既存の id も無い。
     let author = BskyPostAuthor {
         actor_id,
         username: post.author_handle.clone(),
         display_name: post.author_display_name.clone(),
         avatar_url: post.author_avatar.clone(),
     };
-    let Some(incoming) = prepare_bsky_post(pool, &post.author_did, &post.uri, parsed, author).await
+    // こちらから取りに行ったものなので、拒否サーバーの制限は掛けない（`IngestMode::Fetched`）。
+    let Some(incoming) = prepare_bsky_post(
+        pool,
+        &post.author_did,
+        &post.uri,
+        parsed,
+        author,
+        IngestMode::Fetched,
+    )
+    .await
     else {
-        return Err(format!(
-            "拒否サーバーの投稿のため保存しません: {}",
-            post.uri
-        ));
+        return Err(format!("投稿を準備できませんでした: {}", post.uri));
     };
     save_bsky_post(pool, queue, http, &incoming, gate_fetch)
         .await

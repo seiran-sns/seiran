@@ -11,7 +11,7 @@
 //! `posts.reply_to_post_id` を設定してリプライとして保存する。
 
 use seiran_common::atp::ingest::{
-    BskyIngestOutcome, BskyPostAuthor, GateFetch, IncomingBskyPost, ParsedPostRecord,
+    BskyIngestOutcome, BskyPostAuthor, GateFetch, IncomingBskyPost, IngestMode, ParsedPostRecord,
     denied_interaction, parse_post_record, prepare_bsky_post, save_bsky_post,
 };
 use seiran_common::repository::bsky_ingest;
@@ -426,7 +426,9 @@ async fn save_new_bsky_post(
     author: BskyPostAuthor,
 ) {
     let pool = &deps.pool;
-    let Some(incoming) = prepare_bsky_post(pool, &did, &at_uri, parsed, author).await else {
+    let Some(incoming) =
+        prepare_bsky_post(pool, &did, &at_uri, parsed, author, IngestMode::Received).await
+    else {
         return;
     };
     // 保存に失敗したら（DB 接続プールの枯渇など）、時間を置いて最初からやり直す。保存は
