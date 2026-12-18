@@ -17,9 +17,7 @@ pub use deliver::{
     deliver_undo_announce, deliver_update_actor, enqueue_follow_response, plain_to_html,
     plain_to_html_with_mentions, FollowResponse, FollowResponseKind,
 };
-pub use outbox::{
-    fetch_ap_featured, fetch_ap_history, fetch_ap_history_raw, upsert_ap_note, ApNote,
-};
+pub use outbox::{fetch_ap_featured, fetch_ap_history_raw};
 pub use webfinger::{WebFingerLink, WebFingerResponse};
 
 /// `https://{local_domain}/users/{username}` 形式の Actor URI からユーザー名部分を抽出する。
