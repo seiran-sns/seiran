@@ -68,6 +68,14 @@ pub async fn post_exists_by_at_uri(pool: &PgPool, at_uri: &str) -> Result<bool, 
         .await
 }
 
+/// `at_uri` の投稿の id（未保存なら `None`）。
+pub async fn post_id_by_at_uri(pool: &PgPool, at_uri: &str) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM posts WHERE at_uri = $1 LIMIT 1")
+        .bind(at_uri)
+        .fetch_optional(pool)
+        .await
+}
+
 pub async fn set_bsky_gates(
     pool: &PgPool,
     post_id: i64,

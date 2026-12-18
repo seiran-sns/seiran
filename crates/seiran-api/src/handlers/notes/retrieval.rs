@@ -1,10 +1,9 @@
 use super::*;
 use seiran_common::jobs::inbound_activity_process::{
-    resolve_pending_reference_with_timeout, RefStatus, ReferenceOutcome,
+    resolve_pending_reference_with_timeout, save_fetched_notes, RefStatus, ReferenceOutcome,
 };
 use seiran_common::repository::ReferenceKind;
 use serde::{Deserialize, Serialize};
-use validation::strip_html_tags;
 
 /// フロントエンド向け: GET /api/notes/:id
 pub async fn get_note(
@@ -282,12 +281,11 @@ pub async fn note_context(
             // アクターの AP URI を取得
             if let Ok(Some(actor)) = state.actors.find_by_id(actor_id).await {
                 if let Some(ap_uri) = actor.ap_uri {
-                    let ap_client = Arc::clone(&state.ap_client);
                     let signing_key = state.system_signing_key();
                     let fetch_result = tokio::time::timeout(
                         std::time::Duration::from_secs(5),
-                        fetch_ap_history(
-                            &ap_client,
+                        fetch_ap_history_raw(
+                            &state.ap_client,
                             &ap_uri,
                             50,
                             30,
@@ -296,21 +294,15 @@ pub async fn note_context(
                     )
                     .await;
 
-                    if let Ok(Ok(ap_notes)) = fetch_result {
-                        for ap_note in ap_notes {
-                            let body = strip_html_tags(&ap_note.content.unwrap_or_default());
-                            if let Some(ts) = ap_note
-                                .published
-                                .as_deref()
-                                .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
-                            {
-                                let note_id = generate_snowflake_id(ts);
-                                let _ = state
-                                    .posts
-                                    .insert_remote(note_id, actor_id, &body, &ap_note.id, ts)
-                                    .await;
-                            }
-                        }
+                    // 前後の投稿を、Create 受信・フォロー時の過去ログ同期と同じ保存経路で保存する。
+                    if let Ok(Ok(notes)) = fetch_result {
+                        save_fetched_notes(
+                            &notes,
+                            &ap_uri,
+                            &state.inbox_context(),
+                            &state.ap_client,
+                        )
+                        .await;
                     }
                 }
             }

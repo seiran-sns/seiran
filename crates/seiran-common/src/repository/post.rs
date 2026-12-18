@@ -698,16 +698,6 @@ pub trait PostRepository: Send + Sync {
         viewer_actor_id: Option<i64>,
     ) -> Result<Option<TimelinePost>, sqlx::Error>;
 
-    /// リモートノートを重複無視で挿入する（ON CONFLICT DO NOTHING）。
-    async fn insert_remote(
-        &self,
-        id: i64,
-        actor_id: i64,
-        body: &str,
-        ap_object_id: &str,
-        created_at: DateTime<Utc>,
-    ) -> Result<(), sqlx::Error>;
-
     /// 指定ノートIDより前（id < note_id）の投稿を降順で取得する。`viewer_actor_id` は閲覧者の
     /// actor_id（匿名なら `None`）。`followers_only`/`direct` は投稿者本人または accepted
     /// フォロワーのみ取得できる。
@@ -1354,34 +1344,6 @@ impl PostRepository for PgPostRepository {
         .bind(viewer_actor_id)
         .fetch_optional(&self.pool)
         .await
-    }
-
-    async fn insert_remote(
-        &self,
-        id: i64,
-        actor_id: i64,
-        body: &str,
-        ap_object_id: &str,
-        created_at: DateTime<Utc>,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "WITH inserted AS (
-                 INSERT INTO posts (id, actor_id, body, ap_object_id, created_at)
-                 VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (ap_object_id) DO NOTHING
-                 RETURNING actor_id
-             )
-             UPDATE actors SET notes_count = notes_count + 1
-             WHERE id = (SELECT actor_id FROM inserted)",
-        )
-        .bind(id)
-        .bind(actor_id)
-        .bind(body)
-        .bind(ap_object_id)
-        .bind(created_at)
-        .execute(&self.pool)
-        .await
-        .map(|_| ())
     }
 
     async fn context_before(

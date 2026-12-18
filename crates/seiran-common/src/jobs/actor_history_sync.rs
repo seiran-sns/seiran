@@ -10,7 +10,7 @@ use crate::repository::{ActorRepository, PgActorRepository};
 
 use crate::ap::outbox::fetch_ap_history_raw;
 use crate::atp::client::{fetch_atp_history, upsert_bsky_post, BskyPost};
-use crate::jobs::inbound_activity_process::{save_ap_note_core, ReferenceResolutionMode};
+use crate::jobs::inbound_activity_process::save_fetched_notes;
 use crate::queue::worker::JobContext;
 use crate::traits::JobQueue;
 
@@ -73,23 +73,11 @@ async fn handle_ap(ap_uri: &str, ctx: &Arc<JobContext>) -> Result<(), String> {
     };
 
     // 通常のCreate(Note)受信と同じ保存経路（アクター解決・絵文字解決・引用/返信解決・
-    // 添付/URLカード保存を含む）を通す。DbOnlyはフェッチ済みノート専用モードで、
+    // 添付/URLカード保存、seiranPostの解釈を含む）を通す。DbOnlyはフェッチ済みノート専用モードで、
     // OneHopFetch（Create直接受信専用）のような追加フェッチは行わない。
-    let mut saved = 0usize;
-    for note in &notes {
-        match save_ap_note_core(
-            note,
-            ap_uri,
-            inbox,
-            &ctx.ap_client,
-            ReferenceResolutionMode::DbOnly,
-        )
+    let saved = save_fetched_notes(&notes, ap_uri, inbox, &ctx.ap_client)
         .await
-        {
-            Ok(_) => saved += 1,
-            Err(e) => tracing::error!("[ActorHistorySync] AP Note保存失敗（スキップ）: {}", e),
-        }
-    }
+        .len();
 
     tracing::info!("[ActorHistorySync] AP完了: {}件処理 ({})", saved, ap_uri);
     Ok(())

@@ -726,35 +726,16 @@ async fn sync_remote_fedi_pinned(state: &AppState, actor: &Actor) {
         return;
     };
 
-    let signing_key = state.system_signing_key();
-    let notes = match seiran_common::ap::fetch_ap_featured(
+    if let Err(e) = seiran_common::jobs::remote_featured_sync::sync_remote_featured(
+        &state.inbox_context(),
         &state.ap_client,
+        actor.id,
         ap_uri,
-        signing_key.as_ref().map(|(k, p)| (k.as_str(), p.as_str())),
+        state.system_signing_key().as_ref(),
     )
     .await
     {
-        Ok(notes) => notes,
-        Err(e) => {
-            tracing::warn!("[profile] featured collection 取得失敗（スキップ）: {}", e);
-            return;
-        }
-    };
-
-    let mut post_ids = Vec::with_capacity(notes.len());
-    for note in &notes {
-        match seiran_common::ap::upsert_ap_note(&state.db, actor.id, note).await {
-            Ok(id) => post_ids.push(id),
-            Err(e) => tracing::warn!("[profile] featured Note 保存失敗（スキップ）: {}", e),
-        }
-    }
-
-    if let Err(e) = state
-        .pinned_posts
-        .sync_from_remote(actor.id, &post_ids, chrono::Utc::now())
-        .await
-    {
-        tracing::warn!("[profile] pinned_posts 同期失敗: {}", e);
+        tracing::warn!("[profile] featured 同期失敗: {}", e);
     }
 }
 
