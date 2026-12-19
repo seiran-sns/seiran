@@ -82,7 +82,7 @@ function PanelSection({ active, label, to, children }: PanelSectionProps) {
         className={styles.panelBody}
         aria-hidden={!active}
         onTransitionEnd={(e) => {
-          if (e.propertyName === "max-height" && !active) setMounted(false);
+          if (e.propertyName === "height" && !active) setMounted(false);
         }}
       >
         <div className={styles.panelBodyInner}>{mounted ? children : null}</div>

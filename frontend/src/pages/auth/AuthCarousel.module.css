@@ -193,17 +193,13 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* 全パネルとも同じ高さ（カルーセルとして揃って見えるように、コンテンツ量に関わらず固定）。
-   `max-height`だけではコンテンツが短いパネル（ログイン・サインアップ）がそこまで伸びず
-   高さが揃わなかったため（マイケル指摘）、`min-height`も同じ値にして強制的に揃える。
-   最も項目数が多い「Blueskyから転入」パネルが収まる高さを基準にしており、収まらない場合は
-   内部スクロールする。以前はmax-height:0→2400pxのような実コンテンツと大きく乖離した値を
-   トランジションさせており、実際の見た目の変化が終端の一瞬に集中して鈍く見える問題が
-   あったため、固定値のみを使う。 */
+/* 開いているパネルは固定の高さ（コンテンツ量に関わらず揃える。収まらなければ内部スクロール）、
+   閉じているパネルは0。高さそのものをトランジションさせるので、開くパネルと閉じるパネルが
+   同じ時間・同じ変化で並行して動き、カルーセル全体の高さは切り替え中も変わらない。 */
 .panelBody {
-  max-height: 0;
+  height: 0;
   overflow: hidden;
-  transition: max-height 0.2s ease;
+  transition: height 0.2s ease;
 }
 
 .panelActive .panelBody {
@@ -217,8 +213,7 @@
    - 横並び（>=880px）: formArea が 100vh でタイトルは横にあるので、タイトル分が無く余白だけ32px。 */
 .panelActive .panelBody {
   --avail: max(180px, calc(100vh - 184px - var(--panels, 3) * 58px));
-  max-height: min(680px, var(--avail));
-  min-height: min(680px, var(--avail));
+  height: min(680px, var(--avail));
 }
 
 @media (min-width: 880px) {
