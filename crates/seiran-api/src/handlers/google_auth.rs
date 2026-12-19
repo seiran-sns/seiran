@@ -7,8 +7,8 @@
 //! 画面遷移は次のとおり。ブラウザは Google から `callback` へ戻り、`callback` が結果に応じて
 //! フロントエンドの画面へリダイレクトする。トークンを URL に載せないため、ログイン完了・
 //! 新規登録の続きは一回限りの `ticket` で受け渡す。
-//! - ログイン: `/login/google?ticket=` → `login_finish` が通常ログインと同じ応答を返す。
-//! - 新規登録: `/register/google?ticket=` → ユーザー名を決めて `register` を呼ぶ。
+//! - ログイン: `/login?google_ticket=` → `login_finish` が通常ログインと同じ応答を返す。
+//! - 新規登録: `/signup/google?ticket=` → ユーザー名を決めて `register` を呼ぶ。
 //! - 紐付け: 設定画面へ戻る（`?google=linked` / `?google_error=`）。
 //!
 //! 二段階認証は課さない（Google 側の認証を信頼する）。
@@ -399,7 +399,7 @@ async fn finish_authorized_login(
     )
     .await
     .map_err(internal)?;
-    Ok(Redirect::to(&format!("/login/google?ticket={ticket}")))
+    Ok(Redirect::to(&format!("/login?google_ticket={ticket}")))
 }
 
 async fn begin_registration(
@@ -427,7 +427,7 @@ async fn begin_registration(
     )
     .await
     .map_err(internal)?;
-    Ok(Redirect::to(&format!("/register/google?ticket={ticket}")))
+    Ok(Redirect::to(&format!("/signup/google?ticket={ticket}")))
 }
 
 /// そのメールアドレスが、すでにだれかのユーザーのメールアドレス（転入中の確保を含む）か、

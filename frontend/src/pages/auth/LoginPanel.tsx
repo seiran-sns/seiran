@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage, isMigrationResume, isTotpRequired } from "../../api/client";
@@ -53,6 +53,24 @@ export default function LoginPanel() {
     const redirectTo = searchParams.get("redirect");
     navigate(redirectTo && redirectTo.startsWith("/") ? redirectTo : "/");
   }
+
+  // Google 認証でログインできたあとの戻り（コールバックが渡す一回限りのチケットを、通常のログインと
+  // 同じ応答に引き換える）。StrictMode の二重実行で2回引き換えない（2回目は消費済みで失敗する）。
+  const googleTicket = searchParams.get("google_ticket");
+  const googleStarted = useRef(false);
+  useEffect(() => {
+    if (!googleTicket || googleStarted.current) return;
+    googleStarted.current = true;
+    setLoading(true);
+    api.auth.google
+      .finishLogin(googleTicket)
+      .then((res) => finishLogin(res))
+      .catch((err) => {
+        setError(getErrorMessage(err));
+        setLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleTicket]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

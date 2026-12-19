@@ -45,8 +45,6 @@ const AppTokensSettingsPage = lazy(() => import("./pages/AppTokensSettingsPage")
 const AppPasswordsSettingsPage = lazy(() => import("./pages/AppPasswordsSettingsPage"));
 const Setup = lazy(() => import("./pages/Setup"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
-const GoogleLoginComplete = lazy(() => import("./pages/GoogleLoginComplete"));
-const GoogleRegister = lazy(() => import("./pages/GoogleRegister"));
 const VerifyEmailChange = lazy(() => import("./pages/VerifyEmailChange"));
 const TotpDisable = lazy(() => import("./pages/TotpDisable"));
 
@@ -372,22 +370,6 @@ function AppRoutes() {
           element={
             <RedirectIfAuthed>
               <AuthCarouselPage />
-            </RedirectIfAuthed>
-          }
-        />
-        <Route
-          path="/login/google"
-          element={
-            <RedirectIfAuthed>
-              <GoogleLoginComplete />
-            </RedirectIfAuthed>
-          }
-        />
-        <Route
-          path="/register/google"
-          element={
-            <RedirectIfAuthed>
-              <GoogleRegister />
             </RedirectIfAuthed>
           }
         />
