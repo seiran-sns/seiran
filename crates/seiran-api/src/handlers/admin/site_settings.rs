@@ -57,6 +57,11 @@ pub struct SiteSettingsResponse {
     // Cloudflare Turnstile（#223）: secret_key はレスポンスに含めず設定有無のみ返す
     pub turnstile_site_key: String,
     pub turnstile_secret_key_set: bool,
+    // Google 認証（OpenID Connect）: client_secret はレスポンスに含めず設定有無のみ返す。
+    // redirect_uri は Google 側の「承認済みのリダイレクト URI」に登録する値。
+    pub google_client_id: String,
+    pub google_client_secret_set: bool,
+    pub google_redirect_uri: String,
     // Cloudflare DNS（ハンドル検証 TXT）: api_token はレスポンスに含めず設定有無のみ返す
     pub cloudflare_api_token_set: bool,
     pub cloudflare_zone_id: String,
@@ -91,7 +96,8 @@ pub struct SiteSettingsResponse {
     pub registration_closed: String,
 }
 
-fn build_response(settings: &HashMap<String, String>) -> SiteSettingsResponse {
+fn build_response(state: &AppState, settings: &HashMap<String, String>) -> SiteSettingsResponse {
+    let google_redirect_uri = crate::handlers::google_auth::redirect_uri(state);
     SiteSettingsResponse {
         smtp_host: value(settings, "smtp_host"),
         smtp_port: value(settings, "smtp_port"),
@@ -120,6 +126,9 @@ fn build_response(settings: &HashMap<String, String>) -> SiteSettingsResponse {
         auth_ip_block_duration_hours: value(settings, "auth_ip_block_duration_hours"),
         turnstile_site_key: value(settings, "turnstile_site_key"),
         turnstile_secret_key_set: !value(settings, "turnstile_secret_key").is_empty(),
+        google_client_id: value(settings, "google_client_id"),
+        google_client_secret_set: !value(settings, "google_client_secret").is_empty(),
+        google_redirect_uri: google_redirect_uri.to_string(),
         cloudflare_api_token_set: !value(settings, "cloudflare_api_token").is_empty(),
         cloudflare_zone_id: value(settings, "cloudflare_zone_id"),
         password_reset_max_active: value(settings, "password_reset_max_active"),
@@ -381,6 +390,20 @@ const FIELDS: &[Field] = &[
         normalize: Normalize::None,
     },
     Field {
+        key: "google_client_id",
+        kind: Kind::Value,
+        default: "",
+        check: Check::None,
+        normalize: Normalize::Trim,
+    },
+    Field {
+        key: "google_client_secret",
+        kind: Kind::Secret,
+        default: "",
+        check: Check::None,
+        normalize: Normalize::Trim,
+    },
+    Field {
         key: "cloudflare_api_token",
         kind: Kind::Secret,
         default: "",
@@ -595,7 +618,7 @@ pub async fn get_site_settings(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
 
-    Ok(Json(build_response(&settings)))
+    Ok(Json(build_response(&state, &settings)))
 }
 
 fn normalize(field: &Field, v: String) -> String {
@@ -670,7 +693,7 @@ pub async fn update_site_settings(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))??;
 
-    Ok(Json(build_response(&settings)))
+    Ok(Json(build_response(&state, &settings)))
 }
 
 // ─── SMTP の接続確認・テスト送信 ───────────────────────────────────────────

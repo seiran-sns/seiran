@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
-import { api, getErrorMessage, type PasskeySummary } from "../api/client";
+import { api, getErrorMessage, type GoogleLinkStatus, type PasskeySummary } from "../api/client";
 import type { UserProfile } from "../api/types";
 import SettingsShell from "../components/settings/SettingsShell";
 import SwitchField from "../components/common/SwitchField";
@@ -10,6 +11,9 @@ import panel from "../components/common/Panel.module.css";
 import styles from "./AccountSettings.module.css";
 
 /** メインメニュー「設定」内のアカウント設定（#55）。DID確認・パスワード変更・退会（旧プロフィール編集画面から移動）。 */
+/** Google 連携の前のスクロール位置を、認証から戻ったときのために置いておく sessionStorage のキー。 */
+const GOOGLE_SCROLL_KEY = "seiran.accountSettings.googleScrollY";
+
 export default function AccountSettingsPage() {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
@@ -36,6 +40,47 @@ export default function AccountSettingsPage() {
   const [passkeyName, setPasskeyName] = useState("");
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState("");
+  const [google, setGoogle] = useState<GoogleLinkStatus | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  // 紐付けの結果（`/api/auth/google/callback` が `google` / `google_error` で渡す）。
+  const [searchParams] = useSearchParams();
+  const googleErrorCode = searchParams.get("google_error");
+  const [googleMessage, setGoogleMessage] = useState(
+    googleErrorCode
+      ? t(`errors:${googleErrorCode}`, { defaultValue: t("errors:UNKNOWN_WITH_CODE", { code: googleErrorCode }) })
+      : searchParams.get("google") === "linked"
+        ? t("account:accountSettings.googleLinkedNotice")
+        : "",
+  );
+  const googleMessageIsError = googleErrorCode !== null;
+
+  // Google 認証から戻ったとき、連携の前の位置までスクロールし直す（結果の表示が画面外になるのを防ぐ）。
+  // 他の節（二段階認証・パスキー）が非同期で読み込まれて高さが変わるので、読み込みのたびに合わせ直し、
+  // 一定時間たつか利用者が自分でスクロールしたらやめる。
+  const restoreScrollY = useRef<number | null>(null);
+  useEffect(() => {
+    if (searchParams.get("google") === null && searchParams.get("google_error") === null) return;
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(GOOGLE_SCROLL_KEY);
+      sessionStorage.removeItem(GOOGLE_SCROLL_KEY);
+    } catch {
+      // sessionStorage が使えないときは復元しない。
+    }
+    if (saved === null) return;
+    restoreScrollY.current = Number(saved);
+    const stop = () => {
+      restoreScrollY.current = null;
+    };
+    const timer = window.setTimeout(stop, 3000);
+    window.addEventListener("wheel", stop, { once: true });
+    window.addEventListener("touchmove", stop, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+    };
+  }, [searchParams]);
 
   // メールアドレス変更
   const [newEmail, setNewEmail] = useState("");
@@ -80,10 +125,15 @@ export default function AccountSettingsPage() {
       setTrustedDevices(st.trusted_devices);
     });
     api.account.passkeys.list().then((items) => !cancelled && setPasskeys(items));
+    api.account.google.status().then((status) => !cancelled && setGoogle(status)).catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [user]);
+
+  useEffect(() => {
+    if (restoreScrollY.current !== null) window.scrollTo(0, restoreScrollY.current);
+  }, [google, passkeys, totpEnabled, trustedDevices]);
 
   async function registerPasskey(e: FormEvent) {
     e.preventDefault();
@@ -97,6 +147,37 @@ export default function AccountSettingsPage() {
       setPasskeyError(getErrorMessage(err));
     } finally {
       setPasskeyBusy(false);
+    }
+  }
+
+  async function linkGoogle() {
+    setGoogleBusy(true);
+    setGoogleMessage("");
+    try {
+      const { url } = await api.account.google.start();
+      try {
+        sessionStorage.setItem(GOOGLE_SCROLL_KEY, String(window.scrollY));
+      } catch {
+        // 保存できなくても連携は進める。
+      }
+      window.location.assign(url);
+    } catch (err) {
+      setGoogleMessage(getErrorMessage(err));
+      setGoogleBusy(false);
+    }
+  }
+
+  async function unlinkGoogle() {
+    if (!confirm(t("account:accountSettings.googleUnlinkConfirm"))) return;
+    setGoogleBusy(true);
+    setGoogleMessage("");
+    try {
+      await api.account.google.unlink();
+      setGoogle((current) => (current ? { ...current, linked: false, email: null } : current));
+    } catch (err) {
+      setGoogleMessage(getErrorMessage(err));
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -475,6 +556,30 @@ export default function AccountSettingsPage() {
           </button>
         </form>
       </section>
+
+      {google?.enabled && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>{t("account:accountSettings.googleTitle")}</h3>
+          {googleMessage && (
+            <p className={googleMessageIsError ? styles.error : undefined} role="status">{googleMessage}</p>
+          )}
+          {google.linked ? (
+            <>
+              <p>{t("account:accountSettings.googleLinked", { email: google.email ?? "" })}</p>
+              <button className={styles.ghost} type="button" onClick={unlinkGoogle} disabled={googleBusy}>
+                {t("account:accountSettings.googleUnlink")}
+              </button>
+            </>
+          ) : (
+            <>
+              <p>{t("account:accountSettings.googleNotLinked")}</p>
+              <button className={styles.save} type="button" onClick={linkGoogle} disabled={googleBusy}>
+                {t("account:accountSettings.googleLink")}
+              </button>
+            </>
+          )}
+        </section>
+      )}
 
       {/* 退会（#29、旧プロフィール編集画面からこちらへ移動、#55） */}
       <div className={styles.dangerZone}>

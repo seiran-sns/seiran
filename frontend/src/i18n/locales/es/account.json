@@ -115,7 +115,14 @@
     "passkeyNameLabel": "Nombre de la clave de acceso",
     "passkeyAddButton": "Agregar clave de acceso",
     "passkeyDeleteButton": "Borrar",
-    "passkeyDeleteConfirm": "¿Eliminar esta clave de acceso?"
+    "passkeyDeleteConfirm": "¿Eliminar esta clave de acceso?",
+    "googleTitle": "Inicio de sesión con Google",
+    "googleLinked": "Vinculada: {{email}}",
+    "googleNotLinked": "No vinculada.",
+    "googleLink": "Vincular una cuenta de Google",
+    "googleUnlink": "Desvincular",
+    "googleUnlinkConfirm": "¿Desvincular la cuenta de Google?",
+    "googleLinkedNotice": "Cuenta de Google vinculada."
   },
   "verifyEmailChange": {
     "verifying": "Confirmando su cambio de correo electrónico...",

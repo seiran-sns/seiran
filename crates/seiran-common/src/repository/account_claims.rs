@@ -58,13 +58,28 @@ pub(crate) async fn insert_account_claims(
 }
 
 /// メールアドレスの変更。名簿の付け替えと `users.email` の更新を1トランザクションで行う。
-/// 新しいアドレスが他のアカウントか転入中のものなら何も変えずに `false`。
+/// 新しいアドレスが他のアカウントか転入中のもの、または他のユーザーに紐付いた外部
+/// プロバイダ側のメールアドレスなら何も変えずに `false`。
+///
+/// 外部プロバイダ側との重なりは DB の制約で表せない（`repository::oidc`）ため、
+/// SERIALIZABLE トランザクションで確かめ、直列化失敗はやり直す。
 pub async fn change_email(
     pool: &PgPool,
     user_id: i64,
     new_email: &str,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    crate::db::retry_on_serialization_failure(|| change_email_once(pool, user_id, new_email)).await
+}
+
+async fn change_email_once(
+    pool: &PgPool,
+    user_id: i64,
+    new_email: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = crate::db::begin_serializable(pool).await?;
+    if crate::repository::oidc::email_linked_to_other(&mut tx, new_email, Some(user_id)).await? {
+        return Ok(false);
+    }
     // 自分の行なら DO UPDATE で1行、他人（転入中を含む）の行なら WHERE が偽で0行になる。
     let claimed = sqlx::query(
         "INSERT INTO local_email_claims (email, user_id) VALUES ($1, $2)

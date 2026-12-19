@@ -44,7 +44,7 @@
 # フロントエンドのビルド成果物
 ^/(assets/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(js|css|woff2?|png|svg|webp)|twemoji/[0-9a-f-]+\.svg)$
 # SPA のページ（直接開く・再読み込みするとバックエンドが index.html を返す）
-^/(search|notifications|about|profile|messages(/(new|[0-9]+))?|login|register(/migrate)?|forgot-password|verify-email(-change)?|totp-disable|reset-password|oauth-connect|oauth-atproto|admin(/[a-z-]+)?|settings(/[a-z-]+)?|features(/[a-z-]+)?|lists/[0-9]+|(tags|connect|misskey-connect)/[^/]+)$
+^/(search|notifications|about|profile|messages(/(new|[0-9]+))?|login|register(/migrate)?|signup/google|forgot-password|verify-email(-change)?|totp-disable|reset-password|oauth-connect|oauth-atproto|admin(/[a-z-]+)?|settings(/[a-z-]+)?|features(/[a-z-]+)?|lists/[0-9]+|(tags|connect|misskey-connect)/[^/]+)$
 
 [subdomains]
 ^/\.well-known/atproto-did$

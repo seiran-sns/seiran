@@ -6,13 +6,17 @@ import ServerInfoDialog from "../../components/common/ServerInfoDialog";
 import FitText from "./FitText";
 import LoginPanel from "./LoginPanel";
 import RegisterPanel, { REGISTER_PANEL_INITIAL_STATE, RegisterPanelState } from "./RegisterPanel";
+import VerifyEmailPanel from "./VerifyEmailPanel";
+import GooglePanel from "./GooglePanel";
 import MigratePanel, { MIGRATE_PANEL_INITIAL_STATE, MigratePanelState } from "./MigratePanel";
 import { trimBlockBoundaryNewlines } from "../../utils/adminHtml";
 import styles from "./AuthCarousel.module.css";
 
-type PanelKey = "login" | "register" | "migrate";
+type PanelKey = "login" | "register" | "google" | "migrate";
 
 function panelFromPath(pathname: string): PanelKey {
+  if (pathname.startsWith("/signup/google")) return "google";
+  if (pathname.startsWith("/verify-email")) return "register";
   if (pathname.startsWith("/register/migrate")) return "migrate";
   if (pathname.startsWith("/register")) return "register";
   return "login";
@@ -80,7 +84,7 @@ function PanelSection({ active, label, to, children }: PanelSectionProps) {
         className={styles.panelBody}
         aria-hidden={!active}
         onTransitionEnd={(e) => {
-          if (e.propertyName === "max-height" && !active) setMounted(false);
+          if (e.propertyName === "height" && !active) setMounted(false);
         }}
       >
         <div className={styles.panelBodyInner}>{mounted ? children : null}</div>
@@ -103,7 +107,7 @@ export default function AuthCarouselPage() {
   const location = useLocation();
   const active = panelFromPath(location.pathname);
   const isWide = useIsWide();
-  const { titleHtml, descriptionHtml, loginBackgroundUrl, loginBackgroundType } = useSiteMeta();
+  const { titleHtml, descriptionHtml, loginBackgroundUrl, loginBackgroundType, googleLoginEnabled } = useSiteMeta();
   const [serverInfoOpen, setServerInfoOpen] = useState(false);
 
   const [registerState, setRegisterState] = useState<RegisterPanelState>(REGISTER_PANEL_INITIAL_STATE);
@@ -158,13 +162,22 @@ export default function AuthCarouselPage() {
           </div>
         </div>
 
-        <div className={styles.formArea}>
+        <div className={styles.formArea} style={{ "--panels": googleLoginEnabled ? 4 : 3 } as CSSProperties}>
           <PanelSection active={active === "login"} label={t("auth:carousel.loginLabel")} to="/login">
             <LoginPanel />
           </PanelSection>
           <PanelSection active={active === "register"} label={t("auth:carousel.registerLabel")} to="/register">
-            <RegisterPanel state={registerState} onChange={patchRegister} />
+            {location.pathname.startsWith("/verify-email") ? (
+              <VerifyEmailPanel />
+            ) : (
+              <RegisterPanel state={registerState} onChange={patchRegister} />
+            )}
           </PanelSection>
+          {googleLoginEnabled && (
+            <PanelSection active={active === "google"} label={t("auth:carousel.googleLabel")} to="/signup/google">
+              <GooglePanel />
+            </PanelSection>
+          )}
           <PanelSection active={active === "migrate"} label={t("auth:carousel.migrateLabel")} to="/register/migrate">
             <MigratePanel state={migrateState} onChange={patchMigrate} />
           </PanelSection>

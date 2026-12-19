@@ -120,3 +120,43 @@ pub fn is_serialization_failure(err: &sqlx::Error) -> bool {
             if matches!(db_err.code().as_deref(), Some("40001") | Some("40P01"))
     )
 }
+
+/// 直列化失敗のときにやり直す回数の上限。
+pub const MAX_SERIALIZATION_RETRIES: u32 = 5;
+
+/// SERIALIZABLE トランザクションを頭からやり直すヘルパー。`f` は呼び出しのたびに新しい
+/// トランザクションを開始して commit まで行うこと（このヘルパー自体はトランザクションを
+/// 持たない）。直列化失敗・デッドロック以外のエラーは即座に返す。
+pub async fn retry_on_serialization_failure<T, F, Fut>(mut f: F) -> Result<T, sqlx::Error>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, sqlx::Error>>,
+{
+    let mut attempt = 1;
+    loop {
+        match f().await {
+            Err(e) if is_serialization_failure(&e) && attempt < MAX_SERIALIZATION_RETRIES => {
+                tracing::warn!(
+                    "[db] 直列化失敗のためトランザクションをやり直します (attempt={}/{}): {}",
+                    attempt,
+                    MAX_SERIALIZATION_RETRIES,
+                    e
+                );
+                tokio::time::sleep(Duration::from_millis(20 * u64::from(attempt))).await;
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// SERIALIZABLE で始まるトランザクションを開く（分離レベルは最初の文で指定する）。
+pub async fn begin_serializable(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}

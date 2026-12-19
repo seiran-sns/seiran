@@ -179,7 +179,12 @@
     "operatorNameLabel": "Nom de l’opérateur",
     "operatorUrlLabel": "URL de l’opérateur",
     "contactEmailLabel": "Adresse e-mail de contact",
-    "aboutFieldsHint": "Tous facultatifs. Seuls les champs renseignés apparaissent dans « À propos de ce site » (/about). Le nom de l’opérateur et l’adresse e-mail sont aussi renvoyés comme informations sur l’opérateur par les API compatibles Misskey et Mastodon. L’URL de l’opérateur doit commencer par http:// ou https://."
+    "aboutFieldsHint": "Tous facultatifs. Seuls les champs renseignés apparaissent dans « À propos de ce site » (/about). Le nom de l’opérateur et l’adresse e-mail sont aussi renvoyés comme informations sur l’opérateur par les API compatibles Misskey et Mastodon. L’URL de l’opérateur doit commencer par http:// ou https://.",
+    "googleSectionTitle": "Connexion Google",
+    "googleClientIdLabel": "ID client",
+    "googleClientSecretLabel": "Secret client",
+    "googleRedirectUriLabel": "URI de redirection autorisé",
+    "googleHint": "Créez un client OAuth (application Web) dans la console Google Cloud et enregistrez l'URI de redirection ci-dessus. Lorsque les deux valeurs sont définies, « Se connecter avec Google » et « S'inscrire avec Google » apparaissent sur les écrans de connexion et d'inscription."
   },
   "storageProvidersPanel": {
     "title": "Stockage d'objets",

@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "Authorization not found",
   "EDIT_CONFLICT": "These settings seem to have been changed from another screen. Please reload the page",
   "EMAIL_SEND_FAILED": "Couldn't send the verification code email",
-  "EMAIL_2FA_NOT_ENABLED": "Two-factor authentication by email isn't turned on"
+  "EMAIL_2FA_NOT_ENABLED": "Two-factor authentication by email isn't turned on",
+  "GOOGLE_NOT_CONFIGURED": "Google sign-in is not configured",
+  "GOOGLE_STATE_INVALID": "The Google sign-in has expired. Please try again",
+  "GOOGLE_AUTH_FAILED": "Google sign-in failed",
+  "GOOGLE_AUTH_DENIED": "Google sign-in was cancelled",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "The email address of this Google account is not verified",
+  "GOOGLE_NOT_LINKED": "This Google account is not linked",
+  "GOOGLE_ALREADY_LINKED": "This Google account is already linked",
+  "GOOGLE_USER_ALREADY_LINKED": "You have already linked a Google account",
+  "GOOGLE_EMAIL_TAKEN": "The email address of this Google account is used by another user",
+  "GOOGLE_TICKET_INVALID": "This has expired. Please try again"
 }

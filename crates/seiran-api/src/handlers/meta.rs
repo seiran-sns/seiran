@@ -73,6 +73,9 @@ pub async fn api_meta(State(state): State<AppState>) -> impl IntoResponse {
         },
         "requireEmailVerification": require_email_verification,
         "turnstileSiteKey": get("turnstile_site_key"),
+        // Google 認証の client id / secret が揃っているか（ログイン・登録画面のボタン表示用）。
+        "googleLoginEnabled": !get("google_client_id").trim().is_empty()
+            && !get("google_client_secret").trim().is_empty(),
         "siteColor": get("site_color"),
         "siteIconUrl": get("site_icon_url"),
         "mediaProxyUrl": media_proxy_url,

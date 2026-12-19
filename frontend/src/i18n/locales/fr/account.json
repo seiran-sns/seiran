@@ -115,7 +115,14 @@
     "passkeyNameLabel": "Nom du mot de passe",
     "passkeyAddButton": "Ajouter un mot de passe",
     "passkeyDeleteButton": "Supprimer",
-    "passkeyDeleteConfirm": "Supprimer ce mot de passe ?"
+    "passkeyDeleteConfirm": "Supprimer ce mot de passe ?",
+    "googleTitle": "Connexion Google",
+    "googleLinked": "Associé : {{email}}",
+    "googleNotLinked": "Non associé.",
+    "googleLink": "Associer un compte Google",
+    "googleUnlink": "Dissocier",
+    "googleUnlinkConfirm": "Dissocier le compte Google ?",
+    "googleLinkedNotice": "Compte Google associé."
   },
   "verifyEmailChange": {
     "verifying": "Confirmation de votre changement d'e-mail...",

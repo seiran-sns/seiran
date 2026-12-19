@@ -4,6 +4,7 @@
 //! `submitting_plc`（`com.atproto.identity.submitPlcOperation`提出）を不可逆境界とし、
 //! 成否は`plc_submitted_at`の有無で判定する（ステータスenum自体は二重化しない）。
 
+use crate::repository::user::AccountCreateError;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -113,7 +114,7 @@ pub trait AtMigrationRepository: Send + Sync {
         id: i64,
         req: &NewMigrationRequest<'_>,
         now: DateTime<Utc>,
-    ) -> Result<(), sqlx::Error>;
+    ) -> Result<(), AccountCreateError>;
 
     async fn get(&self, id: i64) -> Result<Option<AtMigrationRequestRow>, sqlx::Error>;
 
@@ -231,14 +232,13 @@ const SELECT_COLUMNS: &str = "id, status::text, source_handle, source_pds_endpoi
      agreed_tos_text, input_wait_since, expired_at, repo_refetched_at, repo_refetch_attempts,
      repo_refetch_next_at, import_aborted_at";
 
-#[async_trait]
-impl AtMigrationRepository for PgAtMigrationRepository {
-    async fn create_request(
+impl PgAtMigrationRepository {
+    async fn create_request_once(
         &self,
         id: i64,
         req: &NewMigrationRequest<'_>,
         now: DateTime<Utc>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<Result<(), AccountCreateError>, sqlx::Error> {
         let NewMigrationRequest {
             request_token_hash,
             source_handle,
@@ -252,7 +252,7 @@ impl AtMigrationRepository for PgAtMigrationRepository {
             agreed_tos_text,
             language,
         } = *req;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_serializable(&self.pool).await?;
         sqlx::query(
             "INSERT INTO at_migration_requests
                 (id, status, request_token_hash, source_handle, source_pds_endpoint, source_did,
@@ -292,8 +292,26 @@ impl AtMigrationRepository for PgAtMigrationRepository {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+            if crate::repository::oidc::email_linked_to_other(&mut tx, email, None).await? {
+                return Ok(Err(AccountCreateError::EmailLinkedToOidc));
+            }
         }
-        tx.commit().await
+        tx.commit().await?;
+        Ok(Ok(()))
+    }
+}
+
+#[async_trait]
+impl AtMigrationRepository for PgAtMigrationRepository {
+    async fn create_request(
+        &self,
+        id: i64,
+        req: &NewMigrationRequest<'_>,
+        now: DateTime<Utc>,
+    ) -> Result<(), AccountCreateError> {
+        // 他ユーザーに紐付いた外部プロバイダ側のメールアドレスとの重なりは DB の制約で
+        // 表せない（`repository::oidc`）ため、SERIALIZABLE で確かめ、直列化失敗はやり直す。
+        crate::db::retry_on_serialization_failure(|| self.create_request_once(id, req, now)).await?
     }
 
     async fn get(&self, id: i64) -> Result<Option<AtMigrationRequestRow>, sqlx::Error> {

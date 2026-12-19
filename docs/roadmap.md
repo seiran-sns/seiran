@@ -65,6 +65,7 @@
 
 - [x] **TOTP二段階認証・複数パスキー（#65）** — `docs/architecture.md` 4節
 - [x] **メールによる二段階認証・このデバイスで二段階認証は不要** — TOTP とメールのコードを共通に受理（Web ログインと ATP `createSession`）、記憶したデバイスは二段階目を省く。`docs/architecture.md` 4節
+- [x] **Google 認証（ログイン・登録・紐付け）** — 各インスタンスの管理者が client id / secret を設定。Google で登録するとメール実在確認は不要。メールアドレスの衝突規則は SERIALIZABLE で強制。`docs/architecture.md` 4節・`docs/database.md`
 - [x] **メールアドレス変更（#59）** — `docs/database.md`
 - [x] **アプリトークン（#60）** — `docs/database.md`
 - [x] **アプリパスワード（Bluesky クライアント向け）** — 設定画面での発行・無効化、無効化したパスワードのセッション失効。`docs/protocols.md` 3節

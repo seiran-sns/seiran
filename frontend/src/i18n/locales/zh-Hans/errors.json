@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "找不到该授权",
   "EDIT_CONFLICT": "这些设置似乎已在其他界面中被更改。请重新加载页面",
   "EMAIL_SEND_FAILED": "无法发送验证码邮件",
-  "EMAIL_2FA_NOT_ENABLED": "未启用邮件二步验证"
+  "EMAIL_2FA_NOT_ENABLED": "未启用邮件二步验证",
+  "GOOGLE_NOT_CONFIGURED": "未设置 Google 认证",
+  "GOOGLE_STATE_INVALID": "Google 认证已过期，请重试",
+  "GOOGLE_AUTH_FAILED": "Google 认证失败",
+  "GOOGLE_AUTH_DENIED": "已取消 Google 认证",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "该 Google 账号的电子邮件地址未经验证",
+  "GOOGLE_NOT_LINKED": "该 Google 账号尚未关联",
+  "GOOGLE_ALREADY_LINKED": "该 Google 账号已被关联",
+  "GOOGLE_USER_ALREADY_LINKED": "您已关联了 Google 账号",
+  "GOOGLE_EMAIL_TAKEN": "该 Google 账号的电子邮件地址已被其他用户使用",
+  "GOOGLE_TICKET_INVALID": "已过期，请重试"
 }

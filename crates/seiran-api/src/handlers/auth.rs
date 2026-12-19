@@ -229,13 +229,21 @@ fn validate_registration_input(req: &RegisterRequest) -> Result<(), ApiError> {
     if req.username.is_empty() || req.password.len() < 8 {
         return Err(ApiError::BadRequest("INVALID_INPUT".into()));
     }
+    validate_username(&req.username)
+}
+
+/// ユーザー名の形式・予約語を検証する（パスワード登録と外部プロバイダ経由の登録で共通）。
+pub(crate) fn validate_username(username: &str) -> Result<(), ApiError> {
+    if username.is_empty() {
+        return Err(ApiError::BadRequest("INVALID_INPUT".into()));
+    }
     // ユーザー名はドメイン名の1ラベルとして成立する文字列に限る（ATPハンドルの
     // `{username}.{domain}` 組み立てに必要、かつ `.` の有無でローカルIDとATPハンドルを
     // 判別可能にするため）。`seiran_common::username` 参照。
-    if !seiran_common::is_valid_local_username(&req.username) {
+    if !seiran_common::is_valid_local_username(username) {
         return Err(ApiError::BadRequest("USERNAME_INVALID_FORMAT".into()));
     }
-    if seiran_common::is_reserved_username(&req.username) {
+    if seiran_common::is_reserved_username(username) {
         return Err(ApiError::BadRequest("USERNAME_RESERVED".into()));
     }
     Ok(())
@@ -348,7 +356,7 @@ pub(crate) async fn resolve_tos_agreement(
 /// メールアドレス・ユーザー名が未使用（転入中の確保を含む）であることを確認する
 /// （利用者向けの早期エラー用。同時登録の最終的な排他は`create_local_account`が名簿へ
 /// 入れるときの主キー制約が担う）。
-async fn ensure_account_available(
+pub(crate) async fn ensure_account_available(
     state: &AppState,
     email: &str,
     username: &str,
@@ -356,6 +364,9 @@ async fn ensure_account_available(
     let internal = |e: sqlx::Error| ApiError::Internal(e.to_string());
     if state.users.email_exists(email).await.map_err(internal)?
         || account_claims::email_claimed(&state.db, email)
+            .await
+            .map_err(internal)?
+        || seiran_common::repository::oidc::email_linked_to_other_user(&state.db, email, None)
             .await
             .map_err(internal)?
     {
@@ -376,7 +387,9 @@ async fn ensure_account_available(
     Ok(())
 }
 
-fn parse_birthday(birthday: Option<&str>) -> Result<Option<chrono::NaiveDate>, ApiError> {
+pub(crate) fn parse_birthday(
+    birthday: Option<&str>,
+) -> Result<Option<chrono::NaiveDate>, ApiError> {
     birthday
         .filter(|s| !s.is_empty())
         .map(|s| {
@@ -431,30 +444,67 @@ async fn register_account(
         ApiError::Internal("パスワード処理エラー".to_string())
     })?;
     let birth_date = parse_birthday(req.birthday.as_deref())?;
-    let did = prepare_did(state, &req.username, "register")?;
+    create_account_and_login(
+        state,
+        NewAccountRequest {
+            email: &email,
+            password_hash: Some(&password_hash),
+            username: &req.username,
+            birth_date,
+            agreed_tos_text: agreed_tos_text.as_deref(),
+            oidc: None,
+            log_tag: "register",
+        },
+    )
+    .await
+}
+
+/// `create_account_and_login` の入力。
+pub(crate) struct NewAccountRequest<'a> {
+    pub email: &'a str,
+    /// 外部プロバイダ経由の登録ではパスワードを持たない（`None`）。
+    pub password_hash: Option<&'a str>,
+    pub username: &'a str,
+    pub birth_date: Option<chrono::NaiveDate>,
+    pub agreed_tos_text: Option<&'a str>,
+    /// 外部プロバイダのアカウントを紐付けて作る場合の `(provider, subject)`。
+    pub oidc: Option<(&'a str, &'a str)>,
+    pub log_tag: &'a str,
+}
+
+/// 入力の検証を終えたローカルアカウントを作り、ログイン済みの応答を返す
+/// （パスワード登録と外部プロバイダ経由の登録で共通）。
+pub(crate) async fn create_account_and_login(
+    state: &AppState,
+    req: NewAccountRequest<'_>,
+) -> Result<AuthResponse, ApiError> {
+    let did = prepare_did(state, req.username, req.log_tag)?;
     let pending_did = did.as_ref().map(PreparedDid::as_new_pending);
 
     // users・actors・DNS TXT 登録完了待ちの行は1トランザクションで作る。
     let actor_id = generate_snowflake_id(chrono::Utc::now());
-    let user_id = seiran_common::repository::create_local_account(
+    let user_id = seiran_common::repository::create_account(
         &state.db,
-        &email,
-        &password_hash,
-        "user",
-        &NewLocalActor {
-            id: actor_id,
-            username: &req.username,
-            domain: &state.local_domain,
-            at_did: None,
-            at_signing_key_pem: None,
-            at_rotation_key_pem: None,
-            birth_date,
+        &seiran_common::repository::NewAccount {
+            email: req.email,
+            password_hash: req.password_hash,
+            role: "user",
+            actor: &NewLocalActor {
+                id: actor_id,
+                username: req.username,
+                domain: &state.local_domain,
+                at_did: None,
+                at_signing_key_pem: None,
+                at_rotation_key_pem: None,
+                birth_date: req.birth_date,
+            },
+            pending_did: pending_did.as_ref(),
+            agreed_tos_text: req.agreed_tos_text,
+            oidc: req.oidc,
         },
-        pending_did.as_ref(),
-        agreed_tos_text.as_deref(),
     )
     .await
-    .map_err(|e| account_creation_error(e, "register"))?;
+    .map_err(|e| account_creation_error(e, req.log_tag))?;
 
     // 1段進め（Cloudflare 未設定ならここで DID 確定まで終わる）、残りはバックグラウンドで進める。
     if did.is_some() && state.did_provisioner.advance(actor_id).await {
@@ -463,9 +513,9 @@ async fn register_account(
 
     let (token, _jti) = state
         .local_auth
-        .generate_token(user_id, &email)
+        .generate_token(user_id, req.email)
         .map_err(|e| {
-            tracing::error!("[register] JWT 生成失敗: {}", e);
+            tracing::error!("[{}] JWT 生成失敗: {}", req.log_tag, e);
             ApiError::Internal("トークン生成エラー".to_string())
         })?;
 
@@ -473,8 +523,8 @@ async fn register_account(
         token: token.clone(),
         user: UserInfo::new_account(
             user_id,
-            req.username,
-            email,
+            req.username.to_string(),
+            req.email.to_string(),
             "user",
             actor_id,
             Some(seiran_common::avatar::fallback_avatar_url(
@@ -488,7 +538,17 @@ async fn register_account(
 
 /// `create_local_account`の失敗を API エラーへ変換する（`register`・`setup`共通）。事前の
 /// 重複チェックをすり抜けた同時登録は一意制約違反として届くため、409 に変換する。
-pub(crate) fn account_creation_error(e: sqlx::Error, tag: &str) -> ApiError {
+pub(crate) fn account_creation_error(
+    e: impl Into<seiran_common::repository::AccountCreateError>,
+    tag: &str,
+) -> ApiError {
+    use seiran_common::repository::AccountCreateError;
+    let e = match e.into() {
+        AccountCreateError::EmailLinkedToOidc => {
+            return ApiError::Conflict("EMAIL_ALREADY_REGISTERED")
+        }
+        AccountCreateError::Db(e) => e,
+    };
     if let sqlx::Error::Database(db) = &e {
         match db.constraint() {
             Some("users_email_key") | Some(account_claims::EMAIL_CLAIM_CONSTRAINT) => {

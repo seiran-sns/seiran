@@ -179,7 +179,12 @@
     "operatorNameLabel": "Nombre del operador",
     "operatorUrlLabel": "URL del operador",
     "contactEmailLabel": "Correo de contacto",
-    "aboutFieldsHint": "Todos son opcionales. Solo se muestran en «Acerca de este sitio» (/about) los que configures. El nombre del operador y el correo también se devuelven como datos del operador en las API compatibles con Misskey y Mastodon. La URL del operador debe empezar por http:// o https://."
+    "aboutFieldsHint": "Todos son opcionales. Solo se muestran en «Acerca de este sitio» (/about) los que configures. El nombre del operador y el correo también se devuelven como datos del operador en las API compatibles con Misskey y Mastodon. La URL del operador debe empezar por http:// o https://.",
+    "googleSectionTitle": "Inicio de sesión con Google",
+    "googleClientIdLabel": "ID de cliente",
+    "googleClientSecretLabel": "Secreto de cliente",
+    "googleRedirectUriLabel": "URI de redirección autorizado",
+    "googleHint": "Cree un cliente OAuth (aplicación web) en Google Cloud Console y registre el URI de redirección indicado arriba. Si se configuran ambos, «Iniciar sesión con Google» y «Registrarse con Google» aparecen en las pantallas de inicio de sesión y de registro."
   },
   "storageProvidersPanel": {
     "title": "Almacenamiento de objetos",

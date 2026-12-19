@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "연동을 찾을 수 없습니다",
   "EDIT_CONFLICT": "다른 화면에서 변경된 것 같습니다. 페이지를 새로고침하세요",
   "EMAIL_SEND_FAILED": "확인 코드 메일을 보내지 못했습니다",
-  "EMAIL_2FA_NOT_ENABLED": "이메일 2단계 인증이 켜져 있지 않습니다"
+  "EMAIL_2FA_NOT_ENABLED": "이메일 2단계 인증이 켜져 있지 않습니다",
+  "GOOGLE_NOT_CONFIGURED": "Google 인증이 설정되어 있지 않습니다",
+  "GOOGLE_STATE_INVALID": "Google 인증의 유효 시간이 지났습니다. 다시 시도해 주세요",
+  "GOOGLE_AUTH_FAILED": "Google 인증에 실패했습니다",
+  "GOOGLE_AUTH_DENIED": "Google 인증이 취소되었습니다",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "Google 계정의 이메일 주소가 확인되지 않았습니다",
+  "GOOGLE_NOT_LINKED": "연동되지 않은 Google 계정입니다",
+  "GOOGLE_ALREADY_LINKED": "이미 연동된 Google 계정입니다",
+  "GOOGLE_USER_ALREADY_LINKED": "이미 Google 계정을 연동했습니다",
+  "GOOGLE_EMAIL_TAKEN": "이 Google 계정의 이메일 주소는 다른 사용자가 사용 중입니다",
+  "GOOGLE_TICKET_INVALID": "유효 시간이 지났습니다. 다시 시도해 주세요"
 }

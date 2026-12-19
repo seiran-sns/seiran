@@ -57,7 +57,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 24px 32px 0px;
+  padding: 16px 32px 0px;
 }
 
 @media (min-width: 880px) {
@@ -122,7 +122,7 @@
   width: 100%;
   max-width: 440px;
   margin: 0 auto;
-  padding: 32px 20px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -134,7 +134,7 @@
     max-width: 440px;
     height: 100vh;
     margin: 0;
-    padding: 48px 32px;
+    padding: 16px 32px;
     justify-content: center;
     /* `.content`をheight:100vhに固定したため、パネル開閉中に開くパネルと閉じるパネルが
        同時に高さを持つ瞬間があっても、この内側だけでスクロールさせて閉じ込める（外側の
@@ -157,11 +157,15 @@
   flex-shrink: 0;
 }
 
+/* 見出しは高さを固定する（開いているフォームの高さを、ウィンドウに収まるよう計算で決めるため）。 */
 .panelHeaderButton {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   width: 100%;
-  text-align: center;
-  padding: 16px;
+  height: 44px;
+  padding: 0 12px;
   background: none;
   border: none;
   color: var(--text);
@@ -176,32 +180,46 @@
 }
 
 .panelHeading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 44px;
   margin: 0;
-  padding: 16px;
-  text-align: center;
+  padding: 0 12px;
   font-size: 1.05rem;
   font-weight: 700;
   color: var(--accent);
   border-bottom: 1px solid var(--border);
 }
 
-/* 3パネルとも同じ高さ（カルーセルとして揃って見えるように、コンテンツ量に関わらず固定）。
-   `max-height`だけではコンテンツが短いパネル（ログイン・サインアップ）がそこまで伸びず
-   高さが揃わなかったため（マイケル指摘）、`min-height`も同じ値にして強制的に揃える。
-   最も項目数が多い「Blueskyから転入」パネルが収まる高さを基準にしており、収まらない場合は
-   内部スクロールする。以前はmax-height:0→2400pxのような実コンテンツと大きく乖離した値を
-   トランジションさせており、実際の見た目の変化が終端の一瞬に集中して鈍く見える問題が
-   あったため、固定値のみを使う。 */
+/* 開いているパネルは固定の高さ（コンテンツ量に関わらず揃える。収まらなければ内部スクロール）、
+   閉じているパネルは0。高さそのものをトランジションさせるので、開くパネルと閉じるパネルが
+   同じ時間・同じ変化で並行して動き、カルーセル全体の高さは切り替え中も変わらない。 */
 .panelBody {
-  max-height: 0;
+  height: 0;
   overflow: hidden;
-  transition: max-height 0.2s ease;
+  transition: height 0.2s ease;
 }
 
 .panelActive .panelBody {
-  max-height: 680px;
-  min-height: 680px;
   overflow-y: auto;
+}
+
+/* 開いているフォームの高さを、カルーセル全体（と縦積み時のサイトタイトル）がウィンドウに収まる値に
+   抑える。収まらない分は内部スクロール。`--panels` はパネルの数（AuthCarouselPage がインラインで渡す）。
+   - 縦積み（<880px）: ウィンドウの高さ − サイトタイトル（上余白16px＋文字サイズ上限72px×行間1.1≒96px）
+     − formArea の上下余白32px − サイトリンク56px − パネルごとの見出し44px＋枠2px＋隙間12px。
+   - 横並び（>=880px）: formArea が 100vh でタイトルは横にあるので、タイトル分が無く余白だけ32px。 */
+.panelActive .panelBody {
+  --avail: max(180px, calc(100vh - 184px - var(--panels, 3) * 58px));
+  height: min(680px, var(--avail));
+}
+
+@media (min-width: 880px) {
+  .panelActive .panelBody {
+    --avail: max(180px, calc(100vh - 88px - var(--panels, 3) * 58px));
+  }
 }
 
 .panelBodyInner {

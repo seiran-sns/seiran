@@ -115,7 +115,14 @@
     "passkeyNameLabel": "Passkey name",
     "passkeyAddButton": "Add passkey",
     "passkeyDeleteButton": "Delete",
-    "passkeyDeleteConfirm": "Delete this passkey?"
+    "passkeyDeleteConfirm": "Delete this passkey?",
+    "googleTitle": "Google sign-in",
+    "googleLinked": "Linked: {{email}}",
+    "googleNotLinked": "Not linked.",
+    "googleLink": "Link a Google account",
+    "googleUnlink": "Unlink",
+    "googleUnlinkConfirm": "Unlink the Google account?",
+    "googleLinkedNotice": "Google account linked."
   },
   "verifyEmailChange": {
     "verifying": "Confirming your email change...",

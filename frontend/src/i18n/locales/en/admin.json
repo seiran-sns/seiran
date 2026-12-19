@@ -196,7 +196,12 @@
     "operatorNameLabel": "Operator name",
     "operatorUrlLabel": "Operator URL",
     "contactEmailLabel": "Contact email address",
-    "aboutFieldsHint": "All optional. Only the ones you set are shown on “About this site” (/about). The operator name and email address are also returned as the operator details in the Misskey- and Mastodon-compatible APIs. The operator URL must start with http:// or https://."
+    "aboutFieldsHint": "All optional. Only the ones you set are shown on “About this site” (/about). The operator name and email address are also returned as the operator details in the Misskey- and Mastodon-compatible APIs. The operator URL must start with http:// or https://.",
+    "googleSectionTitle": "Google sign-in",
+    "googleClientIdLabel": "Client ID",
+    "googleClientSecretLabel": "Client secret",
+    "googleRedirectUriLabel": "Authorized redirect URI",
+    "googleHint": "Create an OAuth client (web application) in Google Cloud Console and register the redirect URI above. When both are set, \"Sign in with Google\" and \"Sign up with Google\" appear on the login and sign-up screens."
   },
   "storageProvidersPanel": {
     "title": "Object storage",

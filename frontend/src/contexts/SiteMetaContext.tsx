@@ -29,6 +29,8 @@ interface SiteMeta {
   accountLimitReached: boolean;
   /** 管理者が新規登録・転入の受付を停止している。 */
   registrationClosed: boolean;
+  /** 管理者が Google 認証を設定している（ログイン・登録画面に Google ボタンを出す）。 */
+  googleLoginEnabled: boolean;
   /** このサーバーのドメイン（`LocalDomain`）。ATP ハンドルの末尾（`@user.<domain>`）の表示に使う。 */
   localDomain: string;
 }
@@ -45,6 +47,7 @@ const EMPTY_SITE_META: SiteMeta = {
   loginBackgroundType: "",
   accountLimitReached: false,
   registrationClosed: false,
+  googleLoginEnabled: false,
   localDomain: "",
 };
 
@@ -129,6 +132,7 @@ export function SiteMetaProvider({ children }: { children: React.ReactNode }) {
           loginBackgroundType: m.loginBackgroundType ?? "",
           accountLimitReached: m.accountLimitReached ?? false,
           registrationClosed: m.registrationClosed ?? false,
+          googleLoginEnabled: m.googleLoginEnabled ?? false,
           localDomain: (m.uri ?? "").replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
         };
         setMeta(next);

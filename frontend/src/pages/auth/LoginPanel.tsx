@@ -1,10 +1,12 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage, isMigrationResume, isTotpRequired } from "../../api/client";
 import type { TotpRequiredResponse } from "../../api/types";
 import { useAuth } from "../../contexts/AuthContext";
 import { storeMigrationRequest } from "../migrationStorage";
+import { useToast } from "../../contexts/ToastContext";
+import GoogleButton from "../../components/auth/GoogleButton";
 import styles from "../Auth.module.css";
 
 /**
@@ -22,9 +24,14 @@ export default function LoginPanel() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
+  const { showInfo } = useToast();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  // Google 認証から戻ってきたときの失敗理由（`/api/auth/google/callback` が `google_error` で渡す）。
+  const googleErrorCode = searchParams.get("google_error");
+  const [error, setError] = useState(
+    googleErrorCode ? t(`errors:${googleErrorCode}`, { defaultValue: t("errors:UNKNOWN_WITH_CODE", { code: googleErrorCode }) }) : "",
+  );
   const [loading, setLoading] = useState(false);
   // 二段階認証が有効なユーザーの場合、パスワード検証後にこのstateへ切り替わり
   // 二段階目（コード入力）を表示する。
@@ -48,6 +55,29 @@ export default function LoginPanel() {
     const redirectTo = searchParams.get("redirect");
     navigate(redirectTo && redirectTo.startsWith("/") ? redirectTo : "/");
   }
+
+  // Google 認証でログインできたあとの戻り（コールバックが渡す一回限りのチケットを、通常のログインと
+  // 同じ応答に引き換える）。StrictMode の二重実行で2回引き換えない（2回目は消費済みで失敗する）。
+  const googleTicket = searchParams.get("google_ticket");
+  const googleNotice = searchParams.get("google_notice");
+  const googleStarted = useRef(false);
+  useEffect(() => {
+    if (!googleTicket || googleStarted.current) return;
+    googleStarted.current = true;
+    setLoading(true);
+    api.auth.google
+      .finishLogin(googleTicket)
+      .then((res) => {
+        // 登録のつもりで、すでに連携済みの Google アカウントを使ったとき（ログインとして扱われた）。
+        if (googleNotice === "ALREADY_LINKED") showInfo(t("auth:login.googleAlreadyLinked"));
+        finishLogin(res);
+      })
+      .catch((err) => {
+        setError(getErrorMessage(err));
+        setLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleTicket]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -264,6 +294,7 @@ export default function LoginPanel() {
         <button type="button" className={styles.button} disabled={loading || !window.PublicKeyCredential} onClick={handlePasskeyLogin}>
           {t("auth:login.passkeySubmit")}
         </button>
+        <GoogleButton purpose="login" disabled={loading} />
       </form>
       <p className={styles.link}>
         {t("auth:login.forgotPasswordPrefix")} <Link to="/forgot-password">{t("auth:login.forgotPasswordLink")}</Link>

@@ -130,5 +130,15 @@
   "OAUTH_SESSION_NOT_FOUND": "Autorisation introuvable",
   "EDIT_CONFLICT": "Ces paramètres semblent avoir été modifiés depuis un autre écran. Veuillez recharger la page",
   "EMAIL_SEND_FAILED": "Impossible d’envoyer l’e-mail contenant le code de vérification",
-  "EMAIL_2FA_NOT_ENABLED": "L’authentification à deux facteurs par e-mail n’est pas activée"
+  "EMAIL_2FA_NOT_ENABLED": "L’authentification à deux facteurs par e-mail n’est pas activée",
+  "GOOGLE_NOT_CONFIGURED": "La connexion Google n'est pas configurée",
+  "GOOGLE_STATE_INVALID": "La connexion Google a expiré. Veuillez réessayer",
+  "GOOGLE_AUTH_FAILED": "Échec de la connexion Google",
+  "GOOGLE_AUTH_DENIED": "La connexion Google a été annulée",
+  "GOOGLE_EMAIL_NOT_VERIFIED": "L'adresse e-mail de ce compte Google n'est pas vérifiée",
+  "GOOGLE_NOT_LINKED": "Ce compte Google n'est pas associé",
+  "GOOGLE_ALREADY_LINKED": "Ce compte Google est déjà associé",
+  "GOOGLE_USER_ALREADY_LINKED": "Vous avez déjà associé un compte Google",
+  "GOOGLE_EMAIL_TAKEN": "L'adresse e-mail de ce compte Google est utilisée par un autre utilisateur",
+  "GOOGLE_TICKET_INVALID": "Ceci a expiré. Veuillez réessayer"
 }

@@ -115,7 +115,14 @@
     "passkeyNameLabel": "패스키 이름",
     "passkeyAddButton": "패스키 추가",
     "passkeyDeleteButton": "삭제",
-    "passkeyDeleteConfirm": "이 패스키를 삭제하시겠습니까?"
+    "passkeyDeleteConfirm": "이 패스키를 삭제하시겠습니까?",
+    "googleTitle": "Google 인증",
+    "googleLinked": "연동 중: {{email}}",
+    "googleNotLinked": "연동되어 있지 않습니다.",
+    "googleLink": "Google 계정 연동",
+    "googleUnlink": "연동 해제",
+    "googleUnlinkConfirm": "Google 인증 연동을 해제할까요?",
+    "googleLinkedNotice": "Google 계정을 연동했습니다."
   },
   "verifyEmailChange": {
     "verifying": "이메일 변경 확인 중...",

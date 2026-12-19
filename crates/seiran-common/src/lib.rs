@@ -10,6 +10,7 @@ pub mod db;
 pub mod denied_host;
 pub mod did_provision;
 pub mod edit_diff;
+pub mod email_norm;
 pub mod emoji_map;
 pub mod event_bus;
 pub mod fedi_content_warning;

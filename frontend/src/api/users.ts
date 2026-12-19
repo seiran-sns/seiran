@@ -1,6 +1,6 @@
 import { cursorParams, mailLanguage, request } from "./core";
 import type { Edit } from "../lib/editDiff";
-import type { ActorSuggestion, AlsoKnownAsItem, BlueskyPrivacy, FollowListItem, MutedOrBlockedActor, PasskeySummary, ProfileField, ProfileFeedItem, RawNote, RawProfileFeedItem, RemoteFollowSummaryResponse, UserProfile } from "./types";
+import type { ActorSuggestion, AlsoKnownAsItem, BlueskyPrivacy, FollowListItem, GoogleLinkStatus, MutedOrBlockedActor, PasskeySummary, ProfileField, ProfileFeedItem, RawNote, RawProfileFeedItem, RemoteFollowSummaryResponse, UserProfile } from "./types";
 import { normalizeNote, normalizeProfileFeedItem } from "./types";
 import { credentialJson, registrationOptions } from "./webauthn";
 import type { RegistrationOptionsJson, WebAuthnEnvelope } from "./webauthn";
@@ -359,6 +359,18 @@ export const account = {
       return request<void>("POST", "/account/totp/disable", {
         current_password: currentPassword,
       });
+    },
+  },
+  google: {
+    status() {
+      return request<GoogleLinkStatus>("GET", "/account/google");
+    },
+    /** 紐付け用の Google 認可画面の URL を取得する（呼び出し側が遷移する）。 */
+    start() {
+      return request<{ url: string }>("POST", "/account/google/start");
+    },
+    unlink() {
+      return request<void>("DELETE", "/account/google");
     },
   },
   passkeys: {

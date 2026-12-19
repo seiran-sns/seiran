@@ -56,6 +56,7 @@ ID の採番は2系統:
 | `user_totp` / `user_totp_recovery_codes` / `totp_disable_requests` | TOTP |
 | `user_trusted_devices` | 「このデバイスで二段階認証は不要」で二段階認証を省くデバイス |
 | `user_passkeys` / `passkey_challenges` | パスキー |
+| `user_oidc_links` / `oidc_flows` | 外部 OpenID Connect プロバイダ（Google）との紐付け、認可フローの一時状態 |
 | `app_tokens` | MiAuth/Mastodon OAuth/設定画面で発行したアプリトークン |
 | `oauth_apps` / `oauth_authorization_codes` | Mastodon 互換 OAuth・Misskey 旧来 app 認証フロー共用のクライアント登録・認可コード |
 | `misskey_auth_sessions` | Misskey 旧来 app 認証フロー（`auth/session/generate`〜`userkey`）の認可セッション |
@@ -345,11 +346,17 @@ Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本�
 ### `atp_preferences`
 `getPreferences`/`putPreferences` の不透明な配列（JSONB）を `actor_id` ごとに1行（全置換）。中身は解釈せず、`users` とも同期しない。
 
+### 外部 OIDC プロバイダの紐付け（`user_oidc_links` / `oidc_flows`）
+- `user_oidc_links`: 主キー `(user_id, provider)`（1ユーザーにつきプロバイダごとに1つまで）。`provider` は現状 `google` のみ。`(provider, subject)` は UNIQUE（`subject` は OIDC の `sub`。紐付けのキーで、メールアドレスはキーにしない）。`email` はプロバイダが最後に返したメールアドレスを `email_norm::normalize`（小文字化・`googlemail.com`→`gmail.com`）した値で、ユーザーのメールアドレスとの衝突判定にだけ使う。ログインのたびに最新値で更新する。退会時（`withdraw_local_actor`）に、そのユーザーの行を削除する（退会済みユーザーが紐付けていた Google アカウントを、別のユーザーが紐付けられるようにする）。
+- **`email` には UNIQUE を付けない**。ログイン時の更新はユーザーのメールアドレスと重なっても拒否しない（すでに重なった事実を反映し、困ったアドレスのユーザーが別のアドレスへ変えたあとで戻るのを防ぐ）ので、DB の制約では一意性を表せない。「ユーザーのメールアドレス（`local_email_claims`）と、他ユーザーに紐付いた `user_oidc_links.email` は重ならない」という規則は、書き込む側が SERIALIZABLE トランザクションで互いの表を読んでから書き、直列化失敗（40001/40P01）を `db::retry_on_serialization_failure` でやり直して守る。対象は通常登録・Google 経由の登録（`create_account`）、DID 転入の確保（`create_request`）、メールアドレス変更（`account_claims::change_email`）、紐付け（`oidc::link`）。ログイン時の更新（`touch_login`）だけは規則の対象外。
+- `oidc_flows`: 認可リクエスト（`authorize`: state・nonce・PKCE の `code_verifier`、10分）と、コールバック後にフロントエンドへ渡す一回限りのチケット（`login_ticket` 5分、`register_ticket` 15分。ユーザー名を決める間持つ）。`DELETE ... RETURNING` で一度だけ消費する（`register_ticket` は画面表示のため `peek` で読み、アカウントを作れたあとで消費する）。
+- Google で登録したアカウントは `users.password_hash` が NULL（パスワードでのログイン不可。パスワードリセットで設定できる）。
+
 ### ユーザー名・メールアドレスの名簿（`local_username_claims` / `local_email_claims`）
 ローカルアカウントのユーザー名とメールアドレスの重複を判定する唯一の場所。通常登録（`create_local_account`）と DID 転入（`start`）の両方が、使い始める時点でここへ INSERT し、重複は主キー違反で決まる（`users`/`actors` と転入リクエストをアプリ側で突き合わせると、READ COMMITTED では同時登録をすり抜ける）。実装は `repository::account_claims`。
 
 - `local_username_claims`: 主キー `username_lower`（小文字。大文字小文字違いも同じ名前とみなす）。`actor_id` はアカウントができていればそのアクター、`migration_request_id` は転入が確保した名前ならその転入。転入中は `actor_id` が NULL。退会済みのアカウントの名前も残す（名前を再利用させない）。
-- `local_email_claims`: 主キー `email`（`users.email` と同じ表記のまま）。`user_id`・`migration_request_id` は上と同じ意味。メールアドレスの変更は名簿の付け替えと `users.email` の更新を1トランザクションで行う。
+- `local_email_claims`: 主キー `email`（`users.email` と同じ表記のまま）。メールアドレスの一意性はこの主キーが担い、`users.email` に UNIQUE は無い（退会済みの行はアドレスをそのまま残すため）。退会時にそのユーザーの行を削除し、退会済みユーザーのメールアドレスはほかのユーザーが使える（ユーザー名の名簿は残す）。`users` を `email` で引くクエリは退会済みを除く。`user_id`・`migration_request_id` は上と同じ意味。メールアドレスの変更は名簿の付け替えと `users.email` の更新を1トランザクションで行う。
 - 消えるのは、転入が打ち切られたとき（`actor_id`/`user_id` が NULL の行だけ）。違反時の制約名（`local_username_claims_pkey`/`local_email_claims_pkey`）を `USERNAME_TAKEN`/`EMAIL_ALREADY_REGISTERED` に変換する。
 
 ### 既存DID転入（`at_migration_requests` / `at_migration_records` / `at_migration_blobs`）
