@@ -988,6 +988,7 @@ impl PostRepository for PgPostRepository {
                AND p.visibility NOT IN ('unlisted', 'followers_only')
                AND ($1::bigint IS NULL OR p.actor_id = $1 OR NOT actor_is_hidden_for_viewer($1, p.actor_id))
                AND ($1::bigint IS NULL OR NOT ((p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL) AND repost_is_muted_for_viewer($1, p.actor_id)))
+               AND ($1::bigint IS NULL OR ", crate::repost_target_not_hidden_sql!("$1"), ")
                AND post_is_visible_to($1, p.actor_id, p.visibility::text, p.id, $5)
              ORDER BY p.id DESC LIMIT $4"),
         )
@@ -1016,6 +1017,7 @@ impl PostRepository for PgPostRepository {
                AND p.visibility <> 'direct'
                AND (p.actor_id = $1 OR NOT actor_is_hidden_for_viewer($1, p.actor_id))
                AND NOT ((p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL) AND repost_is_muted_for_viewer($1, p.actor_id))
+               AND ", crate::repost_target_not_hidden_sql!("$1"), "
              ORDER BY p.id DESC LIMIT $4"),
         )
         .bind(viewer_actor_id)
@@ -1046,7 +1048,7 @@ impl PostRepository for PgPostRepository {
             since_id,
         };
         let mut ids = super::feed::feed_candidate_ids(&self.pool, source, page).await?;
-        let local_ids: Vec<i64> = sqlx::query_scalar(
+        let local_ids: Vec<i64> = sqlx::query_scalar(concat!(
             "SELECT p.id
              FROM posts p
              WHERE p.is_local = true AND p.deleted_at IS NULL
@@ -1055,9 +1057,12 @@ impl PostRepository for PgPostRepository {
                AND (p.visibility != 'unlisted' OR p.actor_id = $1)
                AND (p.actor_id = $1 OR NOT actor_is_hidden_for_viewer($1, p.actor_id))
                AND NOT ((p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL) AND repost_is_muted_for_viewer($1, p.actor_id))
+               AND ",
+            crate::repost_target_not_hidden_sql!("$1"),
+            "
                AND post_is_visible_to($1, p.actor_id, p.visibility::text, p.id, $5)
-             ORDER BY p.id DESC LIMIT $4",
-        )
+             ORDER BY p.id DESC LIMIT $4"
+        ))
         .bind(actor_id)
         .bind(until_id)
         .bind(since_id)
@@ -1092,6 +1097,7 @@ impl PostRepository for PgPostRepository {
                AND NOT actor_is_kept_off_public_feeds(p.actor_id)
                AND ($1::bigint IS NULL OR p.actor_id = $1 OR NOT actor_is_hidden_for_viewer($1, p.actor_id))
                AND ($1::bigint IS NULL OR NOT ((p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL) AND repost_is_muted_for_viewer($1, p.actor_id)))
+               AND ($1::bigint IS NULL OR ", crate::repost_target_not_hidden_sql!("$1"), ")
                AND post_is_visible_to($1, p.actor_id, p.visibility::text, p.id, $5)
              ORDER BY p.id DESC LIMIT $4"),
         )

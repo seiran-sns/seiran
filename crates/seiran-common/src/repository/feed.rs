@@ -99,7 +99,23 @@ macro_rules! actor_not_hidden_sql {
     };
 }
 
-/// フォロー中経由の候補に課す条件（可視性・リプライ先フォロー・リポストミュート）。
+/// リポストなら、リポスト元の投稿者が閲覧者から非表示（`actor_is_hidden_for_viewer`）でないこと。
+/// 非リポストと、元投稿が未取り込み（`repost_of_ap_uri` だけ）で投稿者が分からないリポストは通す。
+/// これが無いと、ミュート・ブロックした相手の投稿がフォロー中の人のリポスト経由でタイムラインに出る。
+/// 関数版は無く、結合テストは `actor_is_hidden_for_viewer` を使った同じ形の式と突き合わせる。
+#[macro_export]
+macro_rules! repost_target_not_hidden_sql {
+    ($viewer:literal) => {
+        concat!(
+            "NOT EXISTS (SELECT 1 FROM posts rop WHERE rop.id = p.repost_of_post_id AND NOT ",
+            $crate::actor_not_hidden_sql!($viewer, "rop.actor_id"),
+            ")"
+        )
+    };
+}
+
+/// フォロー中経由の候補に課す条件（可視性・リプライ先フォロー・リポストミュート・
+/// リポスト元の投稿者）。
 /// 閲覧者は `$1`、`exclude_direct` は `$5`。
 macro_rules! following_post_filter_sql {
     () => {
@@ -108,7 +124,9 @@ macro_rules! following_post_filter_sql {
             " AND ",
             crate::reply_target_followed_sql!("$1"),
             " AND ",
-            crate::repost_not_muted_sql!("$1")
+            crate::repost_not_muted_sql!("$1"),
+            " AND ",
+            crate::repost_target_not_hidden_sql!("$1")
         )
     };
 }
@@ -126,7 +144,7 @@ const WINDOW_HOURS: [i64; 3] = [1, 24, 168];
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum FeedSource {
     /// 閲覧者自身と、閲覧者が accepted でフォロー中のアクター（非表示アクターを除く）。
-    /// 投稿には可視性・リプライ先フォロー・リポストミュートの条件を課す。
+    /// 投稿には可視性・リプライ先フォロー・リポストミュート・リポスト元の投稿者の条件を課す。
     Following {
         viewer_actor_id: i64,
         exclude_direct: bool,

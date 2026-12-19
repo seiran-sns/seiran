@@ -124,6 +124,9 @@
     "referencePendingNotice": "Not imported yet",
     "referenceGoneNotice": "Reference not found",
     "referenceImportButton": "Import",
+    "mutedPostButton": "Post from a muted user",
+    "blockingPostButton": "Post from a blocked user",
+    "blockedByPostButton": "Post from a user who blocked you",
     "referenceImporting": "Importing…"
   },
   "noteList": {

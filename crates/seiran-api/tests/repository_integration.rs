@@ -1244,3 +1244,85 @@ async fn scheduled_post_update_if_revision_rejects_stale_revision() {
     assert_eq!(current.request["text"], "b");
     assert_eq!(current.revision, updated.revision);
 }
+
+/// フォロー中の人がミュート相手の投稿をリポストしても、ホーム・ソーシャル・ローカル・
+/// グローバルのどのタイムラインにも出ない。ミュートしていない閲覧者には出る。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn reposts_of_muted_authors_posts_are_hidden_from_timelines() {
+    let pool = test_db_pool().await;
+    let posts = PgPostRepository::new(pool.clone());
+    let follows = PgFollowRepository::new(pool.clone());
+    let viewer = create_fixture_local_actor(&pool, "rmviewer").await;
+    let other_viewer = create_fixture_local_actor(&pool, "rmother").await;
+    let reposter = create_fixture_local_actor(&pool, "rmreposter").await;
+    let muted = create_fixture_local_actor(&pool, "rmmuted").await;
+    for v in [viewer, other_viewer] {
+        follows.insert_accepted(v, reposter).await.unwrap();
+    }
+    sqlx::query("INSERT INTO mutes (muter_actor_id, muted_actor_id) VALUES ($1, $2)")
+        .bind(viewer)
+        .bind(muted)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let original = create_fixture_post(
+        &pool,
+        muted,
+        FixturePost {
+            body: "ミュート相手の投稿",
+            ..FixturePost::default()
+        },
+    )
+    .await;
+    let repost = create_fixture_post(
+        &pool,
+        reposter,
+        FixturePost {
+            body: "",
+            ..FixturePost::default()
+        },
+    )
+    .await;
+    sqlx::query("UPDATE posts SET repost_of_post_id = $2 WHERE id = $1")
+        .bind(repost)
+        .bind(original)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for (who, expected) in [(viewer, false), (other_viewer, true)] {
+        let home = posts
+            .home_timeline(who, 50, None, None, false)
+            .await
+            .unwrap();
+        assert_eq!(ids(&home).contains(&repost), expected, "home viewer={who}");
+        let social = posts
+            .social_timeline(who, 50, None, None, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&social).contains(&repost),
+            expected,
+            "social viewer={who}"
+        );
+        let local = posts
+            .local_timeline(Some(who), 50, None, None, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&local).contains(&repost),
+            expected,
+            "local viewer={who}"
+        );
+        let global = posts
+            .global_timeline(Some(who), 50, None, None, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&global).contains(&repost),
+            expected,
+            "global viewer={who}"
+        );
+    }
+}

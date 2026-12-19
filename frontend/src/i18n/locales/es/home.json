@@ -117,6 +117,9 @@
     "referencePendingNotice": "Aún no importado",
     "referenceGoneNotice": "No se encontró la referencia",
     "referenceImportButton": "Importar",
+    "mutedPostButton": "Publicación de un usuario silenciado",
+    "blockingPostButton": "Publicación de un usuario bloqueado",
+    "blockedByPostButton": "Publicación de un usuario que te ha bloqueado",
     "referenceImporting": "Importando…",
     "bridgeConfirmModal": {
       "title": "Esta es una publicación puenteada",

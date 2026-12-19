@@ -124,6 +124,9 @@
     "referencePendingNotice": "まだ取り込まれていません",
     "referenceGoneNotice": "参照先が見つかりませんでした",
     "referenceImportButton": "取り込む",
+    "mutedPostButton": "ミュート中ユーザーのポスト",
+    "blockingPostButton": "ブロック中ユーザーのポスト",
+    "blockedByPostButton": "あなたをブロックしているユーザーのポスト",
     "referenceImporting": "取り込み中…"
   },
   "noteList": {

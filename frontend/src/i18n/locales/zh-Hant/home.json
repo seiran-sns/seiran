@@ -117,6 +117,9 @@
     "referencePendingNotice": "尚未匯入",
     "referenceGoneNotice": "找不到參照對象",
     "referenceImportButton": "匯入",
+    "mutedPostButton": "已靜音使用者的貼文",
+    "blockingPostButton": "已封鎖使用者的貼文",
+    "blockedByPostButton": "封鎖了你的使用者的貼文",
     "referenceImporting": "匯入中…",
     "bridgeConfirmModal": {
       "title": "這是一則橋接貼文",

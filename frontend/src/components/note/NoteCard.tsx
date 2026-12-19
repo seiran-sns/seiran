@@ -21,6 +21,7 @@ import { setPollState, usePollState } from "../../stores/pollVoteStore";
 import { useLinkCards } from "../../stores/linkCardStore";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
+import HiddenPostGate from "./HiddenPostGate";
 import Avatar from "./Avatar";
 import EmojiText from "./EmojiText";
 import ContentWarningText from "./ContentWarningText";
@@ -686,7 +687,12 @@ function PostContent({
                   </div>
                 )}
                 {(note.quote || resolvedQuote) && (
-                  <QuoteCard note={resolvedQuote ?? note.quote!} />
+                  <HiddenPostGate
+                    post={resolvedQuote ?? note.quote!}
+                    wrapClassName={styles.pendingQuoteWrap}
+                  >
+                    <QuoteCard note={resolvedQuote ?? note.quote!} />
+                  </HiddenPostGate>
                 )}
                 {!note.quote && !resolvedQuote && note.quoteStatus && (
                   <div className={styles.pendingQuoteWrap}>
@@ -896,20 +902,23 @@ export default function NoteCard({
     return (
       <article className={`${styles.card} ${sizeClass}`}>
         <RepostRail note={note} />
-        <PostContent
-          note={effectiveRenote}
-          // 元投稿は常にリポストラッパー自身(note)とは別ページのため、
-          // 親から渡されたlinkToDetail（詳細ページ自身が自分自身へのリンクを消すためのフラグ）
-          // を伝播させず、常にリンクを有効にする。
-          linkToDetail
-          large={large}
-          small={small}
-          onUnreposted={() => setHidden(true)}
-          onDeleted={() => setHidden(true)}
-          forceOpenCw={forceOpenCw}
-          onReplyIndicatorClick={onReplyIndicatorClick}
-          viaRepost={note}
-        />
+        {/* ミュート・ブロック相手の投稿のリポストはタイムラインには来ないが、リポストした人のプロフィールには出る。 */}
+        <HiddenPostGate post={effectiveRenote} wrapClassName={styles.pendingQuoteWrap}>
+          <PostContent
+            note={effectiveRenote}
+            // 元投稿は常にリポストラッパー自身(note)とは別ページのため、
+            // 親から渡されたlinkToDetail（詳細ページ自身が自分自身へのリンクを消すためのフラグ）
+            // を伝播させず、常にリンクを有効にする。
+            linkToDetail
+            large={large}
+            small={small}
+            onUnreposted={() => setHidden(true)}
+            onDeleted={() => setHidden(true)}
+            forceOpenCw={forceOpenCw}
+            onReplyIndicatorClick={onReplyIndicatorClick}
+            viaRepost={note}
+          />
+        </HiddenPostGate>
       </article>
     );
   }
