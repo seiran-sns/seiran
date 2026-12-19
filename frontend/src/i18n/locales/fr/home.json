@@ -117,7 +117,7 @@
     "referencePendingNotice": "Pas encore importé",
     "referenceGoneNotice": "Référence introuvable",
     "referenceImportButton": "Importer",
-    "mutedQuoteButton": "Publication d’un utilisateur en sourdine",
+    "mutedPostButton": "Publication d’un utilisateur en sourdine",
     "referenceImporting": "Importation…",
     "bridgeConfirmModal": {
       "title": "Ceci est un post relayé (bridge)",

@@ -117,7 +117,7 @@
     "referencePendingNotice": "尚未导入",
     "referenceGoneNotice": "找不到引用对象",
     "referenceImportButton": "导入",
-    "mutedQuoteButton": "已静音用户的帖子",
+    "mutedPostButton": "已静音用户的帖子",
     "referenceImporting": "导入中…",
     "bridgeConfirmModal": {
       "title": "这是一条桥接帖子",
