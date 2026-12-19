@@ -308,6 +308,12 @@
   opacity: 0.6;
 }
 
+.permalinkCopyIcon {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
+}
+
 .permalinkCopy:hover,
 .permalinkCopy:focus-visible {
   opacity: 1;
