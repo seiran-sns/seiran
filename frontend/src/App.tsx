@@ -360,6 +360,14 @@ function AppRoutes() {
           }
         />
         <Route
+          path="/signup/google"
+          element={
+            <RedirectIfAuthed>
+              <AuthCarouselPage />
+            </RedirectIfAuthed>
+          }
+        />
+        <Route
           path="/forgot-password"
           element={
             <RedirectIfAuthed>

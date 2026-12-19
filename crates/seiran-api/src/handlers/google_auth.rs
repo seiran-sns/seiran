@@ -206,7 +206,7 @@ pub async fn callback(
 
 fn redirect_error(purpose: &str, code: &str) -> Redirect {
     let path = match purpose {
-        PURPOSE_REGISTER => "/register",
+        PURPOSE_REGISTER => "/signup/google",
         PURPOSE_LINK => "/settings/account",
         _ => "/login",
     };

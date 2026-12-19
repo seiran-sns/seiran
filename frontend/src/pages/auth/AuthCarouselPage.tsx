@@ -6,13 +6,15 @@ import ServerInfoDialog from "../../components/common/ServerInfoDialog";
 import FitText from "./FitText";
 import LoginPanel from "./LoginPanel";
 import RegisterPanel, { REGISTER_PANEL_INITIAL_STATE, RegisterPanelState } from "./RegisterPanel";
+import GooglePanel from "./GooglePanel";
 import MigratePanel, { MIGRATE_PANEL_INITIAL_STATE, MigratePanelState } from "./MigratePanel";
 import { trimBlockBoundaryNewlines } from "../../utils/adminHtml";
 import styles from "./AuthCarousel.module.css";
 
-type PanelKey = "login" | "register" | "migrate";
+type PanelKey = "login" | "register" | "google" | "migrate";
 
 function panelFromPath(pathname: string): PanelKey {
+  if (pathname.startsWith("/signup/google")) return "google";
   if (pathname.startsWith("/register/migrate")) return "migrate";
   if (pathname.startsWith("/register")) return "register";
   return "login";
@@ -103,7 +105,7 @@ export default function AuthCarouselPage() {
   const location = useLocation();
   const active = panelFromPath(location.pathname);
   const isWide = useIsWide();
-  const { titleHtml, descriptionHtml, loginBackgroundUrl, loginBackgroundType } = useSiteMeta();
+  const { titleHtml, descriptionHtml, loginBackgroundUrl, loginBackgroundType, googleLoginEnabled } = useSiteMeta();
   const [serverInfoOpen, setServerInfoOpen] = useState(false);
 
   const [registerState, setRegisterState] = useState<RegisterPanelState>(REGISTER_PANEL_INITIAL_STATE);
@@ -165,6 +167,11 @@ export default function AuthCarouselPage() {
           <PanelSection active={active === "register"} label={t("auth:carousel.registerLabel")} to="/register">
             <RegisterPanel state={registerState} onChange={patchRegister} />
           </PanelSection>
+          {googleLoginEnabled && (
+            <PanelSection active={active === "google"} label={t("auth:carousel.googleLabel")} to="/signup/google">
+              <GooglePanel />
+            </PanelSection>
+          )}
           <PanelSection active={active === "migrate"} label={t("auth:carousel.migrateLabel")} to="/register/migrate">
             <MigratePanel state={migrateState} onChange={patchMigrate} />
           </PanelSection>
