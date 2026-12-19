@@ -101,7 +101,9 @@ function GenericCard({ card }: { card: LinkCardData }) {
  * 再生ボタンのみ表示し、クリックした時点で初めて公式iframeプレイヤーを読み込む
  * （プライバシー・パフォーマンス配慮）。`sandbox`はトップレベルナビゲーションを禁止しつつ
  * 埋め込みプレーヤーの動作に必要な最小限の権限を許可する（Apple Music公式oEmbedの
- * sandbox値を参考）。 */
+ * sandbox値を参考）。`allow-popups-to-escape-sandbox`が無いと「YouTubeで開く」等で開いた
+ * 新しいタブがsandboxを継承し、YouTube側のレスポンスヘッダ（COOP等）でERR_BLOCKED_BY_RESPONSE
+ * になるため付ける。 */
 function EmbedPlayerCard({
   card,
   embedSrc,
@@ -125,7 +127,7 @@ function EmbedPlayerCard({
           src={embedSrc}
           className={styles.playerFrame}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"
+          sandbox="allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"
           title={card.title || card.url}
         />
       </div>
