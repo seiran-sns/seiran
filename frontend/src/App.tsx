@@ -44,7 +44,6 @@ const SuspendedAccountPage = lazy(() => import("./pages/SuspendedAccountPage"));
 const AppTokensSettingsPage = lazy(() => import("./pages/AppTokensSettingsPage"));
 const AppPasswordsSettingsPage = lazy(() => import("./pages/AppPasswordsSettingsPage"));
 const Setup = lazy(() => import("./pages/Setup"));
-const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const VerifyEmailChange = lazy(() => import("./pages/VerifyEmailChange"));
 const TotpDisable = lazy(() => import("./pages/TotpDisable"));
 
@@ -373,7 +372,7 @@ function AppRoutes() {
             </RedirectIfAuthed>
           }
         />
-        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/verify-email" element={<AuthCarouselPage />} />
         <Route path="/verify-email-change" element={<VerifyEmailChange />} />
         <Route path="/totp-disable" element={<TotpDisable />} />
         <Route path="/reset-password" element={<ResetPassword />} />

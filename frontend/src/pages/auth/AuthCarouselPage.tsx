@@ -6,6 +6,7 @@ import ServerInfoDialog from "../../components/common/ServerInfoDialog";
 import FitText from "./FitText";
 import LoginPanel from "./LoginPanel";
 import RegisterPanel, { REGISTER_PANEL_INITIAL_STATE, RegisterPanelState } from "./RegisterPanel";
+import VerifyEmailPanel from "./VerifyEmailPanel";
 import GooglePanel from "./GooglePanel";
 import MigratePanel, { MIGRATE_PANEL_INITIAL_STATE, MigratePanelState } from "./MigratePanel";
 import { trimBlockBoundaryNewlines } from "../../utils/adminHtml";
@@ -15,6 +16,7 @@ type PanelKey = "login" | "register" | "google" | "migrate";
 
 function panelFromPath(pathname: string): PanelKey {
   if (pathname.startsWith("/signup/google")) return "google";
+  if (pathname.startsWith("/verify-email")) return "register";
   if (pathname.startsWith("/register/migrate")) return "migrate";
   if (pathname.startsWith("/register")) return "register";
   return "login";
@@ -165,7 +167,11 @@ export default function AuthCarouselPage() {
             <LoginPanel />
           </PanelSection>
           <PanelSection active={active === "register"} label={t("auth:carousel.registerLabel")} to="/register">
-            <RegisterPanel state={registerState} onChange={patchRegister} />
+            {location.pathname.startsWith("/verify-email") ? (
+              <VerifyEmailPanel />
+            ) : (
+              <RegisterPanel state={registerState} onChange={patchRegister} />
+            )}
           </PanelSection>
           {googleLoginEnabled && (
             <PanelSection active={active === "google"} label={t("auth:carousel.googleLabel")} to="/signup/google">
