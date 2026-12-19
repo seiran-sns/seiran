@@ -773,6 +773,7 @@ async fn publish_bsky_post_to_timelines(
                 .unwrap_or(false),
         author_actor_id: actor_id,
         is_repost: false,
+        repost_of_actor_id: None,
     };
     stream_hub.publish_channel_note(scope, note_json);
 }

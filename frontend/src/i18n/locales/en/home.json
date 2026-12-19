@@ -124,6 +124,7 @@
     "referencePendingNotice": "Not imported yet",
     "referenceGoneNotice": "Reference not found",
     "referenceImportButton": "Import",
+    "mutedQuoteButton": "Post from a muted user",
     "referenceImporting": "Importing…"
   },
   "noteList": {

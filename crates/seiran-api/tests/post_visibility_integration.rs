@@ -446,38 +446,63 @@ async fn visibility_macros_match_sql_functions() {
             .unwrap();
         ids.push(id);
     }
+    // リポスト元の投稿者が非表示の相手（ミュート・ブロック・凍結）か否かの両方を作る。
+    for original_author in [muted, blocked, suspended, followed] {
+        let original =
+            create_fixture_post(&pool, original_author, macro_fixture("public", None, &[])).await;
+        let id = create_fixture_post(&pool, followed, macro_fixture("public", None, &[])).await;
+        sqlx::query("UPDATE posts SET repost_of_post_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(original)
+            .execute(&pool)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
 
     let mut seen = std::collections::HashSet::new();
     for exclude_direct in [false, true] {
-        let rows: Vec<(i64, bool, bool, bool, bool, bool, bool)> = sqlx::query_as(concat!(
-            "SELECT p.id,
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(i64, bool, bool, bool, bool, bool, bool, bool, bool)> =
+            sqlx::query_as(concat!(
+                "SELECT p.id,
                     post_is_visible_to($1, p.actor_id, p.visibility::text, p.id, $2), ",
-            seiran_common::post_visible_to_viewer_sql!("$1", "$2"),
-            ",
+                seiran_common::post_visible_to_viewer_sql!("$1", "$2"),
+                ",
                     post_reply_target_followed($1, p.reply_to_post_id), ",
-            seiran_common::reply_target_followed_sql!("$1"),
-            ",
+                seiran_common::reply_target_followed_sql!("$1"),
+                ",
                     NOT ((p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL)
                          AND repost_is_muted_for_viewer($1, p.actor_id)), ",
-            seiran_common::repost_not_muted_sql!("$1"),
-            "
+                seiran_common::repost_not_muted_sql!("$1"),
+                ",
+                    NOT EXISTS (SELECT 1 FROM posts rop WHERE rop.id = p.repost_of_post_id
+                                AND actor_is_hidden_for_viewer($1, rop.actor_id)), ",
+                seiran_common::repost_target_not_hidden_sql!("$1"),
+                "
              FROM posts p WHERE p.id = ANY($3)"
-        ))
-        .bind(viewer)
-        .bind(exclude_direct)
-        .bind(&ids)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+            ))
+            .bind(viewer)
+            .bind(exclude_direct)
+            .bind(&ids)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         assert_eq!(rows.len(), ids.len());
-        for (id, f_vis, m_vis, f_reply, m_reply, f_repost, m_repost) in rows {
+        for (id, f_vis, m_vis, f_reply, m_reply, f_repost, m_repost, f_target, m_target) in rows {
             assert_eq!(
                 f_vis, m_vis,
                 "可視性 post={id} exclude_direct={exclude_direct}"
             );
             assert_eq!(f_reply, m_reply, "リプライ先フォロー post={id}");
             assert_eq!(f_repost, m_repost, "リポストミュート post={id}");
-            seen.extend([("vis", f_vis), ("reply", f_reply), ("repost", f_repost)]);
+            assert_eq!(f_target, m_target, "リポスト元の投稿者 post={id}");
+            seen.extend([
+                ("vis", f_vis),
+                ("reply", f_reply),
+                ("repost", f_repost),
+                ("repost_target", f_target),
+            ]);
         }
     }
 
@@ -497,7 +522,7 @@ async fn visibility_macros_match_sql_functions() {
         assert_eq!(f, m, "非表示アクター actor={id}");
         seen.insert(("hidden", f));
     }
-    for kind in ["vis", "reply", "repost", "hidden"] {
+    for kind in ["vis", "reply", "repost", "repost_target", "hidden"] {
         assert!(
             seen.contains(&(kind, true)) && seen.contains(&(kind, false)),
             "{kind} の判定で真と偽の両方が出るデータになっていない"

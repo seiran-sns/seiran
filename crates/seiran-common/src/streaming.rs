@@ -100,6 +100,10 @@ pub struct ChannelScope {
     pub author_actor_id: i64,
     #[serde(default)]
     pub is_repost: bool,
+    /// リポストなら、リポスト元の投稿者のアクター ID（元投稿が未取り込みなら `None`）。
+    /// ミュート・ブロックした相手の投稿がリポスト経由で流れ込まないよう `ViewerFeedFilter` が見る。
+    #[serde(default)]
+    pub repost_of_actor_id: Option<i64>,
 }
 
 impl ChannelScope {
@@ -411,7 +415,10 @@ impl ViewerFeedFilter {
             return true;
         }
         let hidden = self.actors.hidden.contains(&author)
-            || (scope.is_repost && self.actors.repost_hidden.contains(&author));
+            || (scope.is_repost && self.actors.repost_hidden.contains(&author))
+            || scope
+                .repost_of_actor_id
+                .is_some_and(|a| self.actors.hidden.contains(&a));
         !hidden
     }
 }
@@ -684,6 +691,7 @@ mod tests {
             kept_off_public_feeds: false,
             author_actor_id: 0,
             is_repost: false,
+            repost_of_actor_id: None,
         }
     }
 
@@ -920,6 +928,7 @@ mod viewer_feed_filter_tests {
             kept_off_public_feeds: false,
             author_actor_id,
             is_repost,
+            repost_of_actor_id: None,
         }
     }
 
@@ -937,6 +946,18 @@ mod viewer_feed_filter_tests {
         let f = filter();
         assert!(f.admits(&scope(REPOST_MUTED, false)));
         assert!(!f.admits(&scope(REPOST_MUTED, true)));
+    }
+
+    #[test]
+    fn hides_reposts_of_hidden_actors_posts() {
+        let f = filter();
+        let repost_of = |original| ChannelScope {
+            repost_of_actor_id: Some(original),
+            ..scope(OTHER, true)
+        };
+        assert!(!f.admits(&repost_of(MUTED)));
+        assert!(f.admits(&repost_of(REPOST_MUTED)));
+        assert!(f.admits(&repost_of(OTHER)));
     }
 
     #[test]

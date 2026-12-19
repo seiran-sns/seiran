@@ -519,6 +519,7 @@ pub async fn broadcast_new_note(state: &AppState, actor_id: i64, note: &NoteResp
             .unwrap_or(false),
         author_actor_id: actor_id,
         is_repost: note.renote_id.is_some() || note.renote_status.is_some(),
+        repost_of_actor_id: note.renote.as_ref().and_then(|r| r.user.id.parse().ok()),
     };
     if let Ok(v) = serde_json::to_value(note) {
         state.stream_hub.publish_channel_note(scope, v);

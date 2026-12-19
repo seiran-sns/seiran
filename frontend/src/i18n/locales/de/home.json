@@ -117,6 +117,7 @@
     "referencePendingNotice": "Noch nicht importiert",
     "referenceGoneNotice": "Referenz nicht gefunden",
     "referenceImportButton": "Importieren",
+    "mutedQuoteButton": "Beitrag eines stummgeschalteten Nutzers",
     "referenceImporting": "Importiere…",
     "bridgeConfirmModal": {
       "title": "Dies ist ein gebrückter Beitrag",

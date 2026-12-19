@@ -21,6 +21,7 @@ import { setPollState, usePollState } from "../../stores/pollVoteStore";
 import { useLinkCards } from "../../stores/linkCardStore";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
+import MutedQuoteGate from "./MutedQuoteGate";
 import Avatar from "./Avatar";
 import EmojiText from "./EmojiText";
 import ContentWarningText from "./ContentWarningText";
@@ -686,7 +687,12 @@ function PostContent({
                   </div>
                 )}
                 {(note.quote || resolvedQuote) && (
-                  <QuoteCard note={resolvedQuote ?? note.quote!} />
+                  <MutedQuoteGate
+                    quote={resolvedQuote ?? note.quote!}
+                    wrapClassName={styles.pendingQuoteWrap}
+                  >
+                    <QuoteCard note={resolvedQuote ?? note.quote!} />
+                  </MutedQuoteGate>
                 )}
                 {!note.quote && !resolvedQuote && note.quoteStatus && (
                   <div className={styles.pendingQuoteWrap}>
