@@ -347,7 +347,7 @@ Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本�
 `getPreferences`/`putPreferences` の不透明な配列（JSONB）を `actor_id` ごとに1行（全置換）。中身は解釈せず、`users` とも同期しない。
 
 ### 外部 OIDC プロバイダの紐付け（`user_oidc_links` / `oidc_flows`）
-- `user_oidc_links`: 主キー `(user_id, provider)`（1ユーザーにつきプロバイダごとに1つまで）。`provider` は現状 `google` のみ。`(provider, subject)` は UNIQUE（`subject` は OIDC の `sub`。紐付けのキーで、メールアドレスはキーにしない）。`email` はプロバイダが最後に返したメールアドレスを `email_norm::normalize`（小文字化・`googlemail.com`→`gmail.com`）した値で、ユーザーのメールアドレスとの衝突判定にだけ使う。ログインのたびに最新値で更新する。
+- `user_oidc_links`: 主キー `(user_id, provider)`（1ユーザーにつきプロバイダごとに1つまで）。`provider` は現状 `google` のみ。`(provider, subject)` は UNIQUE（`subject` は OIDC の `sub`。紐付けのキーで、メールアドレスはキーにしない）。`email` はプロバイダが最後に返したメールアドレスを `email_norm::normalize`（小文字化・`googlemail.com`→`gmail.com`）した値で、ユーザーのメールアドレスとの衝突判定にだけ使う。ログインのたびに最新値で更新する。退会時（`withdraw_local_actor`）に、そのユーザーの行を削除する（退会済みユーザーが紐付けていた Google アカウントを、別のユーザーが紐付けられるようにする）。
 - **`email` には UNIQUE を付けない**。ログイン時の更新はユーザーのメールアドレスと重なっても拒否しない（すでに重なった事実を反映し、困ったアドレスのユーザーが別のアドレスへ変えたあとで戻るのを防ぐ）ので、DB の制約では一意性を表せない。「ユーザーのメールアドレス（`local_email_claims`）と、他ユーザーに紐付いた `user_oidc_links.email` は重ならない」という規則は、書き込む側が SERIALIZABLE トランザクションで互いの表を読んでから書き、直列化失敗（40001/40P01）を `db::retry_on_serialization_failure` でやり直して守る。対象は通常登録・Google 経由の登録（`create_account`）、DID 転入の確保（`create_request`）、メールアドレス変更（`account_claims::change_email`）、紐付け（`oidc::link`）。ログイン時の更新（`touch_login`）だけは規則の対象外。
 - `oidc_flows`: 認可リクエスト（`authorize`: state・nonce・PKCE の `code_verifier`、10分）と、コールバック後にフロントエンドへ渡す一回限りのチケット（`login_ticket` 5分、`register_ticket` 15分。ユーザー名を決める間持つ）。`DELETE ... RETURNING` で一度だけ消費する（`register_ticket` は画面表示のため `peek` で読み、アカウントを作れたあとで消費する）。
 - Google で登録したアカウントは `users.password_hash` が NULL（パスワードでのログイン不可。パスワードリセットで設定できる）。

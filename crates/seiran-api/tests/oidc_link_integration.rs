@@ -19,15 +19,27 @@ async fn register(
     email: &str,
     oidc: Option<(&str, &str)>,
 ) -> Result<i64, AccountCreateError> {
+    register_with_actor(pool, email, oidc)
+        .await
+        .map(|(user_id, _)| user_id)
+}
+
+/// `(user_id, actor_id)` を返す版。
+async fn register_with_actor(
+    pool: &sqlx::PgPool,
+    email: &str,
+    oidc: Option<(&str, &str)>,
+) -> Result<(i64, i64), AccountCreateError> {
     let username = format!("o{}", unique_suffix());
-    seiran_common::repository::create_account(
+    let actor_id = seiran_common::generate_snowflake_id(chrono::Utc::now());
+    let user_id = seiran_common::repository::create_account(
         pool,
         &NewAccount {
             email,
             password_hash: oidc.is_none().then_some("fixture-password-hash"),
             role: "user",
             actor: &NewLocalActor {
-                id: seiran_common::generate_snowflake_id(chrono::Utc::now()),
+                id: actor_id,
                 username: &username,
                 domain: "localhost",
                 at_did: None,
@@ -40,7 +52,8 @@ async fn register(
             oidc,
         },
     )
-    .await
+    .await?;
+    Ok((user_id, actor_id))
 }
 
 fn email(tag: &str) -> String {
@@ -251,4 +264,41 @@ async fn concurrent_change_email_and_link_never_both_succeed() {
             "どちらも失敗した（やり直しが効いていない）"
         );
     }
+}
+
+/// 退会すると紐付けが解かれ、その Google アカウントを別のユーザーが紐付けられる。
+/// （退会済みユーザー自身のメールアドレスは退会後も確保されたままなので、Google 側のメール
+/// アドレスがそれと別のアカウントで確かめる。）
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn withdrawal_releases_google_link() {
+    let pool = test_db_pool().await;
+    let g_email = email("w");
+    let g_sub = sub();
+    let (user_id, actor_id) = register_with_actor(&pool, &email("own"), None)
+        .await
+        .unwrap();
+    let outcome = oidc::link(&pool, user_id, PROVIDER_GOOGLE, &g_sub, &g_email)
+        .await
+        .unwrap();
+    assert_eq!(outcome, LinkOutcome::Linked);
+
+    let other = register(&pool, &email("x"), None).await.unwrap();
+    let outcome = oidc::link(&pool, other, PROVIDER_GOOGLE, &g_sub, &g_email)
+        .await
+        .unwrap();
+    assert_eq!(outcome, LinkOutcome::SubjectTaken);
+
+    seiran_common::repository::user::withdraw_local_actor(&pool, actor_id, chrono::Utc::now())
+        .await
+        .unwrap();
+
+    assert!(oidc::find_by_subject(&pool, PROVIDER_GOOGLE, &g_sub)
+        .await
+        .unwrap()
+        .is_none());
+    let outcome = oidc::link(&pool, other, PROVIDER_GOOGLE, &g_sub, &g_email)
+        .await
+        .unwrap();
+    assert_eq!(outcome, LinkOutcome::Linked);
 }

@@ -774,7 +774,8 @@ pub async fn local_actor_for_withdraw(
 }
 
 /// 退会を DB に確定する: 全投稿の論理削除、`withdrawn_at` の設定、ブロック・ミュート・
-/// リポストミュートの関係（自分発・自分宛の両方）の削除を1トランザクションで行う。
+/// リポストミュートの関係（自分発・自分宛の両方）と外部プロバイダの紐付けの削除を
+/// 1トランザクションで行う。
 /// 関係まで消すのは「退会済みアクターは他者から存在しない」ため（相手側の一覧からも消える）。
 pub async fn withdraw_local_actor(
     pool: &sqlx::PgPool,
@@ -804,6 +805,15 @@ pub async fn withdraw_local_actor(
         .bind(actor_id)
         .execute(&mut *tx)
         .await?;
+    // 外部プロバイダ（Google）との紐付けも解く。退会済みユーザーが紐付けていたアカウントを、
+    // 別のユーザーが使えるようにするため（紐付けのメールアドレスによる他者の登録の制限も外れる）。
+    sqlx::query(
+        "DELETE FROM user_oidc_links l USING actors a
+         WHERE a.id = $1 AND l.user_id = a.user_id",
+    )
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 
