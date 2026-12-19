@@ -1,6 +1,6 @@
 use super::*;
 use seiran_common::repository::{NewNotification, NewReaction, StoredReaction};
-use seiran_common::streaming::ReactorChange;
+use seiran_common::streaming::{ReactionBroadcastRepos, ReactorChange};
 use validation::{validate_reaction_content, ReactionContent};
 
 /// よく使う絵文字ピッカーで表示する候補数の上限。
@@ -207,27 +207,19 @@ async fn broadcast_reaction_change(
     post: &TimelinePost,
     reactor: ReactorChange<'_>,
 ) {
-    if post.visibility == "direct" {
-        broadcast_dm_reaction_update(
-            &state.stream_hub,
-            state.dm.as_ref(),
-            state.reactions.as_ref(),
-            post.id,
-            post.actor_id,
-            reactor,
-        )
-        .await;
-    } else {
-        broadcast_reaction_update(
-            &state.stream_hub,
-            state.follows.as_ref(),
-            state.reactions.as_ref(),
-            post.id,
-            post.actor_id,
-            reactor,
-        )
-        .await;
-    }
+    seiran_common::streaming::broadcast_reaction_change(
+        &state.stream_hub,
+        ReactionBroadcastRepos {
+            follows: state.follows.as_ref(),
+            dm: state.dm.as_ref(),
+            reactions: state.reactions.as_ref(),
+        },
+        post.id,
+        post.actor_id,
+        post.visibility == "direct",
+        reactor,
+    )
+    .await;
 }
 
 /// 投稿者へのリアクション通知（ストリーミングの`reaction`イベント＋通知ベル、#37）。

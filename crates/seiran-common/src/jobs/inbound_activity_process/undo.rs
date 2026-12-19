@@ -16,41 +16,17 @@ pub(super) async fn handle_undo(
                 .await
                 .map_err(|e| format!("reactions DELETE エラー: {}", e))?;
             if let Some(deleted) = deleted {
-                let post_id = deleted.post_id;
-                let reactor = ReactorChange {
-                    actor_id: deleted.actor_id,
-                    emoji: None,
-                    previous_emoji: Some(&deleted.content),
-                };
                 tracing::info!(
                     "[Undo/Reaction] {} を取り消し（post_id={}）",
                     activity_id,
-                    post_id
+                    deleted.post_id
                 );
-                if let Ok(Some(post)) = inbox.post_repo.find_by_id(post_id).await {
-                    if post.visibility == "direct" {
-                        let dm_repo = PgDmRepository::new(inbox.db_pool.clone());
-                        broadcast_dm_reaction_update(
-                            &inbox.stream_hub,
-                            &dm_repo,
-                            inbox.reaction_repo.as_ref(),
-                            post_id,
-                            post.actor_id,
-                            reactor,
-                        )
-                        .await;
-                    } else {
-                        broadcast_reaction_update(
-                            &inbox.stream_hub,
-                            inbox.follow_repo.as_ref(),
-                            inbox.reaction_repo.as_ref(),
-                            post_id,
-                            post.actor_id,
-                            reactor,
-                        )
-                        .await;
-                    }
-                }
+                crate::remote_inbound::on_reaction_removed(
+                    &inbox.db_pool,
+                    &inbox.stream_hub,
+                    &deleted,
+                )
+                .await;
             }
         }
         return Ok(());

@@ -20,7 +20,6 @@ use crate::repository::emoji::with_poll_option_names;
 pub(crate) struct SavedApNote {
     pub post_id: i64,
     pub note_id: String,
-    pub actor_id: i64,
     pub remote: RemoteActorInfo,
     pub body: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -325,7 +324,6 @@ pub(crate) async fn save_ap_note_core(
     Ok(SaveApNoteOutcome::Inserted(Box::new(SavedApNote {
         post_id,
         note_id,
-        actor_id,
         remote,
         body,
         created_at,

@@ -1,6 +1,5 @@
 use super::emoji::{ap_tag_values, record_remote_emojis, resolve_single_emoji_url_with_fallback};
 use super::*;
-use crate::repository::NewNotification;
 
 /// いいね（Like）・絵文字リアクション（EmojiReact）を受信し reactions テーブルへ保存する (#22)。
 ///
@@ -49,7 +48,6 @@ pub(super) async fn handle_reaction(
 
     // リアクションを打ったアクターを解決・upsert
     let remote = upsert_remote_fedi_actor(inbox, ap_client, actor_uri).await?;
-    let actor_id = remote.actor_id;
 
     // tag 配列から画像 URL を取り出す。tag に欠落している場合は remote_emojis カタログからフォールバック検索する（#126）。
     let tags = ap_tag_values(&activity);
@@ -79,84 +77,24 @@ pub(super) async fn handle_reaction(
         None => content.clone(),
     };
 
-    // reactions へ INSERT（同一ユーザー・同一内容の重複、activity_id 重複はスキップ）
-    let new_reaction_id = generate_snowflake_id(chrono::Utc::now());
-    let saved = inbox
-        .reaction_repo
-        .upsert(&crate::repository::NewReaction {
-            id: new_reaction_id,
+    // 保存・投稿者への通知・リアクション数の配信は ATP の受信と共通。
+    crate::remote_inbound::save_received_reaction(
+        &inbox.db_pool,
+        &inbox.stream_hub,
+        &crate::remote_inbound::ReceivedReaction {
             post_id,
-            actor_id,
+            post_author_id,
+            reactor: remote.as_remote_actor(),
             reaction_type,
             content: &db_content,
+            emoji_url: emoji_url.as_deref(),
             ap_activity_id: activity_id,
             at_uri: None,
-            emoji_url: emoji_url.as_deref(),
-        })
-        .await
-        .map_err(|e| format!("reactions INSERT エラー: {}", e))?;
-
-    tracing::info!("[Reaction] post {} に {} を記録", post_id, db_content);
-
-    // 通知ベル用（#37）: リアクションされたポストの著者へ。連打抑制・重複で通知を
-    // 作らなかったときはストリーミングにも流さない。
-    let notif_id = generate_snowflake_id(chrono::Utc::now());
-    match inbox
-        .notification_repo
-        .insert(&NewNotification {
-            notifier_actor_id: Some(actor_id),
-            note_id: Some(post_id),
-            reaction: Some(&db_content),
-            reaction_emoji_url: emoji_url.as_deref(),
-            source_uri: activity_id,
-            ..NewNotification::new(notif_id, post_author_id, NotificationKind::Reaction)
-        })
-        .await
-    {
-        Ok(true) => inbox.stream_hub.publish_event(
-            HashSet::from([post_author_id]),
-            "reaction",
-            serde_json::json!({
-                "postId": post_id.to_string(),
-                "emoji": db_content,
-                "emojiUrl": emoji_url,
-                "actor": { "username": remote.username, "domain": remote.domain, "displayName": remote.display_name },
-            }),
-        ),
-        Ok(false) => {}
-        Err(e) => tracing::error!("[Reaction] notifications INSERT 失敗: {}", e),
-    }
-
-    // タイムライン/ノート詳細のリアクション表示をリアルタイム更新する（Misskey 互換の
-    // ストリーミング挙動に合わせる）。DM（`direct`）はフォロワーへ漏れないよう配信先を
-    // 参加者のみに絞った専用版を使う。
-    let reactor = ReactorChange {
-        actor_id,
-        emoji: Some(&db_content),
-        previous_emoji: saved.previous.as_ref().map(|p| p.content.as_str()),
-    };
-    if is_direct_post(&inbox.db_pool, post_id).await {
-        let dm_repo = PgDmRepository::new(inbox.db_pool.clone());
-        broadcast_dm_reaction_update(
-            &inbox.stream_hub,
-            &dm_repo,
-            inbox.reaction_repo.as_ref(),
-            post_id,
-            post_author_id,
-            reactor,
-        )
-        .await;
-    } else {
-        broadcast_reaction_update(
-            &inbox.stream_hub,
-            inbox.follow_repo.as_ref(),
-            inbox.reaction_repo.as_ref(),
-            post_id,
-            post_author_id,
-            reactor,
-        )
-        .await;
-    }
+            dedupe_reaction_id: None,
+        },
+    )
+    .await
+    .map_err(|e| format!("reactions INSERT エラー: {}", e))?;
 
     Ok(())
 }

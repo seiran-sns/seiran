@@ -2119,6 +2119,20 @@ pub async fn stream_target(
     .await
 }
 
+/// 投稿がローカルユーザーの投稿なら、その投稿者。
+pub async fn local_author_id(
+    pool: &sqlx::PgPool,
+    post_id: i64,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT p.actor_id FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.id = $1 AND a.actor_type = 'local'",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn is_direct(pool: &sqlx::PgPool, post_id: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>("SELECT visibility = 'direct' FROM posts WHERE id = $1")
         .bind(post_id)

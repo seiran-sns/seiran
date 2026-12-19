@@ -593,6 +593,48 @@ pub async fn broadcast_dm_reaction_update(
     publish_reaction_update(stream_hub, recipients, None, post_id, counts, Some(reactor));
 }
 
+/// `broadcast_reaction_change` が読むリポジトリ。
+#[derive(Clone, Copy)]
+pub struct ReactionBroadcastRepos<'a> {
+    pub follows: &'a dyn FollowRepository,
+    pub dm: &'a dyn DmRepository,
+    pub reactions: &'a dyn ReactionRepository,
+}
+
+/// リアクションの変化を、投稿の可視性に応じた配信先へ `noteUpdated` として送る。`direct`
+/// （DM）は参加者だけ（`broadcast_dm_reaction_update`）、それ以外は購読者・著者・フォロワー
+/// （`broadcast_reaction_update`）。ローカル・AP 受信・ATP 受信のどの経路もこれを通す。
+pub async fn broadcast_reaction_change(
+    stream_hub: &StreamHub,
+    repos: ReactionBroadcastRepos<'_>,
+    post_id: i64,
+    post_author_id: i64,
+    is_direct: bool,
+    reactor: ReactorChange<'_>,
+) {
+    if is_direct {
+        broadcast_dm_reaction_update(
+            stream_hub,
+            repos.dm,
+            repos.reactions,
+            post_id,
+            post_author_id,
+            reactor,
+        )
+        .await;
+    } else {
+        broadcast_reaction_update(
+            stream_hub,
+            repos.follows,
+            repos.reactions,
+            post_id,
+            post_author_id,
+            reactor,
+        )
+        .await;
+    }
+}
+
 /// アンケート投票結果の更新（ローカル投票・AP 受信のいずれも）を `pollUpdated` イベントとして
 /// 送出する。配信先・考え方は `broadcast_reaction_update` と同じ（ノートの購読者（公開・ホームの
 /// 投稿のみ）と、投稿の著者 + 著者をフォロー中のローカルアクター）。`poll` は更新後の`posts.poll`そのもの（`votedByMe`は含まない。閲覧者
