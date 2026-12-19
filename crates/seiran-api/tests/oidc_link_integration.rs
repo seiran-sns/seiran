@@ -302,3 +302,30 @@ async fn withdrawal_releases_google_link() {
         .unwrap();
     assert_eq!(outcome, LinkOutcome::Linked);
 }
+
+/// 退会したユーザーのメールアドレスは、ほかのユーザーの登録・メールアドレス変更・Google アカウントの
+/// 紐付けと衝突しない。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn withdrawn_users_email_is_reusable() {
+    let pool = test_db_pool().await;
+    let e = email("r");
+    let (_, actor_id) = register_with_actor(&pool, &e, None).await.unwrap();
+    seiran_common::repository::user::withdraw_local_actor(&pool, actor_id, chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let users = PgUserRepository::new(pool.clone());
+    assert!(!users.email_exists(&e).await.unwrap());
+
+    // 通常登録で同じメールアドレスを使える。
+    let again = register(&pool, &e, None).await.unwrap();
+    assert_eq!(users.find_id_by_email(&e).await.unwrap(), Some(again));
+
+    // 別のユーザーは、そのメールアドレスの Google アカウントを紐付けられない（いまは again のもの）。
+    let other = register(&pool, &email("o"), None).await.unwrap();
+    let outcome = oidc::link(&pool, other, PROVIDER_GOOGLE, &sub(), &e)
+        .await
+        .unwrap();
+    assert_eq!(outcome, LinkOutcome::EmailTaken);
+}

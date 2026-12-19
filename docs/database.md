@@ -356,7 +356,7 @@ Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本�
 ローカルアカウントのユーザー名とメールアドレスの重複を判定する唯一の場所。通常登録（`create_local_account`）と DID 転入（`start`）の両方が、使い始める時点でここへ INSERT し、重複は主キー違反で決まる（`users`/`actors` と転入リクエストをアプリ側で突き合わせると、READ COMMITTED では同時登録をすり抜ける）。実装は `repository::account_claims`。
 
 - `local_username_claims`: 主キー `username_lower`（小文字。大文字小文字違いも同じ名前とみなす）。`actor_id` はアカウントができていればそのアクター、`migration_request_id` は転入が確保した名前ならその転入。転入中は `actor_id` が NULL。退会済みのアカウントの名前も残す（名前を再利用させない）。
-- `local_email_claims`: 主キー `email`（`users.email` と同じ表記のまま）。`user_id`・`migration_request_id` は上と同じ意味。メールアドレスの変更は名簿の付け替えと `users.email` の更新を1トランザクションで行う。
+- `local_email_claims`: 主キー `email`（`users.email` と同じ表記のまま）。メールアドレスの一意性はこの主キーが担い、`users.email` に UNIQUE は無い（退会済みの行はアドレスをそのまま残すため）。退会時にそのユーザーの行を削除し、退会済みユーザーのメールアドレスはほかのユーザーが使える（ユーザー名の名簿は残す）。`users` を `email` で引くクエリは退会済みを除く。`user_id`・`migration_request_id` は上と同じ意味。メールアドレスの変更は名簿の付け替えと `users.email` の更新を1トランザクションで行う。
 - 消えるのは、転入が打ち切られたとき（`actor_id`/`user_id` が NULL の行だけ）。違反時の制約名（`local_username_claims_pkey`/`local_email_claims_pkey`）を `USERNAME_TAKEN`/`EMAIL_ALREADY_REGISTERED` に変換する。
 
 ### 既存DID転入（`at_migration_requests` / `at_migration_records` / `at_migration_blobs`）

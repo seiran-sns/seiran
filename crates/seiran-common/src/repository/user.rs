@@ -326,10 +326,18 @@ impl PgUserRepository {
 #[async_trait]
 impl UserRepository for PgUserRepository {
     async fn email_exists(&self, email: &str) -> Result<bool, sqlx::Error> {
-        let row: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = $1 LIMIT 1")
-            .bind(email)
-            .fetch_optional(&self.pool)
-            .await?;
+        // 退会済みユーザーのメールアドレスは使える（名簿からも外れる）。
+        let row: Option<(i64,)> = sqlx::query_as(
+            "SELECT u.id FROM users u
+             WHERE u.email = $1
+               AND NOT EXISTS (SELECT 1 FROM actors a
+                               WHERE a.user_id = u.id AND a.actor_type = 'local'
+                                 AND a.withdrawn_at IS NOT NULL)
+             LIMIT 1",
+        )
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.is_some())
     }
 
@@ -396,10 +404,17 @@ impl UserRepository for PgUserRepository {
     }
 
     async fn find_id_by_email(&self, email: &str) -> Result<Option<i64>, sqlx::Error> {
-        let row: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = $1 LIMIT 1")
-            .bind(email)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row: Option<(i64,)> = sqlx::query_as(
+            "SELECT u.id FROM users u
+             WHERE u.email = $1
+               AND NOT EXISTS (SELECT 1 FROM actors a
+                               WHERE a.user_id = u.id AND a.actor_type = 'local'
+                                 AND a.withdrawn_at IS NOT NULL)
+             LIMIT 1",
+        )
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.map(|(id,)| id))
     }
 
@@ -774,7 +789,7 @@ pub async fn local_actor_for_withdraw(
 }
 
 /// 退会を DB に確定する: 全投稿の論理削除、`withdrawn_at` の設定、ブロック・ミュート・
-/// リポストミュートの関係（自分発・自分宛の両方）と外部プロバイダの紐付けの削除を
+/// リポストミュートの関係（自分発・自分宛の両方）、メールアドレスの名簿と外部プロバイダの紐付けの削除を
 /// 1トランザクションで行う。
 /// 関係まで消すのは「退会済みアクターは他者から存在しない」ため（相手側の一覧からも消える）。
 pub async fn withdraw_local_actor(
@@ -805,6 +820,14 @@ pub async fn withdraw_local_actor(
         .bind(actor_id)
         .execute(&mut *tx)
         .await?;
+    // メールアドレスを名簿から外し、ほかのユーザーが使えるようにする（ユーザー名は残す）。
+    sqlx::query(
+        "DELETE FROM local_email_claims c USING actors a
+         WHERE a.id = $1 AND c.user_id = a.user_id",
+    )
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
     // 外部プロバイダ（Google）との紐付けも解く。退会済みユーザーが紐付けていたアカウントを、
     // 別のユーザーが使えるようにするため（紐付けのメールアドレスによる他者の登録の制限も外れる）。
     sqlx::query(
