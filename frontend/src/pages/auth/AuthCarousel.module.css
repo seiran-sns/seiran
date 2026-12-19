@@ -57,7 +57,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 24px 32px 0px;
+  padding: 16px 32px 0px;
 }
 
 @media (min-width: 880px) {
@@ -122,7 +122,7 @@
   width: 100%;
   max-width: 440px;
   margin: 0 auto;
-  padding: 32px 20px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -134,7 +134,7 @@
     max-width: 440px;
     height: 100vh;
     margin: 0;
-    padding: 48px 32px;
+    padding: 16px 32px;
     justify-content: center;
     /* `.content`をheight:100vhに固定したため、パネル開閉中に開くパネルと閉じるパネルが
        同時に高さを持つ瞬間があっても、この内側だけでスクロールさせて閉じ込める（外側の
@@ -207,20 +207,23 @@
 }
 
 .panelActive .panelBody {
-  max-height: 680px;
-  min-height: 680px;
   overflow-y: auto;
 }
 
-/* 横並び（>=880px）では formArea が 100vh なので、開いているフォームの高さを「ウィンドウの高さ −
-   他の部分（formArea の上下パディング 96px、パネルの見出し 44px＋枠 2px、パネル間の隙間 12px、
-   サイトリンク 56px）」に抑え、カルーセル全体が収まるようにする。収まらない分は内部スクロール。
-   `--panels` はパネルの数（AuthCarouselPage がインラインで渡す）。 */
+/* 開いているフォームの高さを、カルーセル全体（と縦積み時のサイトタイトル）がウィンドウに収まる値に
+   抑える。収まらない分は内部スクロール。`--panels` はパネルの数（AuthCarouselPage がインラインで渡す）。
+   - 縦積み（<880px）: ウィンドウの高さ − サイトタイトル（上余白16px＋文字サイズ上限72px×行間1.1≒96px）
+     − formArea の上下余白32px − サイトリンク56px − パネルごとの見出し44px＋枠2px＋隙間12px。
+   - 横並び（>=880px）: formArea が 100vh でタイトルは横にあるので、タイトル分が無く余白だけ32px。 */
+.panelActive .panelBody {
+  --avail: max(180px, calc(100vh - 184px - var(--panels, 3) * 58px));
+  max-height: min(680px, var(--avail));
+  min-height: min(680px, var(--avail));
+}
+
 @media (min-width: 880px) {
   .panelActive .panelBody {
-    --avail: max(240px, calc(100vh - 152px - var(--panels, 3) * 58px));
-    max-height: min(680px, var(--avail));
-    min-height: min(680px, var(--avail));
+    --avail: max(180px, calc(100vh - 88px - var(--panels, 3) * 58px));
   }
 }
 
