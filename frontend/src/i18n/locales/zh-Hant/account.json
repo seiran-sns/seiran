@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "刪除",
     "passkeyDeleteConfirm": "要刪除這組金鑰嗎？",
     "googleTitle": "Google 驗證",
-    "googleDescription": "連結 Google 帳號後，可透過「使用 Google 登入」登入此帳號。只能連結一個。",
     "googleLinked": "已連結：{{email}}",
     "googleNotLinked": "尚未連結。",
     "googleLink": "連結 Google 帳號",

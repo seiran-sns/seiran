@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "삭제",
     "passkeyDeleteConfirm": "이 패스키를 삭제하시겠습니까?",
     "googleTitle": "Google 인증",
-    "googleDescription": "Google 계정을 연동하면 「Google로 로그인」으로 이 계정에 로그인할 수 있습니다. 연동은 하나만 가능합니다.",
     "googleLinked": "연동 중: {{email}}",
     "googleNotLinked": "연동되어 있지 않습니다.",
     "googleLink": "Google 계정 연동",

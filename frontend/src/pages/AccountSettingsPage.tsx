@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
@@ -11,6 +11,9 @@ import panel from "../components/common/Panel.module.css";
 import styles from "./AccountSettings.module.css";
 
 /** メインメニュー「設定」内のアカウント設定（#55）。DID確認・パスワード変更・退会（旧プロフィール編集画面から移動）。 */
+/** Google 連携の前のスクロール位置を、認証から戻ったときのために置いておく sessionStorage のキー。 */
+const GOOGLE_SCROLL_KEY = "seiran.accountSettings.googleScrollY";
+
 export default function AccountSettingsPage() {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
@@ -50,6 +53,34 @@ export default function AccountSettingsPage() {
         : "",
   );
   const googleMessageIsError = googleErrorCode !== null;
+
+  // Google 認証から戻ったとき、連携の前の位置までスクロールし直す（結果の表示が画面外になるのを防ぐ）。
+  // 他の節（二段階認証・パスキー）が非同期で読み込まれて高さが変わるので、読み込みのたびに合わせ直し、
+  // 一定時間たつか利用者が自分でスクロールしたらやめる。
+  const restoreScrollY = useRef<number | null>(null);
+  useEffect(() => {
+    if (searchParams.get("google") === null && searchParams.get("google_error") === null) return;
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(GOOGLE_SCROLL_KEY);
+      sessionStorage.removeItem(GOOGLE_SCROLL_KEY);
+    } catch {
+      // sessionStorage が使えないときは復元しない。
+    }
+    if (saved === null) return;
+    restoreScrollY.current = Number(saved);
+    const stop = () => {
+      restoreScrollY.current = null;
+    };
+    const timer = window.setTimeout(stop, 3000);
+    window.addEventListener("wheel", stop, { once: true });
+    window.addEventListener("touchmove", stop, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+    };
+  }, [searchParams]);
 
   // メールアドレス変更
   const [newEmail, setNewEmail] = useState("");
@@ -100,6 +131,10 @@ export default function AccountSettingsPage() {
     };
   }, [user]);
 
+  useEffect(() => {
+    if (restoreScrollY.current !== null) window.scrollTo(0, restoreScrollY.current);
+  }, [google, passkeys, totpEnabled, trustedDevices]);
+
   async function registerPasskey(e: FormEvent) {
     e.preventDefault();
     setPasskeyBusy(true);
@@ -120,6 +155,11 @@ export default function AccountSettingsPage() {
     setGoogleMessage("");
     try {
       const { url } = await api.account.google.start();
+      try {
+        sessionStorage.setItem(GOOGLE_SCROLL_KEY, String(window.scrollY));
+      } catch {
+        // 保存できなくても連携は進める。
+      }
       window.location.assign(url);
     } catch (err) {
       setGoogleMessage(getErrorMessage(err));
@@ -520,7 +560,6 @@ export default function AccountSettingsPage() {
       {google?.enabled && (
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>{t("account:accountSettings.googleTitle")}</h3>
-          <p>{t("account:accountSettings.googleDescription")}</p>
           {googleMessage && (
             <p className={googleMessageIsError ? styles.error : undefined} role="status">{googleMessage}</p>
           )}

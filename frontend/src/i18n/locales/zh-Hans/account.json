@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "删除",
     "passkeyDeleteConfirm": "删除这个密钥？",
     "googleTitle": "Google 认证",
-    "googleDescription": "关联 Google 账号后，可通过“使用 Google 登录”登录此账号。只能关联一个。",
     "googleLinked": "已关联：{{email}}",
     "googleNotLinked": "尚未关联。",
     "googleLink": "关联 Google 账号",

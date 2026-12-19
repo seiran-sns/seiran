@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "Delete",
     "passkeyDeleteConfirm": "Delete this passkey?",
     "googleTitle": "Google sign-in",
-    "googleDescription": "Link a Google account to sign in to this account with \"Sign in with Google\". You can link one account.",
     "googleLinked": "Linked: {{email}}",
     "googleNotLinked": "Not linked.",
     "googleLink": "Link a Google account",

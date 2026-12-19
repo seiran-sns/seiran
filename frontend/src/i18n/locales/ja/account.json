@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "削除",
     "passkeyDeleteConfirm": "このパスキーを削除しますか？",
     "googleTitle": "Google認証",
-    "googleDescription": "Googleアカウントを連携すると、「Googleでログイン」でこのアカウントにログインできます。連携できるのは1つまでです。",
     "googleLinked": "連携中: {{email}}",
     "googleNotLinked": "連携していません。",
     "googleLink": "Googleアカウントを連携",

@@ -117,7 +117,6 @@
     "passkeyDeleteButton": "Supprimer",
     "passkeyDeleteConfirm": "Supprimer ce mot de passe ?",
     "googleTitle": "Connexion Google",
-    "googleDescription": "Associez un compte Google pour vous connecter à ce compte avec « Se connecter avec Google ». Un seul compte peut être associé.",
     "googleLinked": "Associé : {{email}}",
     "googleNotLinked": "Non associé.",
     "googleLink": "Associer un compte Google",
