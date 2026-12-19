@@ -118,6 +118,8 @@
     "referenceGoneNotice": "找不到引用对象",
     "referenceImportButton": "导入",
     "mutedPostButton": "已静音用户的帖子",
+    "blockingPostButton": "已封锁用户的帖子",
+    "blockedByPostButton": "封锁了你的用户的帖子",
     "referenceImporting": "导入中…",
     "bridgeConfirmModal": {
       "title": "这是一条桥接帖子",

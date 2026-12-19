@@ -6,14 +6,14 @@ import { useRelationship } from "../../stores/userRelationshipStore";
 import pendingStyles from "./PendingReferenceIndicator.module.css";
 
 /**
- * `post` の投稿者を閲覧者がミュートしていれば、`children`（`post` の表示）の代わりにボタンだけを
+ * `post` の投稿者を閲覧者がミュート・ブロックしている（または相手からブロックされている）なら、`children`（`post` の表示）の代わりにボタンだけを
  * 出し、押したら `children` を出す。引用した人の発言やリポストした事実（rail）は出したまま、
- * ミュート相手の中身だけを一段隠すため（引用カード、プロフィールに出るリポストの中身）。
+ * その相手の中身だけを一段隠すため（引用カード、プロフィールに出るリポストの中身）。
  * ボタンの体裁は未取り込みの参照（`PendingReferenceIndicator`）と揃える。
- * ミュートの状態は画面内の他の操作に追従するよう `userRelationshipStore` を優先し、
- * 未登録ならタイムライン API が付けた `isMuted` を使う。
+ * ブロックはミュートの上位なので同じ扱いにし、文言だけ分ける。関係は画面内の他の操作に追従するよう `userRelationshipStore` を優先し、
+ * 未登録ならタイムライン API が付けた `isMuted` 等を使う。
  */
-export default function MutedPostGate({
+export default function HiddenPostGate({
   post,
   wrapClassName,
   children,
@@ -27,10 +27,19 @@ export default function MutedPostGate({
   const relationship = useRelationship(
     profileQuery(post.user.username, post.user.domain),
   );
+  const isBlocking = relationship?.isBlocking ?? post.user.isBlocking ?? false;
+  const isBlockedBy = relationship?.isBlockedBy ?? post.user.isBlockedBy ?? false;
   const isMuted = relationship?.isMuted ?? post.user.isMuted ?? false;
   const [revealed, setRevealed] = useState(false);
 
-  if (!isMuted || revealed) return <>{children}</>;
+  const label = isBlocking
+    ? t("home:noteCard.blockingPostButton")
+    : isBlockedBy
+      ? t("home:noteCard.blockedByPostButton")
+      : isMuted
+        ? t("home:noteCard.mutedPostButton")
+        : null;
+  if (label === null || revealed) return <>{children}</>;
   return (
     <div className={wrapClassName}>
       <span
@@ -46,7 +55,7 @@ export default function MutedPostGate({
             setRevealed(true);
           }}
         >
-          {t("home:noteCard.mutedPostButton")}
+          {label}
         </button>
       </span>
     </div>

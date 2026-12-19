@@ -118,6 +118,8 @@
     "referenceGoneNotice": "Référence introuvable",
     "referenceImportButton": "Importer",
     "mutedPostButton": "Publication d’un utilisateur en sourdine",
+    "blockingPostButton": "Publication d’un utilisateur bloqué",
+    "blockedByPostButton": "Publication d’un utilisateur qui vous a bloqué",
     "referenceImporting": "Importation…",
     "bridgeConfirmModal": {
       "title": "Ceci est un post relayé (bridge)",

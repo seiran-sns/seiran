@@ -118,6 +118,8 @@
     "referenceGoneNotice": "Referenz nicht gefunden",
     "referenceImportButton": "Importieren",
     "mutedPostButton": "Beitrag eines stummgeschalteten Nutzers",
+    "blockingPostButton": "Beitrag eines blockierten Nutzers",
+    "blockedByPostButton": "Beitrag eines Nutzers, der dich blockiert hat",
     "referenceImporting": "Importiere…",
     "bridgeConfirmModal": {
       "title": "Dies ist ein gebrückter Beitrag",
