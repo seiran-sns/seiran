@@ -160,7 +160,7 @@ export default function AuthCarouselPage() {
           </div>
         </div>
 
-        <div className={styles.formArea}>
+        <div className={styles.formArea} style={{ "--panels": googleLoginEnabled ? 4 : 3 } as CSSProperties}>
           <PanelSection active={active === "login"} label={t("auth:carousel.loginLabel")} to="/login">
             <LoginPanel />
           </PanelSection>

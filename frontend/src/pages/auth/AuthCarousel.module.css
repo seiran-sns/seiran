@@ -157,11 +157,15 @@
   flex-shrink: 0;
 }
 
+/* 見出しは高さを固定する（開いているフォームの高さを、ウィンドウに収まるよう計算で決めるため）。 */
 .panelHeaderButton {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   width: 100%;
-  text-align: center;
-  padding: 16px;
+  height: 44px;
+  padding: 0 12px;
   background: none;
   border: none;
   color: var(--text);
@@ -176,16 +180,20 @@
 }
 
 .panelHeading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 44px;
   margin: 0;
-  padding: 16px;
-  text-align: center;
+  padding: 0 12px;
   font-size: 1.05rem;
   font-weight: 700;
   color: var(--accent);
   border-bottom: 1px solid var(--border);
 }
 
-/* 3パネルとも同じ高さ（カルーセルとして揃って見えるように、コンテンツ量に関わらず固定）。
+/* 全パネルとも同じ高さ（カルーセルとして揃って見えるように、コンテンツ量に関わらず固定）。
    `max-height`だけではコンテンツが短いパネル（ログイン・サインアップ）がそこまで伸びず
    高さが揃わなかったため（マイケル指摘）、`min-height`も同じ値にして強制的に揃える。
    最も項目数が多い「Blueskyから転入」パネルが収まる高さを基準にしており、収まらない場合は
@@ -202,6 +210,18 @@
   max-height: 680px;
   min-height: 680px;
   overflow-y: auto;
+}
+
+/* 横並び（>=880px）では formArea が 100vh なので、開いているフォームの高さを「ウィンドウの高さ −
+   他の部分（formArea の上下パディング 96px、パネルの見出し 44px＋枠 2px、パネル間の隙間 12px、
+   サイトリンク 56px）」に抑え、カルーセル全体が収まるようにする。収まらない分は内部スクロール。
+   `--panels` はパネルの数（AuthCarouselPage がインラインで渡す）。 */
+@media (min-width: 880px) {
+  .panelActive .panelBody {
+    --avail: max(240px, calc(100vh - 152px - var(--panels, 3) * 58px));
+    max-height: min(680px, var(--avail));
+    min-height: min(680px, var(--avail));
+  }
 }
 
 .panelBodyInner {
