@@ -8,16 +8,23 @@
 
 use std::sync::Arc;
 
-use crate::queue::worker::JobContext;
-use crate::repository::{ActorRepository, PgActorRepository, PgPinnedPostsRepository};
+use crate::ap::ApClient;
+use crate::jobs::inbound_activity_process::save_fetched_notes;
+use crate::queue::worker::{InboxContext, JobContext};
+use crate::repository::{
+    ActorRepository, PgActorRepository, PgPinnedPostsRepository, PinnedPostsRepository,
+};
 
 pub async fn handle(actor_id: i64, ctx: Arc<JobContext>) -> Result<(), String> {
     let Some(pool) = &ctx.db_pool else {
         tracing::warn!("[RemoteFeaturedSync] DB pool 未設定のためスキップ");
         return Ok(());
     };
+    let Some(inbox) = ctx.inbox.as_ref() else {
+        tracing::warn!("[RemoteFeaturedSync] InboxContext 未設定のためスキップ");
+        return Ok(());
+    };
     let actors = PgActorRepository::new(pool.clone());
-    let pinned_posts = PgPinnedPostsRepository::new(pool.clone());
 
     let Some(actor) = actors
         .find_by_id(actor_id)
@@ -30,11 +37,31 @@ pub async fn handle(actor_id: i64, ctx: Arc<JobContext>) -> Result<(), String> {
         return Ok(());
     };
 
-    let signing_key = ctx.system_signing_key();
-    let notes = match crate::ap::fetch_ap_featured(
+    sync_remote_featured(
+        inbox,
         &ctx.ap_client,
+        actor_id,
         &ap_uri,
-        signing_key.as_ref().map(|(k, p)| (k.as_str(), p.as_str())),
+        ctx.system_signing_key().as_ref(),
+    )
+    .await
+}
+
+/// リモートアクターの featured collection を取得し、投稿を Create 受信と同じ保存経路
+/// （`save_fetched_notes`）で保存して `pinned_posts` へ同期する。ジョブ（`handle`）と、
+/// 初回表示でその場同期するプロフィール API の両方が使う。取得に失敗したらピン留めは
+/// 変更せず `Ok` で返す（プロフィール表示自体は失敗させない）。
+pub async fn sync_remote_featured(
+    inbox: &InboxContext,
+    ap_client: &ApClient,
+    actor_id: i64,
+    ap_uri: &str,
+    signing_key: Option<&(String, String)>,
+) -> Result<(), String> {
+    let notes = match crate::ap::fetch_ap_featured(
+        ap_client,
+        ap_uri,
+        signing_key.map(|(k, p)| (k.as_str(), p.as_str())),
     )
     .await
     {
@@ -49,22 +76,10 @@ pub async fn handle(actor_id: i64, ctx: Arc<JobContext>) -> Result<(), String> {
         }
     };
 
-    let mut post_ids = Vec::with_capacity(notes.len());
-    for note in &notes {
-        match crate::ap::upsert_ap_note(pool, actor_id, note).await {
-            Ok(id) => post_ids.push(id),
-            Err(e) => tracing::warn!(
-                "[RemoteFeaturedSync] featured Note 保存失敗（スキップ）: {}",
-                e
-            ),
-        }
-    }
+    let post_ids = save_fetched_notes(&notes, ap_uri, inbox, ap_client).await;
 
-    use crate::repository::PinnedPostsRepository;
-    pinned_posts
+    PgPinnedPostsRepository::new(inbox.db_pool.clone())
         .sync_from_remote(actor_id, &post_ids, chrono::Utc::now())
         .await
-        .map_err(|e| format!("pinned_posts 同期失敗: {}", e))?;
-
-    Ok(())
+        .map_err(|e| format!("pinned_posts 同期失敗: {}", e))
 }

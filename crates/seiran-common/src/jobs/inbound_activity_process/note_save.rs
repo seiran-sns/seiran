@@ -74,6 +74,36 @@ fn prepend_article_title(
     (html, text)
 }
 
+/// 取得済みの Note 群（アウトボックス・featured collection）を、Create 受信と同じ
+/// `save_ap_note_core` で保存し、保存した（既にあったものを含む）投稿の id を返す。
+/// `seiranPost`（本文・リンクカード・添付・CW 等）の解釈も、取得経路にかかわらずここで
+/// 1 か所に揃う。`actor_uri` は取得元アクター（`attributedTo` ではなく、取得元を信頼する）。
+/// 保存に失敗したノートはログに残して飛ばす。
+pub async fn save_fetched_notes(
+    notes: &[serde_json::Value],
+    actor_uri: &str,
+    inbox: &InboxContext,
+    ap_client: &ApClient,
+) -> Vec<i64> {
+    let mut post_ids = Vec::with_capacity(notes.len());
+    for note in notes {
+        match save_ap_note_core(
+            note,
+            actor_uri,
+            inbox,
+            ap_client,
+            ReferenceResolutionMode::DbOnly,
+        )
+        .await
+        {
+            Ok(SaveApNoteOutcome::Inserted(saved)) => post_ids.push(saved.post_id),
+            Ok(SaveApNoteOutcome::AlreadyExists { post_id }) => post_ids.push(post_id),
+            Err(e) => tracing::error!("[NoteSave] 取得済みNoteの保存失敗（スキップ）: {}", e),
+        }
+    }
+    post_ids
+}
+
 /// `save_ap_note_core`の結果。
 pub(crate) enum SaveApNoteOutcome {
     /// 新規にINSERTした。

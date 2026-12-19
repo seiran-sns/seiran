@@ -64,6 +64,9 @@ export interface StubFediServer {
    * concrnt（Fedify）と同じく、絵文字が1つなので`tag`は配列でなく単一オブジェクトで送り、
    * `_misskey_reaction`は付けず`content`は`:shortcode:`にする。返り値は画像URL。 */
   sendEmojiLike(seiranBaseUrl: string, objectUri: string, shortcode: string): Promise<string>;
+  /** このスタブアクターの outbox に並べる Note（`Create` で包んで返す）を差し替える。
+   * 取得側（フォロー時の過去ログ同期・ノート詳細の前後取得）が outbox を読む経路の検証用。 */
+  setOutboxNotes(notes: Record<string, unknown>[]): void;
   close(): Promise<void>;
 }
 
@@ -114,6 +117,7 @@ export function startStubFediServer(port = 0): Promise<StubFediServer> {
   });
 
   const received: Record<string, unknown>[] = [];
+  let outboxNotes: Record<string, unknown>[] = [];
   let stub: StubFediServer;
 
   const server: Server = createServer((req, res) => {
@@ -127,12 +131,30 @@ export function startStubFediServer(port = 0): Promise<StubFediServer> {
         preferredUsername: "e2efedibot",
         name: "E2E Fedi Bot",
         inbox: stub.inboxUrl,
+        outbox: `${stub.url}/outbox`,
         publicKey: { id: `${stub.actorUri}#main-key`, owner: stub.actorUri, publicKeyPem: publicKey },
         // 鍵アカウントとして振る舞わせる。非鍵アカウントは本家Misskey準拠でFollow送信と
         // 同時に即座にacceptedへ確定するようになったため（follow_exec.rsのfollow_fedi）、
         // このスタブが検証したい「pending→Accept受信でacceptedへ切り替わる」フローを
         // 再現するには相手が鍵アカウントである必要がある。
         manuallyApprovesFollowers: true,
+      };
+      res.writeHead(200, { "content-type": "application/activity+json" }).end(JSON.stringify(doc));
+      return;
+    }
+
+    if (req.method === "GET" && path === "/outbox") {
+      const doc = {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        id: `${stub.url}/outbox`,
+        type: "OrderedCollection",
+        totalItems: outboxNotes.length,
+        orderedItems: outboxNotes.map((object) => ({
+          type: "Create",
+          id: `${object.id as string}/activity`,
+          actor: stub.actorUri,
+          object,
+        })),
       };
       res.writeHead(200, { "content-type": "application/activity+json" }).end(JSON.stringify(doc));
       return;
@@ -170,6 +192,9 @@ export function startStubFediServer(port = 0): Promise<StubFediServer> {
         actorUri: `${base}/actor`,
         inboxUrl: `${base}/inbox`,
         receivedActivities: () => received,
+        setOutboxNotes(notes) {
+          outboxNotes = notes;
+        },
         async sendFollow(seiranBaseUrl, targetUsername) {
           const targetActorUri = localActorUri(targetUsername);
           const activity = {

@@ -27,7 +27,7 @@
 
 ## 1. フォロー時の初期同期
 
-フォロー成立時に `Job::ActorHistorySync` が相手の過去30日分をベストエフォートで取り込む（Bsky: AppView `getAuthorFeed` で最大300件、AP: Outbox をページングして最大30件）。保存は通常の受信経路（Bsky: `upsert_bsky_post`、AP: `save_ap_note_core`）を通る。AP 側はアクター・絵文字解決のフェッチが1件ずつ発生するため件数を絞っている。タイムライン表示はローカルDBだけで完結し、外部APIを都度叩かない（`docs/database.md` 4節）。ノート詳細の前後投稿のオンデマンド同期も同じ仕組みを使う。
+フォロー成立時に `Job::ActorHistorySync` が相手の過去30日分をベストエフォートで取り込む（Bsky: AppView `getAuthorFeed` で最大300件、AP: Outbox をページングして最大30件）。保存は通常の受信経路（Bsky: `atp::ingest`、AP: `save_ap_note_core`）を通る。AP 側はアクター・絵文字解決のフェッチが1件ずつ発生するため件数を絞っている。タイムライン表示はローカルDBだけで完結し、外部APIを都度叩かない（`docs/database.md` 4節）。ノート詳細の前後投稿のオンデマンド同期、プロフィールのピン留め（featured）同期も、取得した Note を同じ保存関数（`save_fetched_notes`）に渡す。
 
 ## 2. ActivityPub (Fedi) 統合
 
@@ -127,7 +127,7 @@ Authorized Fetch（secure mode）のインスタンスは未署名 GET に 401 �
 適用箇所（署名鍵を渡せない呼び出し元だけ未署名にフォールバック）:
 - `resolve_reference`、`upsert_remote_fedi_actor`（全受信経路の送信元アクター解決）
 - フォロー実行（`follow_exec::execute_follow`）、`target_resolve`、`jobs::remote_actor_resolve`、フォロー一覧の同期・ライブ取得（`remote_follow_list_sync`、`ap::collection::fetch_ap_collection_uris`、`users::fetch_remote_follow_live`）
-- メンション先 inbox 解決（`deliver::infra::fetch_inboxes_by_ap_uris`）、過去ログ/featured 取得（`ap::outbox::fetch_ap_history`/`fetch_ap_featured`）、Move/alsoKnownAs（`jobs::move_actor`/`also_known_as_sync`/`also_known_as_verify`）
+- メンション先 inbox 解決（`deliver::infra::fetch_inboxes_by_ap_uris`）、過去ログ/featured 取得（`ap::outbox::fetch_ap_history_raw`/`fetch_ap_featured`。Note の生 JSON を返し、`save_fetched_notes` へ渡す）、Move/alsoKnownAs（`jobs::move_actor`/`also_known_as_sync`/`also_known_as_verify`）
 - 受信側の署名検証（`ApClient::verify_signature` → `get_public_key_pem`、鍵は `AppState::system_signing_key()`）
 
 `ApActor.featured` は URL 文字列（Mastodon 等）とインライン OrderedCollection（bridgy-fed 等）の両方がありうるため `serde_json::Value` で受け、`fetch_ap_featured` が前者なら取得し後者ならそのまま使う。
@@ -382,12 +382,12 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **Like**: create/delete で `reactions` を INSERT/DELETE し、通知・配信する。
 - **投稿の delete**: `at://{did}/app.bsky.feed.post/{rkey}` に一致する投稿を論理削除する。URI をイベント発行元の DID から組み立てるので他人の投稿は指せない。未取り込みの投稿は無視する。
 - **Repost**: `handle_inbound_repost_create` がタイムライン投稿として保存する（AP の `Announce` と対称）。対象が未取り込みなら `app.bsky.feed.getPosts` で著者ごと取得してから `repost_of_post_id` でリンクする。`at_uri` はリポストレコード自体の URI、`visibility` は `public`。delete は投稿と同じ `at_uri` ベースの論理削除（`soft_delete_by_at_uri`）。対象がローカル投稿なら通知する。
-- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。新規作成時は Jetstream と同じ解析（`atp::embed::parse_bsky_embed_attachments`/`parse_bsky_embed_link_card`）で添付・URLカードを復元し、`LinkCardEmbedResolve` を積む。
+- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）だけが Jetstream 固有で、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
 
 ### 返信許可（threadgate）・引用可否（postgate）
 リモート Bsky 投稿について、閲覧者が返信・引用できるかを評価し、NoteCard のボタンをグレーアウトする。
 
-- **取得**: `upsert_bsky_post` が新規保存直後に `fetch_bsky_gates` で同じ rkey の threadgate/postgate を取得し、`posts.bsky_reply_allow`（threadgate の `allow` 配列。不在なら NULL = 制限なし）と `posts.bsky_quote_disabled`（postgate に `#disableRule` があるか。postgate は全員可/全員不可の二値）に保存する。 検索結果の取り込み（`upsert_bsky_post_deferring_gates`）だけは、投稿1件ごとに `getRecord` を2回待つと検索の応答が数秒遅れるので、取得を `Job::BskyGatesFetch` に回す。PostView に `threadgate` が付いていればその `allow` はその場で保存し、引用可否はジョブが取るまで「制限なし」のまま（取得失敗時と同じ扱い）。取り込んだ投稿にすぐ返信・引用しうる経路（「開く」等）は同期で取る。
+- **取得**: `save_bsky_post` が新規保存直後に `fetch_bsky_gates` で同じ rkey の threadgate/postgate を取得し、`posts.bsky_reply_allow`（threadgate の `allow` 配列。不在なら NULL = 制限なし）と `posts.bsky_quote_disabled`（postgate に `#disableRule` があるか。postgate は全員可/全員不可の二値）に保存する。 検索結果の取り込み（`upsert_bsky_post_deferring_gates`）だけは、投稿1件ごとに `getRecord` を2回待つと検索の応答が数秒遅れるので、取得を `Job::BskyGatesFetch` に回す。PostView に `threadgate` が付いていればその `allow` はその場で保存し、引用可否はジョブが取るまで「制限なし」のまま（取得失敗時と同じ扱い）。取り込んだ投稿にすぐ返信・引用しうる経路（「開く」等）は同期で取る。
 - **評価**（`queries::attach_reply_quote_gates`）: `NoteResponse` 組み立て後に一括評価し `replyBlocked`/`quoteBlocked` に反映する（未ログイン時はしない）。ルールは OR、投稿者自身は常に許可。
   - `#mentionRule` — `mention_facets` に閲覧者の DID があるか。
   - `#followingRule` — `follows` に author → viewer の行があるか（firehose で取り込み済み）。
@@ -420,7 +420,7 @@ Fediverse 仕様のアンケート（選択肢2〜10・単一/複数選択・期
 - **AP**: `deliver/activity.rs::apply_poll_to_note_object` が `object.type` を `Question` にし、`oneOf`/`anyOf` に `{"type":"Note","name","replies":{"type":"Collection","totalItems"}}` を並べ、`endTime` を設定する（受信側 `normalize_ap_poll` と対称）。フォロワーでないリモートは投稿URLを直接取得するので、`GET /notes/:id`（`get_note_ap`）も同じ変換をする。リモートからの投票は `handle_poll_vote` がローカル・リモート共通に処理する。
 - **Bsky（`resolve_poll_embed`）**: ATP にアンケートは無いので、この投稿の詳細ページ（`https://{local_domain}/notes/{post_id}`）を指す `embed.external` を付ける。`title` は空（投稿の言語を決められないため）、`description` は選択肢の箇条書き（`- 選択肢A\n- 選択肢B`。作成時の得票は0で、embed は後から更新できないため得票は載せない）、`thumb` 無し。自分自身を指すカードになるので `post_link_cards` には保存しない。Bsky ユーザーはこのページで投票できない。
 - **優先順位**: Bsky embed 候補の中でアンケートが常に最優先。
-- **ATP 受信側（`firehose.rs::insert_or_merge_bsky_post_once`）**: `seiranPost.linkCards[]` が空のとき `embed.external` を URL カードとして保存するフォールバックがあるが、`poll` を持つ投稿ではしない。その external は必ずアンケートの代替表現だから。
+- **ATP 受信側（`atp::ingest::save_bsky_post`）**: `seiranPost.linkCards[]` が空のとき `embed.external` を URL カードとして保存するフォールバックがあるが、`poll` を持つ投稿ではしない。その external は必ずアンケートの代替表現だから。
 
 #### リモートアンケートの生存監視
 
@@ -638,7 +638,7 @@ Bluesky facet・AP `<a href>` のリンク情報を、Misskey 互換（`text` �
 ### 内部リンクマーカー
 `[表示テキスト](URL)`。`URL` が `/` 始まり（`//` を除く）ならフロント（`RichText`）は内部ルーティング、`https?://` なら外部リンクとして描画する。
 
-- **Bsky `#link` facet**: `atp/facets.rs::apply_link_facets` が facet の `byteStart`/`byteEnd` の範囲を `[元テキスト](facet.uri)` に書き換えてから保存する（URL は不変なので受信時に確定）。Bsky 投稿を保存するすべての経路（Jetstream、過去ログ同期・ピン留め同期・検索結果）がこの関数を通す。AppView の `getAuthorFeed`/`getPosts` も `record.facets` を持つので `apply_bsky_post_facets` で同じ処理をする。
+- **Bsky `#link` facet**: `atp/facets.rs::apply_link_facets` が facet の `byteStart`/`byteEnd` の範囲を `[元テキスト](facet.uri)` に書き換えてから保存する（URL は不変なので受信時に確定）。Bsky 投稿を保存するすべての経路（Jetstream、過去ログ同期・ピン留め同期・検索結果）がこの関数を通す。AppView の `getAuthorFeed`/`getPosts` も `record.facets` を持ち、`BskyPost.record` を `atp::ingest` が解析するので同じ処理になる。
 - **AP `<a href>`**: `ap_content_to_markdown_body` が HTML のタグを除く際、メンション以外の `<a href="URL">text</a>` を `[text](URL)` にする（ハッシュタグアンカーもここ。リモートのタグページへのリンクになる）。`<br>`/`</p>`/`</div>` は改行として残す（`tag_break_text`/`normalize_whitespace_preserving_newlines`）。タグ除去後に HTML 文字参照（名前付き・10進・16進）をデコードする。
 
 ### メンションは内部リンクマーカーで包まない
