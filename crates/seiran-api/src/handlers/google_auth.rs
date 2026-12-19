@@ -252,10 +252,10 @@ async fn handle_callback(
     )
     .await?;
     match purpose {
-        PURPOSE_LOGIN => finish_authorized_login(state, ip, identity)
+        PURPOSE_LOGIN => finish_authorized_login(state, ip, identity, None)
             .await
             .map_err(api_error_code),
-        PURPOSE_REGISTER => begin_registration(state, identity)
+        PURPOSE_REGISTER => begin_registration(state, ip, identity)
             .await
             .map_err(api_error_code),
         PURPOSE_LINK => {
@@ -365,6 +365,7 @@ async fn finish_authorized_login(
     state: &AppState,
     ip: &ClientIp,
     identity: GoogleIdentity,
+    notice: Option<&str>,
 ) -> Result<Redirect, ApiError> {
     rate_limit::check_ip_not_blocked(state, ip).await?;
     let link = oidc::find_by_subject(&state.db, oidc::PROVIDER_GOOGLE, &identity.subject)
@@ -399,21 +400,29 @@ async fn finish_authorized_login(
     )
     .await
     .map_err(internal)?;
-    Ok(Redirect::to(&format!("/login?google_ticket={ticket}")))
+    // `notice` は画面に一言出す理由（登録のつもりが、連携済みでログインになったとき）。
+    let notice = notice
+        .map(|n| format!("&google_notice={n}"))
+        .unwrap_or_default();
+    Ok(Redirect::to(&format!(
+        "/login?google_ticket={ticket}{notice}"
+    )))
 }
 
 async fn begin_registration(
     state: &AppState,
+    ip: &ClientIp,
     identity: GoogleIdentity,
 ) -> Result<Redirect, ApiError> {
-    ensure_registration_open(state).await?;
+    // 連携済みの Google アカウントでの登録は、ログインとして扱う（登録の受付停止にも左右されない）。
     if oidc::find_by_subject(&state.db, oidc::PROVIDER_GOOGLE, &identity.subject)
         .await
         .map_err(internal)?
         .is_some()
     {
-        return Err(ApiError::Conflict("GOOGLE_ALREADY_LINKED"));
+        return finish_authorized_login(state, ip, identity, Some("ALREADY_LINKED")).await;
     }
+    ensure_registration_open(state).await?;
     if email_in_use(state, &identity.email).await? {
         return Err(ApiError::Conflict("EMAIL_ALREADY_REGISTERED"));
     }

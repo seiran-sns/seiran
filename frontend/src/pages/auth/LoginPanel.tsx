@@ -5,6 +5,7 @@ import { api, getErrorMessage, isMigrationResume, isTotpRequired } from "../../a
 import type { TotpRequiredResponse } from "../../api/types";
 import { useAuth } from "../../contexts/AuthContext";
 import { storeMigrationRequest } from "../migrationStorage";
+import { useToast } from "../../contexts/ToastContext";
 import GoogleButton from "../../components/auth/GoogleButton";
 import styles from "../Auth.module.css";
 
@@ -23,6 +24,7 @@ export default function LoginPanel() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
+  const { showInfo } = useToast();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   // Google 認証から戻ってきたときの失敗理由（`/api/auth/google/callback` が `google_error` で渡す）。
@@ -57,6 +59,7 @@ export default function LoginPanel() {
   // Google 認証でログインできたあとの戻り（コールバックが渡す一回限りのチケットを、通常のログインと
   // 同じ応答に引き換える）。StrictMode の二重実行で2回引き換えない（2回目は消費済みで失敗する）。
   const googleTicket = searchParams.get("google_ticket");
+  const googleNotice = searchParams.get("google_notice");
   const googleStarted = useRef(false);
   useEffect(() => {
     if (!googleTicket || googleStarted.current) return;
@@ -64,7 +67,11 @@ export default function LoginPanel() {
     setLoading(true);
     api.auth.google
       .finishLogin(googleTicket)
-      .then((res) => finishLogin(res))
+      .then((res) => {
+        // 登録のつもりで、すでに連携済みの Google アカウントを使ったとき（ログインとして扱われた）。
+        if (googleNotice === "ALREADY_LINKED") showInfo(t("auth:login.googleAlreadyLinked"));
+        finishLogin(res);
+      })
       .catch((err) => {
         setError(getErrorMessage(err));
         setLoading(false);
