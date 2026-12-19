@@ -294,6 +294,30 @@
   color: var(--text-dim);
 }
 
+/* 日付の直後に寄せる（.nameRow の gap より詰め、日付と一体に見せる）。 */
+.permalinkCopy {
+  flex-shrink: 0;
+  margin-left: -4px;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  font-size: 0.76rem;
+  line-height: 1;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.permalinkCopy:hover,
+.permalinkCopy:focus-visible {
+  opacity: 1;
+  color: var(--text-dim);
+}
+
+.small .permalinkCopy {
+  font-size: 0.72rem;
+}
+
 .relations {
   display: flex;
   gap: 10px;

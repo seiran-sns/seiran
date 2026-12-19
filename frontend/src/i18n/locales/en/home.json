@@ -127,7 +127,10 @@
     "mutedPostButton": "Post from a muted user",
     "blockingPostButton": "Post from a blocked user",
     "blockedByPostButton": "Post from a user who blocked you",
-    "referenceImporting": "Importing…"
+    "referenceImporting": "Importing…",
+    "copyPermalink": "Copy link",
+    "permalinkCopied": "Link copied",
+    "permalinkCopyFailed": "Couldn't copy the link"
   },
   "noteList": {
     "emptyDefault": "No posts.",

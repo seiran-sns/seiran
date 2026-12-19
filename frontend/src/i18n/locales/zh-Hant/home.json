@@ -127,7 +127,10 @@
       "confirmReplyButton": "仍然回覆",
       "confirmReactButton": "仍然反應",
       "viewOriginalButton": "查看原始貼文"
-    }
+    },
+    "copyPermalink": "複製連結",
+    "permalinkCopied": "已複製連結",
+    "permalinkCopyFailed": "無法複製連結"
   },
   "noteList": {
     "emptyDefault": "沒有貼文。",

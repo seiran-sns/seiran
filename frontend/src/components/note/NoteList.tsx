@@ -12,7 +12,6 @@ interface NoteListProps {
   notes: Note[];
   loading?: boolean;
   emptyMessage?: string;
-  linkToDetail?: boolean;
   /** リアルタイム挿入されたばかりのノート ID。押し出しアニメーションを付与する（#37）。 */
   enteringIds?: Set<string>;
   /** このノートIDの直前に「取りこぼし区間」の区切り（二重波線）を表示する。 */
@@ -27,7 +26,6 @@ function NoteList({
   notes,
   loading,
   emptyMessage,
-  linkToDetail = true,
   enteringIds,
   gapBeforeIds,
   onLoadMore,
@@ -57,7 +55,7 @@ function NoteList({
                 一覧の順と違い、文書順に縦に並ぶという前提を崩すため）。 */}
             {group.length === 1 ? (
               <div className={enteringIds?.has(first.id) ? styles.entering : undefined} data-timeline-id={first.id}>
-                <NoteCard note={first} linkToDetail={linkToDetail} />
+                <NoteCard note={first} />
               </div>
             ) : (
               <CardStack
@@ -66,7 +64,7 @@ function NoteList({
                 containerProps={{ "data-timeline-id": first.id }}
                 renderCard={(i) => (
                   <div className={[styles.stackSlot, enteringIds?.has(group[i].id) && styles.entering].filter(Boolean).join(" ")}>
-                    <NoteCard note={group[i]} linkToDetail={linkToDetail} stacked />
+                    <NoteCard note={group[i]} stacked />
                   </div>
                 )}
               />

@@ -127,7 +127,10 @@
       "confirmReplyButton": "Responder de todos modos",
       "confirmReactButton": "Reaccionar de todos modos",
       "viewOriginalButton": "Ver publicación original"
-    }
+    },
+    "copyPermalink": "Copiar enlace",
+    "permalinkCopied": "Enlace copiado",
+    "permalinkCopyFailed": "No se pudo copiar el enlace"
   },
   "noteList": {
     "emptyDefault": "Sin publicaciones.",

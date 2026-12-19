@@ -19,6 +19,7 @@ import { useToast } from "../../contexts/ToastContext";
 import { seedRelationshipIfAbsent } from "../../stores/userRelationshipStore";
 import { setPollState, usePollState } from "../../stores/pollVoteStore";
 import { useLinkCards } from "../../stores/linkCardStore";
+import PermalinkCopyButton from "./PermalinkCopyButton";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
 import HiddenPostGate from "./HiddenPostGate";
@@ -48,8 +49,6 @@ import DisplayName from "../common/DisplayName";
 
 interface NoteCardProps {
   note: Note;
-  /** クリックでポスト詳細へ遷移させるか（デフォルト true）。 */
-  linkToDetail?: boolean;
   /** 主役ポスト（ポスト詳細画面）用の大型表示（#43）。文字・アバターを拡大する。 */
   large?: boolean;
   /** 返信先ポスト（ポスト詳細画面のスレッド遡り表示）用の小型表示。文字・アバターを縮小する。
@@ -175,7 +174,6 @@ export function QuoteCard({ note }: { note: Note }) {
 
 function PostContent({
   note,
-  linkToDetail,
   large = false,
   small = false,
   onUnreposted,
@@ -186,7 +184,6 @@ function PostContent({
   viaRepost,
 }: {
   note: Note;
-  linkToDetail: boolean;
   large?: boolean;
   small?: boolean;
   onUnreposted?: () => void;
@@ -456,17 +453,14 @@ function PostContent({
                   </span>
                 </Link>
               </UserContextMenu>
-              {linkToDetail ? (
-                <Link
-                  to={`/notes/${note.id}`}
-                  className={styles.time}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <time>{formatDate(note.createdAt)}</time>
-                </Link>
-              ) : (
-                <time className={styles.time}>{formatDate(note.createdAt)}</time>
-              )}
+              <Link
+                to={`/notes/${note.id}`}
+                className={styles.time}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <time>{formatDate(note.createdAt)}</time>
+              </Link>
+              <PermalinkCopyButton noteId={note.id} />
             </span>
             <span className={styles.acctRow}>
               <UserContextMenu target={authorTarget}>
@@ -873,7 +867,6 @@ function RepostRail({ note }: { note: Note }) {
 
 export default function NoteCard({
   note,
-  linkToDetail = true,
   large = false,
   small = false,
   forceOpenCw = false,
@@ -906,10 +899,6 @@ export default function NoteCard({
         <HiddenPostGate post={effectiveRenote} wrapClassName={styles.pendingQuoteWrap}>
           <PostContent
             note={effectiveRenote}
-            // 元投稿は常にリポストラッパー自身(note)とは別ページのため、
-            // 親から渡されたlinkToDetail（詳細ページ自身が自分自身へのリンクを消すためのフラグ）
-            // を伝播させず、常にリンクを有効にする。
-            linkToDetail
             large={large}
             small={small}
             onUnreposted={() => setHidden(true)}
@@ -967,7 +956,6 @@ export default function NoteCard({
       )}
       <PostContent
         note={note}
-        linkToDetail={linkToDetail}
         large={large}
         small={small}
         onDeleted={() => setHidden(true)}
