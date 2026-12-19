@@ -14,11 +14,11 @@ use seiran_common::atp::ingest::{
     BskyIngestOutcome, BskyPostAuthor, GateFetch, IncomingBskyPost, IngestMode, ParsedPostRecord,
     denied_interaction, parse_post_record, prepare_bsky_post, save_bsky_post,
 };
-use seiran_common::repository::bsky_ingest;
-use seiran_common::repository::{
-    NewNotification, PgSiteSettingsRepository, SiteSettingsRepository,
+use seiran_common::remote_inbound::{
+    self, ReceivedPost, ReceivedReaction, ReceivedRepost, RemoteActor,
 };
-use std::collections::HashSet;
+use seiran_common::repository::bsky_ingest;
+use seiran_common::repository::{PgSiteSettingsRepository, SiteSettingsRepository};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,11 +33,9 @@ use seiran_common::atp::fetch_bsky_profile;
 use seiran_common::jetstream_control::fetch_wanted_dids_touch;
 use seiran_common::repository::denied_host as denied_host_repo;
 use seiran_common::repository::{
-    ActorRepository, EmojiRepository, NotificationKind, NotificationRepository, PgActorRepository,
-    PgEmojiRepository, PgFollowRepository, PgNotificationRepository, PgPostRepository,
+    ActorRepository, EmojiRepository, PgActorRepository, PgEmojiRepository, PgPostRepository,
     PgReactionRepository, PostRepository, ReactionRepository, parse_reaction_shortcode_and_host,
 };
-use seiran_common::streaming::{ChannelScope, ReactorChange, broadcast_reaction_update};
 use seiran_common::traits::JobQueue;
 use seiran_common::{CancellationToken, StreamHub, generate_snowflake_id};
 
@@ -446,8 +444,7 @@ async fn save_new_bsky_post(
         .await
         {
             Ok(BskyIngestOutcome::Inserted { post_id }) => {
-                notify_local_actors_of_bsky_post(pool, &deps.stream_hub, &incoming, post_id).await;
-                publish_bsky_post_to_timelines(pool, &deps.stream_hub, &incoming, post_id).await;
+                on_bsky_post_saved(pool, &deps.stream_hub, &incoming, post_id).await;
                 return;
             }
             Ok(_) => return,
@@ -578,163 +575,54 @@ fn handle_like_commit(deps: FirehoseDeps, did: String, commit: JetstreamCommit) 
     }
 }
 
-/// Bsky 受信投稿を契機にローカルユーザーへ送る通知の種別。
-struct BskyPostNotice<'a> {
-    recipient_actor_id: i64,
-    kind: NotificationKind,
-    /// ストリーミングのイベント名（`reply`/`quote`/`mention`）。
-    event: &'a str,
-    /// 通知の重複排除用の発生源URI（1投稿に宛先が1人の種別のみ渡す）。
-    source_uri: Option<&'a str>,
-}
-
-/// ローカルユーザー1人へ、ストリーミング配信と通知ベルの両方で通知する。
-async fn notify_local_actor_of_bsky_post(
-    pool: &PgPool,
-    stream_hub: &StreamHub,
-    post: &IncomingBskyPost,
-    post_id: i64,
-    notice: &BskyPostNotice<'_>,
-) {
-    stream_hub.publish_event(
-        HashSet::from([notice.recipient_actor_id]),
-        notice.event,
-        serde_json::json!({
-            "postId": post_id.to_string(),
-            "actor": { "username": post.username, "domain": serde_json::Value::Null, "displayName": post.display_name },
-        }),
-    );
-    let notif_id = generate_snowflake_id(chrono::Utc::now());
-    if let Err(e) = PgNotificationRepository::new(pool.clone())
-        .insert(&NewNotification {
-            notifier_actor_id: Some(post.actor_id),
-            note_id: Some(post_id),
-            source_uri: notice.source_uri,
-            ..NewNotification::new(notif_id, notice.recipient_actor_id, notice.kind)
-        })
-        .await
-    {
-        tracing::error!(
-            "[Jetstream] {} notifications INSERT 失敗: {}",
-            notice.event,
-            e
-        );
+/// Bsky アクターの表示用情報（通知・リアルタイム配信用）。Bsky のアクターはドメインを持たない。
+fn bsky_remote_actor<'a>(
+    actor_id: i64,
+    username: &'a str,
+    display_name: Option<&'a str>,
+    avatar_url: Option<&'a str>,
+) -> RemoteActor<'a> {
+    RemoteActor {
+        actor_id,
+        actor_type: "bsky",
+        username,
+        domain: None,
+        display_name,
+        avatar_url,
     }
 }
 
-/// 投稿がローカルユーザーの投稿なら、その投稿者の actor_id を返す。
-async fn local_post_author(pool: &PgPool, post_id: Option<i64>) -> Option<i64> {
-    bsky_ingest::local_post_author(pool, post_id?)
-        .await
-        .ok()
-        .flatten()
-}
-
-/// リプライ先・引用先・メンション先のローカルユーザーへ通知する（自分自身は除く）。
-/// リプライ先本人へのメンションは reply 通知と重複するため mention 通知から除く。
-/// 引用通知はフォロー関係にかかわらず送る。メンション通知には`source_uri`を渡さない
-/// （1投稿に複数の宛先がありうるため、投稿の at_uri を共有すると2人目以降が部分UNIQUE
-/// インデックスで弾かれてしまう。posts 自体は at_uri の ON CONFLICT で既に重複排除済みの
-/// ため、ここへの到達自体が新規保存時のみに限られ、重複INSERT対策は不要）。
-async fn notify_local_actors_of_bsky_post(
-    pool: &PgPool,
-    stream_hub: &StreamHub,
-    post: &IncomingBskyPost,
-    post_id: i64,
-) {
-    let not_self = |id: &i64| *id != post.actor_id;
-    let mut notified: HashSet<i64> = HashSet::new();
-    if let Some(parent_actor_id) = local_post_author(pool, post.reply_to_post_id)
-        .await
-        .filter(not_self)
-    {
-        notified.insert(parent_actor_id);
-        let notice = BskyPostNotice {
-            recipient_actor_id: parent_actor_id,
-            kind: NotificationKind::Reply,
-            event: "reply",
-            source_uri: None,
-        };
-        notify_local_actor_of_bsky_post(pool, stream_hub, post, post_id, &notice).await;
-    }
-    if let Some(quoted_actor_id) = local_post_author(pool, post.quote_of_post_id)
-        .await
-        .filter(not_self)
-    {
-        let notice = BskyPostNotice {
-            recipient_actor_id: quoted_actor_id,
-            kind: NotificationKind::Quote,
-            event: "quote",
-            source_uri: Some(&post.at_uri),
-        };
-        notify_local_actor_of_bsky_post(pool, stream_hub, post, post_id, &notice).await;
-    }
-    let JsonValue::Array(spans) = &post.mention_facets else {
-        return;
+/// 本文のメンション facet が指すローカルユーザー。
+async fn mentioned_local_actor_ids(pool: &PgPool, mention_facets: &JsonValue) -> Vec<i64> {
+    let JsonValue::Array(spans) = mention_facets else {
+        return Vec::new();
     };
     let actor_repo = PgActorRepository::new(pool.clone());
-    for mentioned_did in spans
+    let mut ids = Vec::new();
+    for did in spans
         .iter()
         .filter_map(|span| span.get("did").and_then(|v| v.as_str()))
     {
-        let Ok(Some(mentioned)) = actor_repo.find_by_did(mentioned_did).await else {
-            continue;
-        };
-        if mentioned.actor_type != "local"
-            || !not_self(&mentioned.id)
-            || !notified.insert(mentioned.id)
+        if let Ok(Some(actor)) = actor_repo.find_by_did(did).await
+            && actor.actor_type == "local"
         {
-            continue;
+            ids.push(actor.id);
         }
-        let notice = BskyPostNotice {
-            recipient_actor_id: mentioned.id,
-            kind: NotificationKind::Mention,
-            event: "mention",
-            source_uri: None,
-        };
-        notify_local_actor_of_bsky_post(pool, stream_hub, post, post_id, &notice).await;
     }
+    ids
 }
 
-/// タイムラインチャンネルへ WebSocket 配信する。
-async fn publish_bsky_post_to_timelines(
+/// 新しく保存した投稿について、AP の受信と共通の後処理（返信・引用・メンションの通知と
+/// タイムラインへのリアルタイム配信、`seiran_common::remote_inbound`）を行う。
+async fn on_bsky_post_saved(
     pool: &PgPool,
     stream_hub: &StreamHub,
     post: &IncomingBskyPost,
     post_id: i64,
 ) {
-    let reply_id_str = post.reply_to_post_id.map(|id| id.to_string());
-    let text = &post.text;
-    let actor_id = post.actor_id;
-    let username = &post.username;
-    let display_name = &post.display_name;
-    let avatar_url = &post.avatar_url;
-    let created_at = post.created_at;
-    let reply_to_post_id = post.reply_to_post_id;
-    let attachments = &post.attachments;
-    // タイムラインチャンネル（homeTimeline/hybridTimeline/userList/hashtag。Bsky投稿は
-    // is_local=falseのためlocalTimeline/globalTimelineには載らない）へ WebSocket 配信。
-    // リプライの場合、リプライ先投稿者もフォロー中（または本人）のフォロワーのみに絞り込む
-    // （`post_reply_target_followed`、REST の home_timeline/social_timeline や
-    // `FollowRepository::find_home_recipient_ids` と同じ判定を共有するDB関数）。
-    let home_recipients: HashSet<i64> =
-        bsky_ingest::home_recipients(pool, actor_id, reply_to_post_id)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-
-    let list_ids: HashSet<i64> = bsky_ingest::list_ids_containing(pool, actor_id)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-
-    let hashtags: HashSet<String> = seiran_common::hashtag::extract_hashtags(text)
-        .into_iter()
-        .collect();
-
-    let attachments_json: Vec<JsonValue> = attachments
+    let mentioned = mentioned_local_actor_ids(pool, &post.mention_facets).await;
+    let attachments: Vec<JsonValue> = post
+        .attachments
         .iter()
         .map(|(att, _)| {
             serde_json::json!({
@@ -746,36 +634,30 @@ async fn publish_bsky_post_to_timelines(
             })
         })
         .collect();
-    let note_json = serde_json::json!({
-        "id": post_id.to_string(),
-        "text": text,
-        "createdAt": created_at.to_rfc3339(),
-        "user": {
-            "id": actor_id,
-            "username": username,
-            "domain": serde_json::Value::Null,
-            "displayName": display_name,
-            "actorType": "bsky",
-            "avatarUrl": avatar_url,
+    remote_inbound::on_post_received(
+        pool,
+        stream_hub,
+        &ReceivedPost {
+            post_id,
+            author: bsky_remote_actor(
+                post.actor_id,
+                &post.username,
+                post.display_name.as_deref(),
+                post.avatar_url.as_deref(),
+            ),
+            source_uri: &post.at_uri,
+            body: &post.text,
+            created_at: post.created_at,
+            visibility: "public",
+            reply_to_post_id: post.reply_to_post_id,
+            quote_of_post_id: post.quote_of_post_id,
+            mentioned_local_actor_ids: &mentioned,
+            recipient_actor_ids: &[],
+            attachments: &attachments,
+            emojis: &post.emoji_map,
         },
-        "attachments": attachments_json,
-        "replyId": reply_id_str,
-    });
-    let scope = ChannelScope {
-        is_local: false,
-        visibility: "public".to_string(),
-        home_recipients: Arc::new(home_recipients),
-        list_ids: Arc::new(list_ids),
-        hashtags: Arc::new(hashtags),
-        kept_off_public_feeds:
-            seiran_common::repository::denied_host::actor_is_kept_off_public_feeds(pool, actor_id)
-                .await
-                .unwrap_or(false),
-        author_actor_id: actor_id,
-        is_repost: false,
-        repost_of_actor_id: None,
-    };
-    stream_hub.publish_channel_note(scope, note_json);
+    )
+    .await;
 }
 
 /// 他の投稿を対象（`subject`）とする受信レコード（`app.bsky.feed.repost`・`like`）。
@@ -814,14 +696,15 @@ async fn handle_inbound_repost_create(
     // 取り込むのは投稿と同じく、ローカルからフォローされているかリストに入っている、凍結されて
     // いない相手のリポストだけ。これを `wantedDids` 任せにすると、絞り込みが効いていない
     // 接続では、見知らぬ相手のリポストとその対象投稿（AppView から取得）まで保存してしまう。
-    let actor_id = match find_saveable_bsky_author(pool, did).await {
-        Ok(Some(author)) => author.actor_id,
+    let reposter = match find_saveable_bsky_author(pool, did).await {
+        Ok(Some(author)) => author,
         Ok(None) => return,
         Err(e) => {
             tracing::error!("[Jetstream/Repost] reposter アクター解決失敗: {}", e);
             return;
         }
     };
+    let actor_id = reposter.actor_id;
     if denied_and_not_followed(pool, actor_id, did).await {
         tracing::debug!(
             "[Jetstream/Repost] 拒否サーバーのリポストを破棄 (did={})",
@@ -915,41 +798,22 @@ async fn handle_inbound_repost_create(
         return;
     }
 
-    // リポスト通知: リモート Bsky ユーザーがローカルユーザーの投稿をリポストした場合のみ作る。
-    match post_repo.find_delivery_meta(repost_of_post_id).await {
-        Ok(Some(meta)) if meta.actor_type == "local" && meta.actor_id != actor_id => {
-            let notif_id = generate_snowflake_id(chrono::Utc::now());
-            match PgNotificationRepository::new(pool.clone())
-                .insert(&NewNotification {
-                    notifier_actor_id: Some(actor_id),
-                    note_id: Some(post_id),
-                    source_uri: Some(at_uri),
-                    repost_of_post_id: Some(repost_of_post_id),
-                    ..NewNotification::new(notif_id, meta.actor_id, NotificationKind::Repost)
-                })
-                .await
-            {
-                // 連打抑制・重複で通知を作らなかったときはストリーミングにも流さない。
-                Ok(true) => {
-                    let actor_repo = PgActorRepository::new(pool.clone());
-                    if let Ok(Some(reposter)) = actor_repo.find_by_id(actor_id).await {
-                        stream_hub.publish_event(
-                            HashSet::from([meta.actor_id]),
-                            "repost",
-                            serde_json::json!({
-                                "postId": post_id.to_string(),
-                                "actor": { "username": reposter.username, "domain": reposter.domain, "displayName": reposter.display_name },
-                            }),
-                        );
-                    }
-                }
-                Ok(false) => {}
-                Err(e) => tracing::error!("[Jetstream/Repost] notifications INSERT 失敗: {}", e),
-            }
-        }
-        Ok(_) => {}
-        Err(e) => tracing::error!("[Jetstream/Repost] 元ポストメタ情報の取得に失敗: {}", e),
-    }
+    remote_inbound::on_repost_received(
+        pool,
+        stream_hub,
+        &ReceivedRepost {
+            post_id,
+            reposter: bsky_remote_actor(
+                actor_id,
+                &reposter.username,
+                reposter.display_name.as_deref(),
+                reposter.avatar_url.as_deref(),
+            ),
+            repost_of_post_id: Some(repost_of_post_id),
+            source_uri: at_uri,
+        },
+    )
+    .await;
 
     tracing::info!(
         "[Jetstream/Repost] リポスト保存完了: id={}, actor_id={}, repost_of={}",
@@ -1012,6 +876,18 @@ async fn handle_inbound_like_create(
         return;
     }
 
+    let liker = match PgActorRepository::new(pool.clone())
+        .find_by_id(actor_id)
+        .await
+    {
+        Ok(Some(liker)) => liker,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::error!("[Jetstream/Like] liker アクター取得失敗: {}", e);
+            return;
+        }
+    };
+
     // ATP は「1投稿1いいね」が前提（Like レコード自体が unique）なので content は
     // 常に絵文字1個。emoji フィールドが無ければ ❤️（絵文字ピッカーと同じ、VS16付きハート）として扱う。
     let content = emoji.unwrap_or("❤️");
@@ -1036,91 +912,44 @@ async fn handle_inbound_like_create(
         None => None,
     };
 
-    let reactions_repo = PgReactionRepository::new(pool.clone());
-    let new_reaction_id = generate_snowflake_id(chrono::Utc::now());
-    let saved = match reactions_repo
-        .upsert(&seiran_common::repository::NewReaction {
-            id: new_reaction_id,
+    // 保存・投稿者への通知・リアクション数の配信は AP の受信と共通。
+    if let Err(e) = remote_inbound::save_received_reaction(
+        pool,
+        stream_hub,
+        &ReceivedReaction {
             post_id,
-            actor_id,
+            post_author_id,
+            // こちらのユーザーが ATP へ書き込んだいいねが戻ってきたときは、liker はローカルの
+            // アクターなのでドメインを持つ。
+            reactor: RemoteActor {
+                domain: Some(liker.domain.as_str()).filter(|d| !d.is_empty()),
+                ..bsky_remote_actor(
+                    actor_id,
+                    &liker.username,
+                    liker.display_name.as_deref(),
+                    None,
+                )
+            },
             reaction_type: "like",
             content,
+            emoji_url: emoji_url.as_deref(),
             ap_activity_id: None,
             at_uri: Some(at_uri),
-            emoji_url: emoji_url.as_deref(),
-        })
-        .await
-    {
-        Ok(saved) => saved,
-        Err(e) => {
-            tracing::error!("[Jetstream/Like] reactions INSERT 失敗: {}", e);
-            return;
-        }
-    };
-
-    tracing::info!(
-        "[Jetstream/Like] post {} に {} を記録（did={}）",
-        post_id,
-        content,
-        did
-    );
-
-    // 通知ベル用（#37）: 自作自演（本尊が自分の投稿を Bsky 側からもいいねした等）は通知しない
-    // 連打抑制・重複（自分のコミットの再受信を含む）で通知を作らなかったときは
-    // ストリーミングにも流さない。
-    if post_author_id != actor_id {
-        let notifications_repo = PgNotificationRepository::new(pool.clone());
-        let notif_id = generate_snowflake_id(chrono::Utc::now());
-        match notifications_repo
-            .insert(&NewNotification {
-                notifier_actor_id: Some(actor_id),
-                note_id: Some(post_id),
-                reaction: Some(content),
-                source_uri: Some(at_uri),
-                reaction_id: seiran_reaction_id,
-                ..NewNotification::new(notif_id, post_author_id, NotificationKind::Reaction)
-            })
-            .await
-        {
-            Ok(true) => {
-                let actor_repo = PgActorRepository::new(pool.clone());
-                if let Ok(Some(liker)) = actor_repo.find_by_id(actor_id).await {
-                    stream_hub.publish_event(
-                        HashSet::from([post_author_id]),
-                        "reaction",
-                        serde_json::json!({
-                            "postId": post_id.to_string(),
-                            "emoji": content,
-                            "actor": { "username": liker.username, "domain": liker.domain, "displayName": liker.display_name },
-                        }),
-                    );
-                }
-            }
-            Ok(false) => {}
-            Err(e) => tracing::error!("[Jetstream/Like] notifications INSERT 失敗: {}", e),
-        }
-    }
-
-    let follows_repo = PgFollowRepository::new(pool.clone());
-    broadcast_reaction_update(
-        stream_hub,
-        &follows_repo,
-        &reactions_repo,
-        post_id,
-        post_author_id,
-        ReactorChange {
-            actor_id,
-            emoji: Some(content),
-            previous_emoji: saved.previous.as_ref().map(|p| p.content.as_str()),
+            dedupe_reaction_id: seiran_reaction_id,
         },
     )
-    .await;
+    .await
+    {
+        tracing::error!("[Jetstream/Like] reactions INSERT 失敗: {}", e);
+    }
 }
 
 /// ATP Like（`app.bsky.feed.like`）の削除（Unlike）を検知した際の処理。
 async fn handle_inbound_like_delete(pool: &PgPool, stream_hub: &StreamHub, at_uri: &str) {
-    let reactions_repo = PgReactionRepository::new(pool.clone());
-    let deleted = match reactions_repo.delete_by_at_uri(at_uri).await {
+    let deleted = match PgReactionRepository::new(pool.clone())
+        .delete_by_at_uri(at_uri)
+        .await
+    {
         Ok(d) => d,
         Err(e) => {
             tracing::error!("[Jetstream/Unlike] reactions DELETE 失敗: {}", e);
@@ -1130,34 +959,12 @@ async fn handle_inbound_like_delete(pool: &PgPool, stream_hub: &StreamHub, at_ur
     let Some(deleted) = deleted else {
         return; // 元々知らないリアクションだった（重複 delete イベント等）
     };
-    let post_id = deleted.post_id;
-
     tracing::info!(
         "[Jetstream/Unlike] post {} のリアクションを取消（at_uri={}）",
-        post_id,
+        deleted.post_id,
         at_uri
     );
-
-    let posts_repo = PgPostRepository::new(pool.clone());
-    let post_author_id = match posts_repo.find_by_id(post_id).await {
-        Ok(Some(p)) => p.actor_id,
-        _ => return,
-    };
-
-    let follows_repo = PgFollowRepository::new(pool.clone());
-    broadcast_reaction_update(
-        stream_hub,
-        &follows_repo,
-        &reactions_repo,
-        post_id,
-        post_author_id,
-        ReactorChange {
-            actor_id: deleted.actor_id,
-            emoji: None,
-            previous_emoji: Some(&deleted.content),
-        },
-    )
-    .await;
+    remote_inbound::on_reaction_removed(pool, stream_hub, &deleted).await;
 }
 
 /// ATP 投稿（`app.bsky.feed.post`）の削除を検知した際の処理。取り込み済み（`at_uri` 保存済み）の

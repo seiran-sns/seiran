@@ -91,44 +91,6 @@ pub async fn set_bsky_gates(
         .map(|_| ())
 }
 
-/// 投稿がローカルユーザーの投稿なら、その投稿者。
-pub async fn local_post_author(pool: &PgPool, post_id: i64) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT p.actor_id FROM posts p JOIN actors a ON a.id = p.actor_id
-         WHERE p.id = $1 AND a.actor_type = 'local'",
-    )
-    .bind(post_id)
-    .fetch_optional(pool)
-    .await
-}
-
-/// `actor_id` の投稿をホームに流すローカルフォロワー。リプライならリプライ先の投稿者も
-/// フォロー中（または本人）の人に絞る（`post_reply_target_followed`）。
-pub async fn home_recipients(
-    pool: &PgPool,
-    actor_id: i64,
-    reply_to_post_id: Option<i64>,
-) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT f.follower_actor_id FROM follows f
-         JOIN actors a ON a.id = f.follower_actor_id
-         WHERE f.target_actor_id = $1 AND f.status = 'accepted'
-           AND a.actor_type = 'local'
-           AND post_reply_target_followed(f.follower_actor_id, $2)",
-    )
-    .bind(actor_id)
-    .bind(reply_to_post_id)
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn list_ids_containing(pool: &PgPool, actor_id: i64) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar("SELECT list_id FROM list_members WHERE actor_id = $1")
-        .bind(actor_id)
-        .fetch_all(pool)
-        .await
-}
-
 pub async fn is_actor_suspended(pool: &PgPool, actor_id: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>("SELECT suspended_at IS NOT NULL FROM actors WHERE id = $1")
         .bind(actor_id)

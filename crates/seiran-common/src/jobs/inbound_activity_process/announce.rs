@@ -1,6 +1,5 @@
 use super::reference::{resolve_reference, RefStatus};
 use super::*;
-use crate::repository::NewNotification;
 
 // Announce(Note) を受け取り posts テーブルに保存する
 pub(super) async fn handle_announce(
@@ -95,45 +94,17 @@ pub(super) async fn handle_announce(
         .await
         .map_err(|e| format!("リポスト挿入失敗: {}", e))?;
 
-    // リポスト通知: リモート Fedi ユーザーがローカルユーザーの投稿をリポストした場合に作る。
-    // 対象が未解決の場合はローカル投稿かどうか判定できないため通知しない。
-    if let Some(target_id) = repost_of_post_id {
-        match inbox.post_repo.find_delivery_meta(target_id).await {
-            Ok(Some(meta)) if meta.actor_type == "local" && meta.actor_id != actor_id => {
-                let notif_id = generate_snowflake_id(chrono::Utc::now());
-                match inbox
-                    .notification_repo
-                    .insert(&NewNotification {
-                        notifier_actor_id: Some(actor_id),
-                        note_id: Some(post_id),
-                        repost_of_post_id: Some(target_id),
-                        ..NewNotification::new(notif_id, meta.actor_id, NotificationKind::Repost)
-                    })
-                    .await
-                {
-                    // 連打抑制で通知を作らなかったときはストリーミングにも流さない。
-                    Ok(true) => inbox.stream_hub.publish_event(
-                        HashSet::from([meta.actor_id]),
-                        "repost",
-                        serde_json::json!({
-                            "postId": post_id.to_string(),
-                            "actor": {
-                                "username": remote.username,
-                                "domain": remote.domain,
-                                "displayName": remote.display_name
-                            },
-                        }),
-                    ),
-                    Ok(false) => {}
-                    Err(e) => {
-                        tracing::error!("[Inbox/Announce] repost notifications INSERT 失敗: {}", e)
-                    }
-                }
-            }
-            Ok(_) => {}
-            Err(e) => tracing::error!("[Inbox/Announce] 元ポストメタ情報の取得に失敗: {}", e),
-        }
-    }
+    crate::remote_inbound::on_repost_received(
+        &inbox.db_pool,
+        &inbox.stream_hub,
+        &crate::remote_inbound::ReceivedRepost {
+            post_id,
+            reposter: remote.as_remote_actor(),
+            repost_of_post_id,
+            source_uri: announce_id,
+        },
+    )
+    .await;
 
     tracing::info!(
         "[Inbox/Announce] リポスト保存完了: id={}, actor_id={}, repost_of={:?}",

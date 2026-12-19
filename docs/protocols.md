@@ -890,6 +890,9 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 リポスト通知の表示（`i/notifications`）は、ラッパーが取り消し済み（論理削除）か物理削除済みなら独自拡張 `repostWithdrawn: true` を付ける。`note` は取り消し済みのラッパー、ラッパーが物理削除されて残っていなければ `repost_of_post_id` の元ポストそのもの（閲覧可能な場合）にする。Mastodon 互換 API の `reblog` 通知も、ラッパーが見えなければ元ポストを `status` にする。
 
+### リモート受信の通知・配信の共通処理（`remote_inbound`）
+AP・Bsky の受信で新しく保存した投稿・リポスト・リアクションの後処理（以下のリプライ・引用・メンション・リポスト・リアクションの通知、タイムラインへの WS 配信、`noteUpdated`）は、両プロトコルとも `seiran_common::remote_inbound`（`on_post_received`/`on_repost_received`/`save_received_reaction`/`on_reaction_removed`）を通す。プロトコルごとに書くのは、受け取ったものの解析・保存と、メンション先のローカルユーザーの解決、拒否サーバー・凍結による受け取り拒否だけ。通知を作らなかった宛先（ブロック・ミュート・重複・連打抑制）にはストリーミングのイベントも送らない。
+
 ### メンション通知
 本文でローカルユーザーが言及されたら `type="mention"`（`note_id` = 言及元）を作る。配送設定と無関係に、出自ごとに次で解決する。自己メンションは通知しない。リプライ先の投稿者へのメンションはリプライ通知と重複するので作らない（他の宛先へのメンションは通知する）。
 
@@ -903,15 +906,14 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 自分の投稿に返信が付いたら `type="reply"`（`note_id` = 返信）を作る。リプライ先の投稿者がローカルの場合だけ。自己リプライは通知しない。
 
 - **ローカル投稿**: `ReplyContext::parent_local_actor_id`（親の `domain` が自ドメインなら `Some`）。
-- **Fedi 受信**: `inReplyTo` から解決した親の投稿者を `find_delivery_meta` で引き、`domain` が自ドメインなら通知する。
-- **Bsky 受信**: `reply.parent.uri` から解決した親の投稿者が `local` なら通知する。
+- **Fedi・Bsky 受信**: `inReplyTo`・`reply.parent.uri` から解決した親の投稿者が `local` なら通知する（`remote_inbound`、`post::local_author_id`）。
 
 `source_uri` はメンション通知に揃えて渡さない。
 
 ### リポスト・引用通知
-ローカル投稿が他人にリポスト・引用されたら `type="repost"`/`"quote"`（`note_id` = 新しいリポスト/引用投稿）を作る。自己リポスト・自己引用、リモート投稿者宛は作らない。ローカル作成（`create_repost`/`create_regular_post`）と AP 受信（`handle_announce`/`handle_create_note`）で、対象の `PostDeliveryMeta` がローカルなら作る。再配送は通知生成の前に重複チェックで止まる。
+ローカル投稿が他人にリポスト・引用されたら `type="repost"`/`"quote"`（`note_id` = 新しいリポスト/引用投稿）を作る。自己リポスト・自己引用、リモート投稿者宛は作らない。ローカル作成（`create_repost`/`create_regular_post`）は対象の `PostDeliveryMeta` がローカルなら作る。再配送は通知生成の前に重複チェックで止まる。
 
-Bsky は Jetstream の `app.bsky.feed.repost` の `subject.uri` がローカル投稿ならリポスト通知、取り込んだ投稿の `embed.record.uri` がローカル投稿なら引用通知を作る。リポストレコード/引用投稿の `at://` を `source_uri` にして多重受信を防ぐ。
+受信（AP の `Announce`・引用付き `Create`、Bsky の `app.bsky.feed.repost`・`embed.record.uri` 付きの投稿）は `remote_inbound` が、対象の投稿者がローカルなら作る。リポスト（Announce の id・リポストレコードの `at://`）と引用投稿（Note の id・`at://`）の識別子を `source_uri` にして多重受信を防ぐ。
 
 - `repost` の `note_id` は本文の無いリポストラッパーで、その可視性はリポスト元と独立。`build_notifications` は Misskey（`NotificationEntityService#packInternal`）と同じく、ラッパーには可視性チェックをかけずに `note` として pack し、`note.renote`（リポスト元）の埋め込みは通常の pack 処理（可視性チェック込み）に任せる。この入れ子を崩すとクライアントがリノートとして描画できず「不明」になる。フロント（`NotificationsPanel.tsx` の `resolveTargetNoteId`）は `note.renote` を優先する。
 - アンリポストでラッパーは論理削除されるが、通知行は残す（過去の出来事の記録）。`build_notifications` はラッパーを `find_by_id_including_deleted` で取る。`find_by_id` だと取り消し済みラッパーが取れず、`note.renote` まで失われる。
@@ -946,7 +948,7 @@ Bsky は Jetstream の `app.bsky.feed.repost` の `subject.uri` がローカル�
 fedi/local のみのメッセージは通常投稿と同じ `reactions`（1メッセージ1ユーザー1個）と `create_reaction`/`delete_reaction` を使う。可視性チェックが宛先以外を弾くので DM 専用 API は要らない。
 
 - **Fedi 配送**: 通常のリアクション配送は `to: Public` と reactor のフォロワー全員に送るので、DM に使うとメッセージの存在が漏れる。`resolve_reaction_targets` は対象が `direct` なら、宛先を「投稿者＋`post_recipients`」（reactor 自身を除く）の Fedi inbox に絞り、`to` もその ap_uri だけにし、`cc`（フォロワー）を付けない（`build_undo_reaction_activity` は既定で `cc` を付けるので明示的に外す）。投稿者を含めるのは、自分宛メッセージへのリアクションで宛先が自分だけになり配送先が0件になるのを避けるため。
-- **WS**: 通常の `broadcast_reaction_update` はフォロワーにも送るので、DM では `broadcast_dm_reaction_update`（投稿者＋宛先のみ）を使う。呼び出し元（`create_reaction`/`delete_reaction`、`handle_reaction`、`handle_undo`）は対象の `visibility` で使い分ける。
+- **WS**: 通常の `broadcast_reaction_update` はフォロワーにも送るので、DM では `broadcast_dm_reaction_update`（投稿者＋宛先のみ）を使う。どちらを使うかは `streaming::broadcast_reaction_change` が対象の `visibility` で決め、ローカル（`create_reaction`/`delete_reaction`）・AP 受信・Bsky 受信（`remote_inbound`）のすべてがこれを通す。
 - **フロント**: `MessagesPage` は NoteCard と同じ `registerReaction`/`noteUpdated`/`applyReactionUpdate` を使う。Bsky 宛は `bsky_dm_poll` が実際に変化を検知したときだけ同じ `noteUpdated` をローカルユーザーへ送る。`reactorActorId` は常に相手なので、自分の `reactedByMe` は変わらない（自分の変更は API 応答で反映済み）。
 - **Bsky 宛**（`dm_bsky_reactions`）: `chat.bsky.convo.addReaction` は「1ユーザーが異なる Unicode 絵文字を複数付けられる（メッセージ全体で最大5件、同じ絵文字は1個）」ので、`reactions` とは別に `dm_bsky_reactions::{create_dm_bsky_reaction, delete_dm_bsky_reaction}`（`POST`/`DELETE /api/dm/messages/:id/reactions[/:content]`）を用意する。カスタム絵文字は `BSKY_REACTION_UNICODE_ONLY`、5件到達は `BSKY_REACTION_LIMIT_EXCEEDED`、重複は `BSKY_REACTION_ALREADY_EXISTS`。ローカル発は `Job::BskyDmReactionAdd`/`Remove` が `addReaction`/`removeReaction` へ送る（`posts.bsky_message_id` 必須）。相手発は `bsky_dm_poll` が取り込む。フロントのピッカーは Bsky 宛では `unicodeOnly`。
 
