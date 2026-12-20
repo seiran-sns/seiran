@@ -66,7 +66,7 @@ interface NoteCardActionsProps {
   deleting: boolean;
   onDelete: () => void;
   redraft?: RedraftActionProps;
-  /** リアクションチップに50pxインデントを付けるか（`ReactionChips`の`indent`をそのまま透過）。 */
+  /** リアクションチップにアバター分のインデントを付けるか（`ReactionChips`の`indent`をそのまま透過）。 */
   indent?: boolean;
   /** 管理者権限で公開範囲外の投稿を表示しているとき。本来見えない投稿なので、返信・引用・
    * リポスト・リアクションを全て無効にする（サーバーも`NOTE_NOT_FOUND`で拒否する）。 */
