@@ -49,6 +49,7 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 `net::fetch_ogp` は1回のページ取得で OGP（`og:title`/`og:description`/`og:image`）と oEmbed discovery（`<link rel="alternate" type="...json+oembed">` → JSON → `html` の iframe src）の両方を処理し、取得できた分を `post_link_cards` へ保存する。取得失敗は投稿の保存を妨げない。
 
 - 文字コード: `net::decode_html_body` が `Content-Type` の `charset` → HTML 先頭1024バイト内の `<meta charset>`/`http-equiv` → UTF-8 の順で判定する。EUC-JP/Shift_JIS の日本語サイトがあるため。リモートインスタンスのトップページ取得（`remote_instance_info_resolve::fetch_homepage_meta`）も同じ関数を使う。
+- User-Agent は `seiran-fetch/1.0 (compatible; Discordbot/2.0)`（`net::FETCH_USER_AGENT`）。X（x.com）は既知のリンクプレビュー用クローラーの UA にしか OGP タグを返さず、それ以外には OGP の無い SPA の外枠だけを返すため。
 - `type` 属性は SoundCloud 等が非準拠の `text/json+oembed` を使うため、`json+oembed` の部分一致で判定する。
 - `site_settings.oembed_allowed_domains` の各行は「domain」または「domain,oembedエンドポイントURL」。後者は discovery タグを出さないサイト（Vimeo 等）向けで、HTML を見ずにそのエンドポイントへ `?url=<URL>&format=json` で問い合わせる（`OembedWhitelist::fixed_endpoint_for`、`net::build_fixed_oembed_url`）。
 - iframe src は行の domain で後方一致判定し（`oembed_whitelist.rs`、TTL 60秒キャッシュ）、許可された場合だけ `post_link_cards.embed_src`/`embed_type` へ保存する（フロントは `embedSrc` の有無でプレーヤー表示に振り分ける）。
