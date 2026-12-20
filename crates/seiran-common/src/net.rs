@@ -18,6 +18,10 @@ use reqwest::{redirect::Policy, Url};
 
 const MAX_FETCH_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
+/// URLカード・メディアプロキシ・oEmbed取得で名乗るUser-Agent。X（x.com）は既知のリンク
+/// プレビュー用クローラーのUAにしかOGタグを返さず、それ以外にはOGタグの無いSPAの外枠だけを
+/// 返すため、Discordのクローラー相当と名乗ってURLカードを作れるようにする。
+const FETCH_USER_AGENT: &str = "seiran-fetch/1.0 (compatible; Discordbot/2.0)";
 /// 連合用クライアントのリダイレクト上限（reqwestの既定値10に合わせる）。
 const MAX_FEDERATION_REDIRECTS: usize = 10;
 
@@ -259,7 +263,7 @@ async fn fetch_following_validated_redirects(
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(timeout)
-            .user_agent("seiran-fetch/1.0")
+            .user_agent(FETCH_USER_AGENT)
             .resolve_to_addrs(host, &addresses)
             .build()
             .map_err(|_| FetchError::FetchFailed)?;
