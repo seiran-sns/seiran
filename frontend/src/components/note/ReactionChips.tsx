@@ -21,7 +21,7 @@ interface ReactionChipsProps {
   onToggle?: (emoji: string) => void;
   /** リアクション操作中は true。全チップのクリックを無効化する（1投稿1リアクションまでのため）。 */
   disabled?: boolean;
-  /** 本文・添付等と同じ50pxインデントを付けるか（`LinkCard`の`indent`と同じ役割）。
+  /** 本文・添付等と同じインデント（`--indent`。狭い画面では0）を付けるか（`LinkCard`の`indent`と同じ役割）。
    * 通常のNoteCardではtrue（アバター分のインデント）、ポスト詳細の拡大表示（large）や
    * 引用カード内など、呼び出し側で既にインデントを解消済みの文脈ではfalseを渡す。 */
   indent?: boolean;

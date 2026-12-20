@@ -1,5 +1,7 @@
+/* 字下げ量は NoteCard の .card が画面幅に応じて決める --indent に従う（狭い画面で本文と
+ * 一緒に0になる）。.card の外で使われたときは従来の50px。 */
 .indentWrap {
-  margin-left: 50px;
+  margin-left: var(--indent, 50px);
 }
 
 .genericCard {
