@@ -79,7 +79,7 @@ pub mod user;
 
 pub use actor::{
     Actor, ActorProfileRow, ActorRepository, AtpSelfSettings, BskyActorProfile, FediActorProfile,
-    LocalProfileUpdate, NewLocalActor, PgActorRepository, ProfileEdit,
+    FollowApprovalSettings, LocalProfileUpdate, NewLocalActor, PgActorRepository, ProfileEdit,
 };
 pub use also_known_as::{AlsoKnownAsRepository, AlsoKnownAsRow, PgAlsoKnownAsRepository};
 pub use app_token::{

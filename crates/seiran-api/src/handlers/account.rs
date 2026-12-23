@@ -390,11 +390,23 @@ pub async fn update_bluesky_privacy(
 #[derive(serde::Serialize)]
 pub struct LockResponse {
     pub is_locked: bool,
+    pub auto_accept_followed: bool,
 }
 
+impl From<seiran_common::repository::FollowApprovalSettings> for LockResponse {
+    fn from(s: seiran_common::repository::FollowApprovalSettings) -> Self {
+        Self {
+            is_locked: s.is_locked,
+            auto_accept_followed: s.auto_accept_followed,
+        }
+    }
+}
+
+/// 省略した項目は変更しない。
 #[derive(Deserialize)]
 pub struct UpdateLockRequest {
-    pub is_locked: bool,
+    pub is_locked: Option<bool>,
+    pub auto_accept_followed: Option<bool>,
 }
 
 /// `GET /api/account/lock`（設定画面「プライバシー」）
@@ -404,39 +416,37 @@ pub async fn get_lock(
     user: crate::middleware::AuthedUser,
     State(state): State<AppState>,
 ) -> Result<Json<LockResponse>, ApiError> {
-    let is_locked = state
+    let settings = state
         .actors
-        .find_is_locked(user.actor_id)
+        .find_follow_approval(user.actor_id)
         .await
         .map_err(|e| ApiError::Internal(format!("[lock] SELECT 失敗: {}", e)))?;
-    Ok(Json(LockResponse { is_locked }))
+    Ok(Json(settings.into()))
 }
 
 /// `POST /api/account/lock`（設定画面「プライバシー」）
-/// ONにした場合は以降の新規フォローがpending（承認待ち）になるだけで、既存フォロワーには
-/// 影響しない。OFFにした場合は、その時点で存在した承認待ちフォローリクエストを全件
-/// 自動承認するジョブ（`FollowRequestsBulkAccept`）を積む（依頼文「フォロー承認制にする設定を
-/// OFFにした場合、その時点で存在したフォローリクエストはすべて承認される」通り）。
+/// `is_locked` をONにした場合は以降の新規フォローがpending（承認待ち）になるだけで、既存
+/// フォロワーには影響しない。OFFにした場合は、その時点で存在した承認待ちフォローリクエストを
+/// 全件自動承認するジョブ（`FollowRequestsBulkAccept`）を積む。
+/// `auto_accept_followed` は以降に届く申請にだけ効き、残っている承認待ちは変えない。
 pub async fn update_lock(
     user: crate::middleware::AuthedUser,
     State(state): State<AppState>,
     Json(req): Json<UpdateLockRequest>,
 ) -> Result<Json<LockResponse>, ApiError> {
-    state
+    let settings = state
         .actors
-        .update_is_locked(user.actor_id, req.is_locked)
+        .update_follow_approval(user.actor_id, req.is_locked, req.auto_accept_followed)
         .await
         .map_err(|e| ApiError::Internal(format!("[lock] UPDATE 失敗: {}", e)))?;
 
-    if !req.is_locked {
+    if req.is_locked == Some(false) {
         state
             .enqueue_follow_requests_bulk_accept(user.actor_id)
             .await;
     }
 
-    Ok(Json(LockResponse {
-        is_locked: req.is_locked,
-    }))
+    Ok(Json(settings.into()))
 }
 
 #[derive(Deserialize)]

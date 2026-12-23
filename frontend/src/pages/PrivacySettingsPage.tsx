@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
-import type { ActivitySubscriptionAllowance, BlueskyPrivacy } from "../api/types";
+import type { ActivitySubscriptionAllowance, BlueskyPrivacy, FollowApprovalSettings } from "../api/types";
 import SettingsShell from "../components/settings/SettingsShell";
 import SwitchField from "../components/common/SwitchField";
 import { isEditConflict } from "../lib/editDiff";
@@ -22,7 +22,10 @@ export default function PrivacySettingsPage() {
 
   const [hideFromAlgorithmicRecommendations, setHideFromAlgorithmicRecommendations] =
     useState(false);
-  const [isLocked, setIsLocked] = useState(false);
+  const [followApproval, setFollowApproval] = useState<FollowApprovalSettings>({
+    is_locked: false,
+    auto_accept_followed: false,
+  });
   const [blueskyPrivacy, setBlueskyPrivacy] = useState<BlueskyPrivacy>({
     hide_from_unauthenticated: false,
     allow_activity_subscriptions: "followers",
@@ -39,7 +42,7 @@ export default function PrivacySettingsPage() {
   /** 「投稿の通知」（選んだ時点で保存するラジオボタン）の保存の失敗。選択肢のすぐ下に出す。 */
   const [activityError, setActivityError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [lockSaved, setLockSaved] = useState(false);
+  const [lockSaved, setLockSaved] = useState<keyof FollowApprovalSettings | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,7 +54,7 @@ export default function PrivacySettingsPage() {
       .then(([contentVisibility, lock, bluesky]) => {
         if (!cancelled) {
           setHideFromAlgorithmicRecommendations(contentVisibility.hide_from_algorithmic_recommendations);
-          setIsLocked(lock.is_locked);
+          setFollowApproval((current) => ({ ...current, ...lock }));
           setBlueskyPrivacy(bluesky);
           savedActivitySubscriptions.current = bluesky.allow_activity_subscriptions;
         }
@@ -115,17 +118,18 @@ export default function PrivacySettingsPage() {
     }
   }
 
-  async function onToggleLock(checked: boolean) {
-    const previous = isLocked;
-    setIsLocked(checked);
+  async function onUpdateFollowApproval(key: keyof FollowApprovalSettings, checked: boolean) {
+    const previous = followApproval;
+    setFollowApproval({ ...previous, [key]: checked });
     setLockSaving(true);
     setError("");
-    setLockSaved(false);
+    setLockSaved(null);
     try {
-      await api.account.updateLock(checked);
-      setLockSaved(true);
+      const updated = await api.account.updateLock({ [key]: checked });
+      setFollowApproval((current) => ({ ...current, ...updated }));
+      setLockSaved(key);
     } catch (err) {
-      setIsLocked(previous);
+      setFollowApproval(previous);
       setError(getErrorMessage(err));
     } finally {
       setLockSaving(false);
@@ -197,13 +201,29 @@ export default function PrivacySettingsPage() {
 
       <div className={styles.section}>
         <h3 className={styles.sectionTitle}>{t("account:privacySettings.followApprovalTitle")}</h3>
-        <SwitchField checked={isLocked} disabled={loading || lockSaving} onChange={onToggleLock}>
+        <SwitchField
+          checked={followApproval.is_locked}
+          disabled={loading || lockSaving}
+          onChange={(checked) => onUpdateFollowApproval("is_locked", checked)}
+        >
           {t("account:privacySettings.lockedAccountLabel")}
         </SwitchField>
         <p className={styles.description}>{t("account:privacySettings.lockedAccountDescription")}</p>
-        {lockSaved && (
+        {lockSaved === "is_locked" && (
           <p className={styles.success}>{t("account:privacySettings.saved")}</p>
         )}
+        <div className={styles.subSwitch}>
+          <SwitchField
+            checked={followApproval.auto_accept_followed}
+            disabled={loading || lockSaving || !followApproval.is_locked}
+            onChange={(checked) => onUpdateFollowApproval("auto_accept_followed", checked)}
+          >
+            {t("account:privacySettings.autoAcceptFollowedLabel")}
+          </SwitchField>
+          {lockSaved === "auto_accept_followed" && (
+            <p className={styles.success}>{t("account:privacySettings.saved")}</p>
+          )}
+        </div>
       </div>
     </>
   );

@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "Demandes d'abonnement",
     "lockedAccountLabel": "Exiger une approbation pour les nouveaux abonnés",
-    "lockedAccountDescription": "En désactivant cette option, toutes les demandes d'abonnement en attente seront automatiquement approuvées."
+    "lockedAccountDescription": "En désactivant cette option, toutes les demandes d'abonnement en attente seront automatiquement approuvées.",
+    "autoAcceptFollowedLabel": "Approuver automatiquement les demandes d'abonnement des utilisateurs que vous suivez"
   },
   "guidesSettings": {
     "title": "Masquer les guides insistants",

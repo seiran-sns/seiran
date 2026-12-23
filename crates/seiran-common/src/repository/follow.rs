@@ -72,6 +72,15 @@ pub trait FollowRepository: Send + Sync {
         target_actor_id: i64,
     ) -> Result<(), sqlx::Error>;
 
+    /// `insert_accepted` に加え、既存の関係が pending なら accepted に昇格させる。承認待ちの
+    /// ままの相手が Follow を送り直し、今度は承認が要らないと判定されたときに、Accept だけ
+    /// 返してこちらの行が pending のまま残るのを防ぐ。
+    async fn insert_or_promote_accepted(
+        &self,
+        follower_actor_id: i64,
+        target_actor_id: i64,
+    ) -> Result<(), sqlx::Error>;
+
     /// pending のフォローを accepted に昇格させる（Accept 受信時）。
     async fn accept(
         &self,
@@ -391,6 +400,25 @@ impl FollowRepository for PgFollowRepository {
             "INSERT INTO follows (follower_actor_id, target_actor_id, status)
              VALUES ($1, $2, 'accepted')
              ON CONFLICT (follower_actor_id, target_actor_id) DO NOTHING",
+        )
+        .bind(follower_actor_id)
+        .bind(target_actor_id)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+    }
+
+    async fn insert_or_promote_accepted(
+        &self,
+        follower_actor_id: i64,
+        target_actor_id: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO follows (follower_actor_id, target_actor_id, status)
+             VALUES ($1, $2, 'accepted')
+             ON CONFLICT (follower_actor_id, target_actor_id) DO UPDATE
+               SET status = 'accepted'
+               WHERE follows.status = 'pending'",
         )
         .bind(follower_actor_id)
         .bind(target_actor_id)

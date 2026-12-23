@@ -1222,6 +1222,13 @@ export interface AboutResponse {
 /** 他のユーザーに投稿の通知を許可する範囲（`app.bsky.notification.declaration` の `allowSubscriptions`）。 */
 export type ActivitySubscriptionAllowance = "followers" | "mutuals" | "none";
 
+/** 設定画面「プライバシー」の承認制フォローの設定。 */
+export interface FollowApprovalSettings {
+  is_locked: boolean;
+  /** 承認制のとき、自分がフォロー中のユーザーからの申請を自動承認する。 */
+  auto_accept_followed: boolean;
+}
+
 /** 設定画面「プライバシー」の Bluesky 向け設定。 */
 export interface BlueskyPrivacy {
   /** ログアウトしたユーザーに自分のアカウントを表示しないようアプリやサイトに求める。 */

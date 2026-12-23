@@ -146,6 +146,9 @@ pub struct Actor {
     /// フォロー承認制（鍵アカウント）。`true`なら新規フォローリクエストは`follows.status`が
     /// `pending`のまま留まり、本人の承認/拒否を待つ（ローカルユーザーのみ意味を持つ）。
     pub is_locked: bool,
+    /// 承認制のとき、本人がフォロー中（accepted）の相手からの申請は承認を待たずに成立させる。
+    /// `is_locked`が`false`の間は意味を持たない（値は保持する）。
+    pub auto_accept_followed: bool,
     /// リモートseiranアクターの相互申告マージ用（#236）。`bsky`型の行が自己申告する
     /// 「自分のAP Actor URIはこれだ」という未確認の値。相互一致が確認できたら`ap_uri`
     /// 本体に確定させ、こちらはNULLに戻す。
@@ -174,12 +177,19 @@ pub struct Actor {
 const ACTOR_COLS: &str = "id, user_id, actor_type::text AS actor_type, username, domain, \
     display_name, ap_uri, ap_inbox_url, at_did, at_handle, at_repo_cid, at_repo_rev, at_signing_key_pem, \
     bio, seiran_pair_actor_id, bridge_real_actor_id, emoji_map, profile_fields, \
-    birth_date, birth_date_public, is_locked, claimed_ap_uri, claimed_at_did, withdrawn_at, suspended_at, \
+    birth_date, birth_date_public, is_locked, auto_accept_followed, claimed_ap_uri, claimed_at_did, withdrawn_at, suspended_at, \
     at_rotation_key_pem, did_moved_out_at";
 
 /// `ActorRepository::update_profile_with` に渡す、ロック中の現在値から書き込む値を決める関数。
 pub type ProfileEdit =
     Box<dyn FnOnce(ActorProfileRow) -> Result<ActorProfileRow, EditConflict> + Send>;
+
+/// フォロー承認制の設定（`actors.is_locked` / `actors.auto_accept_followed`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct FollowApprovalSettings {
+    pub is_locked: bool,
+    pub auto_accept_followed: bool,
+}
 
 /// プロフィール編集画面（`PATCH /api/users/me/profile`）が読み書きする行の部分集合。
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -344,11 +354,19 @@ pub trait ActorRepository: Send + Sync {
         allow: &Edit<String>,
     ) -> Result<Result<(), EditConflict>, sqlx::Error>;
 
-    /// フォロー承認制（鍵アカウント）を設定する。
-    async fn update_is_locked(&self, actor_id: i64, is_locked: bool) -> Result<(), sqlx::Error>;
+    /// フォロー承認制（鍵アカウント）の設定のうち、`Some`の項目だけを更新し、更新後の値を返す。
+    async fn update_follow_approval(
+        &self,
+        actor_id: i64,
+        is_locked: Option<bool>,
+        auto_accept_followed: Option<bool>,
+    ) -> Result<FollowApprovalSettings, sqlx::Error>;
 
-    /// 現在の承認制設定を取得する。行が無ければ`false`（デフォルト）。
-    async fn find_is_locked(&self, actor_id: i64) -> Result<bool, sqlx::Error>;
+    /// 現在の承認制設定を取得する。行が無ければすべて`false`（デフォルト）。
+    async fn find_follow_approval(
+        &self,
+        actor_id: i64,
+    ) -> Result<FollowApprovalSettings, sqlx::Error>;
 
     /// ユーザー凍結。`actor_id` はローカル・リモートを問わない（ローカル・リモート共通
     /// enforcementの一本化、通報画面からの凍結・凍結解除、管理画面「凍結済みユーザー」タブが使う）。
@@ -749,21 +767,36 @@ impl ActorRepository for PgActorRepository {
         })
     }
 
-    async fn update_is_locked(&self, actor_id: i64, is_locked: bool) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE actors SET is_locked = $1, updated_at = NOW() WHERE id = $2")
-            .bind(is_locked)
-            .bind(actor_id)
-            .execute(&self.pool)
-            .await
-            .map(|_| ())
+    async fn update_follow_approval(
+        &self,
+        actor_id: i64,
+        is_locked: Option<bool>,
+        auto_accept_followed: Option<bool>,
+    ) -> Result<FollowApprovalSettings, sqlx::Error> {
+        sqlx::query_as(
+            "UPDATE actors
+             SET is_locked = COALESCE($2, is_locked),
+                 auto_accept_followed = COALESCE($3, auto_accept_followed),
+                 updated_at = NOW()
+             WHERE id = $1
+             RETURNING is_locked, auto_accept_followed",
+        )
+        .bind(actor_id)
+        .bind(is_locked)
+        .bind(auto_accept_followed)
+        .fetch_one(&self.pool)
+        .await
     }
 
-    async fn find_is_locked(&self, actor_id: i64) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar::<_, bool>("SELECT is_locked FROM actors WHERE id = $1")
+    async fn find_follow_approval(
+        &self,
+        actor_id: i64,
+    ) -> Result<FollowApprovalSettings, sqlx::Error> {
+        sqlx::query_as("SELECT is_locked, auto_accept_followed FROM actors WHERE id = $1")
             .bind(actor_id)
             .fetch_optional(&self.pool)
             .await
-            .map(|r| r.unwrap_or(false))
+            .map(Option::unwrap_or_default)
     }
 
     async fn set_suspended(

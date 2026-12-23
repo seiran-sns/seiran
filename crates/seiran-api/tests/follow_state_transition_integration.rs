@@ -14,8 +14,14 @@
 
 mod support;
 
+use std::sync::Arc;
+
+use seiran_common::follow_approval::requires_approval;
 use seiran_common::repository::follow::PendingFollowUpsert;
-use seiran_common::repository::{FollowRepository, PgFollowRepository};
+use seiran_common::repository::{
+    ActorRepository, FollowApprovalSettings, FollowRepository, PgActorRepository,
+    PgFollowRepository,
+};
 use support::test_db_pool;
 
 /// テスト用の使い捨て actor 2 件（follower/target）を作り、
@@ -289,6 +295,89 @@ async fn local_follows_missing_atp_record_requires_both_dids() {
         .await
         .unwrap();
     assert!(find().await.is_empty());
+
+    cleanup_test_actors(&pool, follower_id, target_id).await;
+}
+
+/// 承認待ちのままの相手が送り直した Follow を成立させるとき、残っていた行が昇格する。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn insert_or_promote_accepted_promotes_pending() {
+    let pool = test_db_pool().await;
+    let (follower_id, target_id) = create_test_actor_pair(&pool, "promote_pending").await;
+    let repo = PgFollowRepository::new(pool.clone());
+
+    repo.upsert_pending(follower_id, target_id).await.unwrap();
+    // 2回目は成立済みの行への再実行（何も起きない）
+    for _ in 0..2 {
+        repo.insert_or_promote_accepted(follower_id, target_id)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.find_status(follower_id, target_id)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("accepted")
+        );
+    }
+
+    cleanup_test_actors(&pool, follower_id, target_id).await;
+}
+
+/// 自動承認は「承認制・設定 ON・本人が相手を accepted でフォロー中」がそろったときだけ効く。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn auto_accept_followed_skips_approval_only_for_followed_users() {
+    let pool = test_db_pool().await;
+    let (follower_id, target_id) = create_test_actor_pair(&pool, "auto_accept").await;
+    let actors = PgActorRepository::new(pool.clone());
+    let follows: Arc<dyn FollowRepository> = Arc::new(PgFollowRepository::new(pool.clone()));
+    let needs_approval = || async {
+        let target = actors.find_by_id(target_id).await.unwrap().unwrap();
+        requires_approval(&follows, &target, follower_id)
+            .await
+            .unwrap()
+    };
+
+    assert!(!needs_approval().await, "承認制でなければ承認は要らない");
+
+    actors
+        .update_follow_approval(target_id, Some(true), None)
+        .await
+        .unwrap();
+    follows
+        .upsert_pending(target_id, follower_id)
+        .await
+        .unwrap();
+    let settings = actors
+        .update_follow_approval(target_id, None, Some(true))
+        .await
+        .unwrap();
+    assert_eq!(
+        settings,
+        FollowApprovalSettings {
+            is_locked: true,
+            auto_accept_followed: true
+        },
+        "省略した項目は変わらない"
+    );
+    assert!(
+        needs_approval().await,
+        "本人からの申請が承認待ちの間はフォロー中に数えない"
+    );
+
+    follows.accept(target_id, follower_id).await.unwrap();
+    assert!(!needs_approval().await);
+
+    actors
+        .update_follow_approval(target_id, None, Some(false))
+        .await
+        .unwrap();
+    assert!(
+        needs_approval().await,
+        "設定 OFF ならフォロー中でも承認が要る"
+    );
 
     cleanup_test_actors(&pool, follower_id, target_id).await;
 }

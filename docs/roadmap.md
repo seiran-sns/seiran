@@ -76,6 +76,7 @@
 - [x] **ユーザー凍結（ローカル・リモート共通）** — `docs/database.md`「`actors.suspended_at`」
 - [x] **既存Bluesky DIDの転入・seiranからの転出** — `docs/account_migration.md`
 - [x] **フォロー承認制（`actors.is_locked`）** — `docs/protocols.md`「フォロー承認制」
+- [x] **フォロー中ユーザーからのフォロー申請の自動承認（`actors.auto_accept_followed`）** — `docs/protocols.md`「フォロー承認制」
 - [x] **プライバシー設定「Bskyのおすすめから除外」** — `docs/protocols.md` 3節
 - [x] **ロール `emoji-editor`・管理画面のトピック別アクセス制御（#179）** — `docs/database.md`
 - [x] **制限ロール `silence`（パブリック投稿不可）・`quarantine`（加えてフォロワー以外への働きかけ不可、新規フォロー上限24時間10人、ハッシュタグタイムラインに出ない）** — `docs/architecture.md`

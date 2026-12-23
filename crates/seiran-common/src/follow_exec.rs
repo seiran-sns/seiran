@@ -16,13 +16,14 @@ use sqlx::PgPool;
 
 use crate::ap::ApClient;
 use crate::atp::fetch_bsky_profile;
+use crate::follow_approval::{approve_pending_follow, requires_approval, ApprovalConfig};
 use crate::follow_target::{classify_follow_target, FollowTargetKind};
 use crate::generate_snowflake_id;
 use crate::jetstream_control::touch_jetstream_wanted_dids;
 use crate::queue::worker::{priority, FollowExecConfig};
 use crate::repository::follow::PendingFollowUpsert;
 use crate::repository::NotificationKind;
-use crate::repository::{FediActorProfile, FollowRepository};
+use crate::repository::{Actor, FediActorProfile, FollowRepository};
 use crate::traits::{Job, JobQueue};
 
 #[derive(Debug, Clone)]
@@ -82,7 +83,15 @@ pub async fn execute_follow(
 ) -> Result<FollowOutcome, FollowError> {
     match classify_follow_target(target, &config.local_domain) {
         FollowTargetKind::Local(username) => {
-            follow_local(&username, local_actor_id, local_username, config).await
+            follow_local(
+                &username,
+                local_actor_id,
+                local_username,
+                pool,
+                queue,
+                config,
+            )
+            .await
         }
         FollowTargetKind::Bsky(actor_id_or_handle) => {
             follow_bsky(
@@ -200,6 +209,8 @@ async fn follow_local(
     username: &str,
     local_actor_id: i64,
     local_username: &str,
+    pool: &PgPool,
+    queue: &Arc<dyn JobQueue>,
     config: &FollowExecConfig,
 ) -> Result<FollowOutcome, FollowError> {
     let target_actor = config
@@ -219,7 +230,10 @@ async fn follow_local(
     // 承認されるまで実行しない（`follow_approval::approve_pending_follow`が承認時に行う）。
     // ロック中は「フォローが本当に成立していない」状態を保つのが目的（承認前に相手が
     // フォロワーとしてATP上に見えてしまうのを避ける）。
-    if target_actor.is_locked {
+    let needs_approval = requires_approval(&config.follows, &target_actor, local_actor_id)
+        .await
+        .map_err(|e| FollowError::Internal(format!("[follow/local] フォロー関係確認失敗: {e}")))?;
+    if needs_approval {
         let upsert = config
             .follows
             .upsert_pending(local_actor_id, target_actor.id)
@@ -276,6 +290,17 @@ async fn follow_local(
         });
     }
 
+    // 自動承認の対象になる前に出した申請が残っていれば、その申請を承認する（下の INSERT は
+    // 既存行を変えないので、pending のまま「フォロー済み」と返してしまう）。
+    if target_actor.is_locked
+        && approve_existing_request(local_actor_id, &target_actor, pool, queue, config).await?
+    {
+        return Ok(FollowOutcome::Accepted {
+            target_uri: format!("https://{}/users/{}", config.local_domain, username),
+            already_following: false,
+        });
+    }
+
     let inserted = match local_follow_atp_subject(config, local_actor_id, &target_actor).await? {
         Some(target_did) => {
             establish_atp_follow(
@@ -325,6 +350,43 @@ async fn follow_local(
         target_uri: format!("https://{}/users/{}", config.local_domain, username),
         already_following: !inserted,
     })
+}
+
+/// `follower_actor_id` から `target` への承認待ちの申請があれば承認し、承認したかを返す。
+async fn approve_existing_request(
+    follower_actor_id: i64,
+    target: &Actor,
+    pool: &PgPool,
+    queue: &Arc<dyn JobQueue>,
+    config: &FollowExecConfig,
+) -> Result<bool, FollowError> {
+    let status = config
+        .follows
+        .find_status(follower_actor_id, target.id)
+        .await
+        .map_err(|e| FollowError::Internal(format!("[follow/local] 申請の確認失敗: {e}")))?;
+    if status.as_deref() != Some("pending") {
+        return Ok(false);
+    }
+    let follower = config
+        .actors
+        .find_by_id(follower_actor_id)
+        .await
+        .map_err(|e| FollowError::Internal(format!("[follow/local] フォロワー取得失敗: {e}")))?
+        .ok_or(FollowError::NotFound("フォロワーが見つかりません"))?;
+    let cfg = ApprovalConfig {
+        db: pool,
+        follows: &config.follows,
+        notifications: &config.notifications,
+        atp_service: &config.atp_service,
+        queue,
+        stream_hub: &config.stream_hub,
+        local_domain: config.local_domain.as_str(),
+    };
+    approve_pending_follow(&cfg, &follower, target)
+        .await
+        .map_err(|e| FollowError::Internal(format!("[follow/local] 自動承認失敗: {e}")))?;
+    Ok(true)
 }
 
 /// ローカル同士のフォローを ATP に記録するときの相手の DID。どちらかが DID を持たない
