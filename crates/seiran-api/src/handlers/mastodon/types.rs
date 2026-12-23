@@ -204,6 +204,31 @@ pub struct MastodonStatus {
     pub emoji_reactioned: Option<bool>,
 }
 
+/// `GET /api/v1/statuses/:id/history` の1件（`StatusEdit`）。
+#[derive(Serialize, Clone, Debug)]
+pub struct MastodonStatusEdit {
+    pub content: String,
+    pub spoiler_text: String,
+    pub sensitive: bool,
+    /// この版の内容になった日時。
+    pub created_at: String,
+    pub account: MastodonAccount,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll: Option<MastodonStatusEditPoll>,
+    pub media_attachments: Vec<MastodonMediaAttachment>,
+    pub emojis: Vec<MastodonEmoji>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct MastodonStatusEditPoll {
+    pub options: Vec<MastodonStatusEditPollOption>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct MastodonStatusEditPollOption {
+    pub title: String,
+}
+
 #[derive(Serialize, Clone, Debug)]
 pub struct MastodonContext {
     pub ancestors: Vec<MastodonStatus>,

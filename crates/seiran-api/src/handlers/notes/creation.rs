@@ -257,6 +257,7 @@ async fn create_repost(
         repost_count: 0,
         link_cards: vec![],
         content_html: None,
+        edited_at: None,
     };
     // 元ポストを埋め込んでから返す（#45: リポストカードの中身）。
     embed_renotes(
@@ -1114,6 +1115,7 @@ async fn persist_regular_post(
         repost_count: 0,
         link_cards: lc_map.remove(&post_id).unwrap_or_default(),
         content_html: None,
+        edited_at: None,
     };
     embed_quotes(
         &state.db,

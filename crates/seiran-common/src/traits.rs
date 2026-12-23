@@ -354,6 +354,10 @@ pub enum Job {
         at_uri: String,
     },
 
+    /// Bsky投稿の編集を反映する。Jetstreamで届いた`update`（版`cid`）をAppViewが採用したかを
+    /// 確かめ、採用した版の内容を保存する。インデックスの反映が遅れていればリトライで待つ。
+    BskyPostEditApply { at_uri: String, cid: String },
+
     /// リモートインスタンス（Fedi、`actors.domain`単位）のnodeinfoを取得し
     /// `remote_instance_meta` へキャッシュする（#NoteCardリモートサーバー表示）。
     /// notes API / Misskey互換API がキャッシュ未登録のドメインを見つけた際に積む。
@@ -588,6 +592,10 @@ mod tests {
                 post_id: 2,
                 author_did: "did:plc:test".into(),
                 at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
+            },
+            Job::BskyPostEditApply {
+                at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
+                cid: "bafytest".into(),
             },
             Job::FollowImportProcess { request_id: 1 },
             Job::EmojiImportProcess { request_id: 1 },

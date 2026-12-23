@@ -34,6 +34,8 @@ pub struct BskyPost {
     pub author_display_name: Option<String>,
     pub author_avatar: Option<String>,
     pub indexed_at: DateTime<Utc>,
+    /// AppView が編集を採用した日時（編集されていなければ `None`）。
+    pub edited_at: Option<DateTime<Utc>>,
     /// `app.bsky.feed.post` レコード本体。
     pub record: serde_json::Value,
     /// `record.seiranPost.counterpartAuthorId`（他 seiran の投稿者が AP 側の相手として申告する
@@ -67,6 +69,10 @@ impl BskyPost {
             author_display_name: p["author"]["displayName"].as_str().map(str::to_string),
             author_avatar: p["author"]["avatar"].as_str().map(str::to_string),
             indexed_at,
+            edited_at: p
+                .get("editedAt")
+                .and_then(|v| v.as_str())
+                .and_then(|value| value.parse().ok()),
             record: record.clone(),
             seiran_counterpart_author: seiran_counterpart_author_of(record),
             threadgate_allow: threadgate_allow_of_post_view(p),
@@ -125,6 +131,8 @@ struct PostView {
     author: ProfileViewBasic,
     record: serde_json::Value,
     indexed_at: String,
+    #[serde(default)]
+    edited_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,7 +172,8 @@ struct CreateRecordResp {
 }
 
 use crate::atp::ingest::{
-    parse_post_record, prepare_bsky_post, save_bsky_post, BskyPostAuthor, GateFetch, IngestMode,
+    apply_bsky_edit, parse_post_record, prepare_bsky_post, save_bsky_post, BskyIngestOutcome,
+    BskyPostAuthor, GateFetch, IncomingBskyPost, IngestMode,
 };
 
 // ─── 公開 API ─────────────────────────────────────────────────────────────
@@ -257,6 +266,7 @@ pub async fn fetch_atp_history(
                 author_display_name: post.author.display_name,
                 author_avatar: post.author.avatar,
                 indexed_at,
+                edited_at: post.edited_at.and_then(|s| s.parse().ok()),
                 seiran_counterpart_author: seiran_counterpart_author_of(&post.record),
                 record: post.record,
                 threadgate_allow: None,
@@ -548,8 +558,31 @@ async fn ingest_appview_post(
     post: &BskyPost,
     gate_fetch: &GateFetch,
 ) -> Result<i64, String> {
-    let parsed = parse_post_record(&post.author_did, &post.record, post.cid.clone())
+    let incoming = prepare_appview_post(pool, actor_id, post).await?;
+    let outcome = save_bsky_post(pool, queue, http, &incoming, gate_fetch)
+        .await
+        .map_err(|e| e.to_string())?;
+    // 保存済みの投稿が、こちらの知らないうちに編集されていた（接続が切れていた間の編集や、
+    // フォローしていない人の投稿）。
+    if let BskyIngestOutcome::Duplicate { post_id } = &outcome {
+        if incoming.edited_at.is_some() {
+            apply_bsky_edit(pool, *post_id, &incoming)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(outcome.post_id())
+}
+
+/// AppView から取得した投稿を、保存・編集の反映に使う形にする。
+pub(crate) async fn prepare_appview_post(
+    pool: &sqlx::PgPool,
+    actor_id: i64,
+    post: &BskyPost,
+) -> Result<IncomingBskyPost, String> {
+    let mut parsed = parse_post_record(&post.author_did, &post.record, post.cid.clone())
         .ok_or_else(|| format!("投稿レコードに text/createdAt がありません: {}", post.uri))?;
+    parsed.edited_at = post.edited_at;
     let author = BskyPostAuthor {
         actor_id,
         username: post.author_handle.clone(),
@@ -557,7 +590,7 @@ async fn ingest_appview_post(
         avatar_url: post.author_avatar.clone(),
     };
     // こちらから取りに行ったものなので、拒否サーバーの制限は掛けない（`IngestMode::Fetched`）。
-    let Some(incoming) = prepare_bsky_post(
+    prepare_bsky_post(
         pool,
         &post.author_did,
         &post.uri,
@@ -566,13 +599,7 @@ async fn ingest_appview_post(
         IngestMode::Fetched,
     )
     .await
-    else {
-        return Err(format!("投稿を準備できませんでした: {}", post.uri));
-    };
-    save_bsky_post(pool, queue, http, &incoming, gate_fetch)
-        .await
-        .map(|outcome| outcome.post_id())
-        .map_err(|e| e.to_string())
+    .ok_or_else(|| format!("投稿を準備できませんでした: {}", post.uri))
 }
 
 /// AppView `app.bsky.actor.getProfile` でプロフィールを取得する。

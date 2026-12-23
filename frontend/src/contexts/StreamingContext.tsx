@@ -6,6 +6,7 @@ import { getAdminTopics } from "../lib/roles";
 import { setFollowStatus as setFollowStatusStore } from "../stores/followStatusStore";
 import { updatePollResults } from "../stores/pollVoteStore";
 import { addLinkCard } from "../stores/linkCardStore";
+import { markNoteEdited } from "../stores/noteEditStore";
 import { useAuth } from "./AuthContext";
 import { resolveStreamNote } from "./resolveStreamNote";
 import { useStreaming } from "../hooks/useStreaming";
@@ -263,6 +264,9 @@ export function StreamingProvider({ children }: { children: React.ReactNode }) {
         // 購読しているので、ストアへ足すだけで表示中のカードに出る（pollUpdated と同じ）。
         const update = body as { postId: string; linkCard: LinkCard };
         addLinkCard(update.postId, update.linkCard);
+      } else if (type === "noteEdited") {
+        // 本文は載っていない。NoteCard が購読している共有ストアが、表示中のノートだけ取り直す。
+        markNoteEdited((body as { postId: string }).postId);
       } else if (type === "scheduledPostsChanged") {
         refreshScheduledPostCounts();
         scheduledListeners.current.forEach((cb) => cb());

@@ -150,7 +150,7 @@ pub async fn handle(raw_activity: String, ctx: Arc<JobContext>) -> Result<(), St
             None => handle_undo(activity, &inbox).await,
         },
         "Delete" => handle_delete(activity, &inbox).await,
-        "Update" => handle_update(activity, &inbox).await,
+        "Update" => handle_update(activity, &inbox, ap_client).await,
         "Move" => handle_move(activity, &inbox, ap_client).await,
         "Announce" => handle_announce(activity, &inbox, ap_client).await,
         "Flag" => handle_flag(activity, &inbox, ap_client).await,

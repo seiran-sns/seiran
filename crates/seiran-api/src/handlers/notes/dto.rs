@@ -187,6 +187,27 @@ pub struct AttachmentResponse {
     pub blurhash: Option<String>,
 }
 
+impl From<seiran_common::repository::post_edit::StoredAttachment> for AttachmentResponse {
+    fn from(a: seiran_common::repository::post_edit::StoredAttachment) -> Self {
+        Self {
+            id: None,
+            url: a.url,
+            mime_type: a.mime_type.unwrap_or_else(|| "image/jpeg".to_string()),
+            width: 0,
+            height: 0,
+            thumbnail_url: a.thumbnail_url,
+            duration_ms: None,
+            sha256: None,
+            size: None,
+            media_created_at: None,
+            is_sensitive: a.is_sensitive,
+            is_gif: a.is_gif,
+            is_animated_image: false,
+            blurhash: None,
+        }
+    }
+}
+
 /// URLカード（`app.bsky.embed.external`、GIFピッカー由来を除く）。
 /// フロント側は`embed_src`の有無で埋め込みプレーヤー表示（oEmbed discovery経由、
 /// YouTube/Spotify/Apple Music/SoundCloud/Vimeo等）とx.com/一般URL表示に振り分ける。
@@ -349,6 +370,10 @@ pub struct NoteResponse {
     /// 描画（`RichText`）にフォールバックする。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_html: Option<String>,
+    /// 現在の内容に編集された日時（編集されていなければ省略）。過去の内容は
+    /// `GET /api/notes/:id/versions`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -623,7 +648,15 @@ pub fn to_note_response(
         repost_count: p.repost_count,
         link_cards,
         content_html: p.content_html,
+        edited_at: p.edited_at.map(|at| at.to_rfc3339()),
     }
+}
+
+/// `GET /api/notes/:id/versions` の応答。
+#[derive(Serialize)]
+pub struct NoteVersionsResponse {
+    /// 新しい順。先頭は現在の内容。
+    pub versions: Vec<NoteResponse>,
 }
 
 /// プロフィール「投稿」タブの投稿＋リアクション混合フィード（`handlers::users::user_posts`の

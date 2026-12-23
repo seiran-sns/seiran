@@ -4,9 +4,8 @@
 //! seiranネイティブ投稿API（`handlers::notes::create_regular_post`）と対になる、
 //! ATPレコード起点の投稿作成経路。
 //!
-//! Bskyには投稿編集機能が無く、標準クライアントは常に新規rkeyで `createRecord` する
-//! ため、`action` は常に `"create"` 扱いで統一する（`putRecord`/`applyWrites#update` も
-//! この経路を通すが、既存の `at_uri` と衝突する rkey を指定した場合はエラーになる）。
+//! `putRecord`/`applyWrites#update` もこの経路を通す。既存の投稿の rkey を指定した更新（Bluesky の
+//! 投稿編集）には対応しておらず、何も保存せずに `POST_ALREADY_EXISTS` で断る。
 
 use chrono::{DateTime, Utc};
 use seiran_common::repository::NewNotification;
@@ -106,6 +105,17 @@ pub async fn create_post_from_record(
         .at_did
         .clone()
         .ok_or_else(|| ApiError::Internal("at_did が未設定です".to_string()))?;
+
+    // 投稿の更新（`putRecord`・`applyWrites#update`）にはまだ対応していない。レコードのコミットは
+    // 投稿の保存・通知の後なので、ここで断らないと、コミットだけが `at_uri` の重複で失敗して
+    // 更新後の本文の投稿と通知が残る。
+    let at_uri = format!("at://{}/app.bsky.feed.post/{}", at_did, rkey);
+    if seiran_common::repository::bsky_ingest::post_exists_by_at_uri(&state.db, &at_uri)
+        .await
+        .map_err(|e| ApiError::Internal(format!("重複チェック失敗: {}", e)))?
+    {
+        return Err(ApiError::Conflict("POST_ALREADY_EXISTS"));
+    }
 
     let text = record
         .get("text")

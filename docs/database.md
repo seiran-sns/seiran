@@ -19,6 +19,7 @@ ID の採番は2系統:
 | `users` | ローカルアカウント（メール/パスワード、ロール） |
 | `actors` | ローカル/リモート（Fedi・Bsky・ブリッジ）を統一するアクター |
 | `posts` | 投稿・リプライ・リポスト・引用 |
+| `post_versions` | 編集された投稿の編集前の内容 |
 | `reactions` | 絵文字/いいねリアクション |
 | `dm_bsky_reactions` / `dm_hidden_messages` | Bsky 宛 DM 専用のリアクション・個人非表示フラグ |
 | `follows` | フォロー関係（申請中/成立） |
@@ -185,8 +186,12 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 - `bsky_reply_allow`（JSONB、NULL = 制限なし、`[]` = 投稿者以外は返信不可）/`bsky_quote_disabled`: リモート Bsky 投稿の threadgate の `allow` と、postgate の `#disableRule` の有無（`docs/protocols.md` 3節）。
 - `language`: ISO 639-1。Bsky の `langs` にだけ使う。許可値（`SUPPORTED_LANGUAGES`、7言語）はアプリ層で検証する。NULL なら `langs` を省略する。
 - `poll`/`poll_update_received`/`poll_fetched_at`: 下記「アンケート」。
+- `edited_at`: 現在の内容に編集された日時。NULL なら未編集。下記 `post_versions`。
 - `scheduled_post_id`: 予約投稿から作った投稿の元の予約 ID（部分 UNIQUE `posts_scheduled_post_id_key`）。下記「予約投稿」。
 - `{reply_to,quote_of,repost_of}_ap_uri`/`_ref_status`（ENUM `post_reference_status`: `pending`/`gone`）: 取り込み時に解決できなかった参照（`docs/protocols.md` 1節・4節）。
+
+### `post_versions`（編集前の内容）
+編集された投稿の過去の版。現在の内容は `posts` にあり、ここには置かない（タイムラインのクエリが版を意識しなくて済むように）。`version` は1から始まり、`written_at` はその版の内容になった日時（最初の版は投稿日時）。添付は `post_attachments` を差し替えるので、版ごとに JSON で持つ。引用元（`quote_of_*`）は `posts` と同じ形で持つ。Fedi の編集には回数の制限が無いため、1投稿20版で打ち切り、最初の版は必ず残す（`repository::post_edit`）。
 
 ### 予約投稿（`scheduled_posts`）
 投稿 API の本文（`CreateNoteRequest`）を `request`（JSONB）にそのまま持ち、予約日時（`scheduled_at`）に投稿処理へ流す（`docs/architecture.md` 11節）。`posts` に公開前の行を作らないのは、可視性判定・タイムライン・検索・配送のすべてに「公開前」の状態を持ち込まないため。
