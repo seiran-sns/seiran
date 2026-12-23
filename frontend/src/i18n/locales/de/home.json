@@ -61,6 +61,7 @@
     "showContent": "Zeigen",
     "hideContent": "Verstecken",
     "showAllContent": "Alles anzeigen",
+    "edited": "Bearbeitet",
     "editedAt": "Bearbeitet ({{date}})",
     "editHistoryTitle": "Bearbeitungsverlauf",
     "editHistoryCurrent": "Aktuelle Version",

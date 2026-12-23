@@ -61,6 +61,7 @@
     "showContent": "显示",
     "hideContent": "隐藏",
     "showAllContent": "显示全部",
+    "edited": "已编辑",
     "editedAt": "已编辑（{{date}}）",
     "editHistoryTitle": "编辑记录",
     "editHistoryCurrent": "当前内容",

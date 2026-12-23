@@ -36,12 +36,15 @@ export default function MessageContent({ note: rawNote }: { note: Note }) {
       )}
       {showContent && (
         <>
-          {note.text && (
+          {(note.text || note.editedAt) && (
             <p className={styles.body}>
               {note.contentHtml ? (
-                <RichHtml html={note.contentHtml} emojis={note.emojis} />
+                <RichHtml html={note.contentHtml} emojis={note.emojis} trailing={<EditedMark note={note} />} />
               ) : (
-                <RichText text={note.text} emojis={note.emojis} />
+                <>
+                  <RichText text={note.text} emojis={note.emojis} />
+                  <EditedMark note={note} />
+                </>
               )}
             </p>
           )}
@@ -64,7 +67,6 @@ export default function MessageContent({ note: rawNote }: { note: Note }) {
           {note.quote && <QuoteCard note={note.quote} />}
         </>
       )}
-      <EditedMark note={note} />
     </>
   );
 }

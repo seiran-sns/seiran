@@ -108,7 +108,6 @@ export function QuoteCard({ note: rawNote }: { note: Note }) {
         <Link to={`/notes/${note.id}`} className={styles.time}>
           <time>{formatDate(note.createdAt)}</time>
         </Link>
-        {!note.authorSuspended && <EditedMark note={note} />}
       </div>
 
       <div className={styles.quoteRelations}>
@@ -143,9 +142,12 @@ export function QuoteCard({ note: rawNote }: { note: Note }) {
             <>
               <p className={styles.quoteBody}>
                 {note.contentHtml ? (
-                  <RichHtml html={note.contentHtml} emojis={note.emojis} />
+                  <RichHtml html={note.contentHtml} emojis={note.emojis} trailing={<EditedMark note={note} />} />
                 ) : (
-                  <RichText text={note.text} emojis={note.emojis} />
+                  <>
+                    <RichText text={note.text} emojis={note.emojis} />
+                    <EditedMark note={note} />
+                  </>
                 )}
               </p>
               <NoteAttachments attachments={note.attachments} />
@@ -472,7 +474,6 @@ function PostContent({
               ) : (
                 <time className={styles.time}>{formatDate(note.createdAt)}</time>
               )}
-              {!redactSuspendedAuthor && <EditedMark note={note} />}
             </span>
             <span className={styles.acctRow}>
               <UserContextMenu target={authorTarget}>
@@ -596,9 +597,12 @@ function PostContent({
               <div ref={contentBodyRef}>
                 <p className={styles.body}>
                   {note.contentHtml ? (
-                    <RichHtml html={note.contentHtml} emojis={note.emojis} />
+                    <RichHtml html={note.contentHtml} emojis={note.emojis} trailing={<EditedMark note={note} />} />
                   ) : (
-                    <RichText text={note.text} emojis={note.emojis} />
+                    <>
+                      <RichText text={note.text} emojis={note.emojis} />
+                      <EditedMark note={note} />
+                    </>
                   )}
                 </p>
                 <NoteAttachments attachments={note.attachments} />

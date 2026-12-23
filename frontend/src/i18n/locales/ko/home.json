@@ -61,6 +61,7 @@
     "showContent": "보여주다",
     "hideContent": "숨다",
     "showAllContent": "전체 보기",
+    "edited": "수정됨",
     "editedAt": "수정됨 ({{date}})",
     "editHistoryTitle": "수정 기록",
     "editHistoryCurrent": "현재 내용",

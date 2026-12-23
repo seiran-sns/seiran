@@ -61,6 +61,7 @@
     "showContent": "Montrer",
     "hideContent": "Cacher",
     "showAllContent": "Tout afficher",
+    "edited": "Modifié",
     "editedAt": "Modifié ({{date}})",
     "editHistoryTitle": "Historique des modifications",
     "editHistoryCurrent": "Version actuelle",

@@ -11,15 +11,14 @@ import RichHtml from "./RichHtml";
 import RichText from "./RichText";
 import styles from "./EditedMark.module.css";
 
-/** 編集済みの印（✏️）。押すと編集履歴を開く。編集されていないノートでは何も出さない。 */
+/** 本文の末尾に続けて置く「編集済み」ボタン。押すと編集履歴を開く。編集されていないノートでは
+ * 何も出さない。 */
 export default function EditedMark({ note }: { note: Note }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<Note[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!note.editedAt) return null;
-
-  const label = t("home:noteCard.editedAt", { date: formatDate(note.editedAt) });
 
   async function show() {
     setOpen(true);
@@ -34,15 +33,15 @@ export default function EditedMark({ note }: { note: Note }) {
   return (
     // モーダルは body 直下に描画されるが、React のイベントはカードへ伝わる（カードのクリックで
     // 詳細画面へ移動してしまう）ので、ここで止める。
-    <span className={styles.wrap} onClick={(e) => e.stopPropagation()}>
+    <span onClick={(e) => e.stopPropagation()}>
+      {note.text && " "}
       <button
         type="button"
         className={styles.mark}
-        title={label}
-        aria-label={label}
+        title={t("home:noteCard.editedAt", { date: formatDate(note.editedAt) })}
         onClick={() => void show()}
       >
-        <TwemojiEmoji emoji="✏️" />
+        {t("home:noteCard.edited")}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t("home:noteCard.editHistoryTitle")}>
         {error && <p>{error}</p>}

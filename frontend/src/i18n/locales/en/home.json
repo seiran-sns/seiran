@@ -61,6 +61,7 @@
     "showContent": "Show",
     "hideContent": "Hide",
     "showAllContent": "Show all",
+    "edited": "Edited",
     "editedAt": "Edited ({{date}})",
     "editHistoryTitle": "Edit history",
     "editHistoryCurrent": "Current version",

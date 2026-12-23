@@ -1,20 +1,22 @@
-.wrap {
-  flex-shrink: 0;
-  font-size: 0.76rem;
-}
-
+/* リアクションの「全部」・絵文字検索結果の開閉ボタンと同じ体裁。本文の行の途中に入るので、
+   行の高さを押し広げないよう縦の寸法だけ詰める。 */
 .mark {
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  font-size: inherit;
-  line-height: inherit;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.78rem;
+  line-height: 1.3rem;
+  font-family: inherit;
+  white-space: nowrap;
+  vertical-align: middle;
   cursor: pointer;
-  opacity: 0.7;
 }
 
 .mark:hover {
-  opacity: 1;
+  background: var(--accent-hover);
 }
 
 .version {
