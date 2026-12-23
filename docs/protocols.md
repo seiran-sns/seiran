@@ -87,7 +87,7 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 - **ATP（Jetstream の `update`）**: PDS は投稿レコードの更新を何でも受理するが、Bluesky の AppView は、投稿から5分以内・1回だけ・本文と言語と facet の位置と alt の変更と閲覧注意ラベルの追加だけ、という条件を満たす編集しか採用しない。条件をこちらに複製すると本家の変更でずれるので、`Job::BskyPostEditApply` が AppView に問い合わせ、`PostView.editedAt` の付いた版だけを反映する（インデックスの遅れはリトライで待ち、現れなければ却下とみなす）。`at_cid` も新しい版へ進める（進めないと、以後こちらから付ける引用・返信・いいねが編集前の版を指す）。
 - **AppView からの取得**: 保存済みの投稿が編集されていれば、その場で反映する。初めて取り込む投稿が編集済みなら（AP は `updated`、ATP は `editedAt`）、`edited_at` だけを保存する（編集前の内容は無い）。
 - **`seiranPost` 付きの投稿の ATP 側の編集**: `seiranPost` を変えた編集は AppView に採用されないので、編集後も `seiranPost` は編集前のまま残る。編集済みの投稿の本文は標準の `text`/`facets` から取る。ただし CW 付きの投稿の `text` は警告文なので、本文は変えずに `at_cid` だけ進める。AP 側にはこの制約が無く、編集後も `seiranPost` を使う。
-- **履歴**: `GET /api/notes/:id/versions`（新しい順、公開範囲は投稿と同じ）と Mastodon 互換の `GET /api/v1/statuses/:id/history`（古い順）。引用元と URL カードは過去の版に残さない。
+- **履歴**: `GET /api/notes/:id/versions`（新しい順、公開範囲は投稿と同じ）と Mastodon 互換の `GET /api/v1/statuses/:id/history`（古い順）。引用元は版ごとに残し、閲覧者に見えるものだけを埋め込む（引用カードの中身は引用元の現在の内容）。URL カードは過去の版に残さない。
 
 ### フォロー承認制（`actors.is_locked`）
 Mastodon/Misskey 準拠の `manuallyApprovesFollowers`。Actor 文書に同名フィールドで出す。投稿の公開範囲には影響せず、フォローの成立に本人の承認を要求するだけ。

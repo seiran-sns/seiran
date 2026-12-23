@@ -68,6 +68,7 @@
     "editHistoryPrevious": "Version précédente",
     "editHistoryOriginal": "Publication d'origine",
     "editHistoryUnavailable": "Ce serveur n'a pas conservé le contenu d'avant la modification.",
+    "editHistoryQuoteUnavailable": "La publication citée ne peut pas être affichée.",
     "votes": "{{count}} votes",
     "pollRemainingMinutes": "{{count}} min restantes",
     "pollRemainingSeconds": "{{count}} s restantes",

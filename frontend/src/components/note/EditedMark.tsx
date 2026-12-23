@@ -6,7 +6,9 @@ import Modal from "../common/Modal";
 import TwemojiEmoji from "../common/TwemojiEmoji";
 import ContentWarningText from "./ContentWarningText";
 import EmojiText from "./EmojiText";
+import HiddenPostGate from "./HiddenPostGate";
 import NoteAttachments from "./NoteAttachments";
+import { QuoteCard } from "./NoteCard";
 import RichHtml from "./RichHtml";
 import RichText from "./RichText";
 import styles from "./EditedMark.module.css";
@@ -96,6 +98,15 @@ function Version({ version, current }: { version: Note; current: boolean }) {
             </li>
           ))}
         </ul>
+      )}
+      {version.quote ? (
+        <HiddenPostGate post={version.quote}>
+          <QuoteCard note={version.quote} />
+        </HiddenPostGate>
+      ) : (
+        (version.quoteId || version.quoteStatus) && (
+          <p className={styles.unavailable}>{t("home:noteCard.editHistoryQuoteUnavailable")}</p>
+        )
       )}
     </section>
   );

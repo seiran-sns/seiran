@@ -205,6 +205,9 @@ async fn fedi_edit_replaces_content_and_keeps_previous_versions() {
     assert_eq!(list.len(), 3);
     assert_eq!(list[0]["text"], "さらに新しい本文");
     assert!(list[0]["editedAt"].is_string());
+    assert!(list[0]["quote"].is_null());
+    assert_eq!(list[1]["quote"]["id"], quoted.to_string(), "当時の引用元");
+    assert!(list[2]["quote"].is_null());
     assert_eq!(list[2]["text"], "元の本文");
     assert!(list[2]["editedAt"].is_null());
 
@@ -216,11 +219,17 @@ async fn fedi_edit_replaces_content_and_keeps_previous_versions() {
     assert!(json[0]["content"].as_str().unwrap().contains("元の本文"));
     assert_eq!(json[1]["media_attachments"].as_array().unwrap().len(), 1);
 
-    sqlx::query("UPDATE posts SET visibility = 'followers_only' WHERE id = $1")
-        .bind(post_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    let hide = |id: i64| {
+        sqlx::query("UPDATE posts SET visibility = 'followers_only' WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+    };
+    hide(quoted).await.unwrap();
+    let res = get(format!("/api/notes/{post_id}/versions")).await.unwrap();
+    let json = body_json(res).await;
+    assert!(json["versions"][1]["quote"].is_null(), "見えない引用元");
+
+    hide(post_id).await.unwrap();
     let res = get(format!("/api/notes/{post_id}/versions")).await.unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND, "見えない投稿の履歴");
 }

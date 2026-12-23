@@ -485,17 +485,20 @@ pub async fn note_versions(
     State(state): State<AppState>,
 ) -> Result<Json<dto::NoteVersionsResponse>, ApiError> {
     let post_id: i64 = id.parse().map_err(|_| ApiError::NotFound("NOT_FOUND"))?;
+    let viewer = user.map(|u| u.actor_id);
     let post = state
         .posts
-        .find_by_id_for_viewer(post_id, user.map(|u| u.actor_id))
+        .find_by_id_for_viewer(post_id, viewer)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .ok_or(ApiError::NotFound("NOTE_NOT_FOUND"))?;
-    let versions = super::queries::load_post_versions(&state.db, post)
+    let mut versions: Vec<_> = super::queries::load_post_versions(&state.db, post)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .into_iter()
         .map(|v| dto::to_note_response(v.post, v.attachments, Vec::new()))
         .collect();
+    super::queries::embed_quotes(&state.db, &mut versions, viewer).await;
+    super::queries::attach_relationship_flags(&state, &mut versions, viewer).await;
     Ok(Json(dto::NoteVersionsResponse { versions }))
 }

@@ -68,6 +68,7 @@
     "editHistoryPrevious": "以前の内容",
     "editHistoryOriginal": "最初の投稿",
     "editHistoryUnavailable": "編集前の内容は、このサーバーに残っていません。",
+    "editHistoryQuoteUnavailable": "引用元の投稿は表示できません。",
     "votes": "{{count}}票",
     "pollRemainingMinutes": "残り{{count}}分",
     "pollRemainingSeconds": "残り{{count}}秒",

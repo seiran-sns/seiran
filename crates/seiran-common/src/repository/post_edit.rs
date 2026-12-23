@@ -94,6 +94,7 @@ struct CurrentPost {
     poll: Option<serde_json::Value>,
     quote_of_post_id: Option<i64>,
     quote_of_ap_uri: Option<String>,
+    quote_of_ref_status: Option<String>,
     at_cid: Option<String>,
     created_at: DateTime<Utc>,
     edited_at: Option<DateTime<Utc>>,
@@ -135,7 +136,8 @@ pub async fn apply_post_edit(
     let mut tx = pool.begin().await?;
     let Some(current): Option<CurrentPost> = sqlx::query_as(
         "SELECT body, content_html, content_warning, emoji_map, mention_facets, poll,
-                quote_of_post_id, quote_of_ap_uri, at_cid, created_at, edited_at
+                quote_of_post_id, quote_of_ap_uri,
+                quote_of_ref_status::text AS quote_of_ref_status, at_cid, created_at, edited_at
          FROM posts WHERE id = $1 AND deleted_at IS NULL
          FOR UPDATE",
     )
@@ -325,8 +327,10 @@ async fn store_version(
     let version: i32 = sqlx::query_scalar(
         "INSERT INTO post_versions
              (post_id, version, body, content_html, content_warning, emoji_map, mention_facets,
-              poll, attachments, written_at)
-         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9
+              poll, attachments, written_at, quote_of_post_id, quote_of_ap_uri,
+              quote_of_ref_status)
+         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                $12::post_reference_status
          FROM post_versions WHERE post_id = $1
          RETURNING version",
     )
@@ -339,6 +343,9 @@ async fn store_version(
     .bind(&current.poll)
     .bind(sqlx::types::Json(attachments))
     .bind(current.edited_at.unwrap_or(current.created_at))
+    .bind(current.quote_of_post_id)
+    .bind(&current.quote_of_ap_uri)
+    .bind(&current.quote_of_ref_status)
     .fetch_one(&mut *conn)
     .await?;
     sqlx::query("DELETE FROM post_versions WHERE post_id = $1 AND version > 1 AND version <= $2")
@@ -411,17 +418,25 @@ pub struct PostVersionRow {
     pub poll: Option<serde_json::Value>,
     pub attachments: sqlx::types::Json<Vec<StoredAttachment>>,
     pub written_at: DateTime<Utc>,
+    pub quote_of_post_id: Option<i64>,
+    pub quote_of_ref_status: Option<String>,
 }
 
-/// 過去の版を新しい順に返す（現在の内容は含まない）。
+/// 過去の版を新しい順に返す（現在の内容は含まない）。版を残した時点で未取り込みだった引用元は、
+/// その後に取り込まれていればそれを返す。
 pub async fn past_versions(
     pool: &PgPool,
     post_id: i64,
 ) -> Result<Vec<PostVersionRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT body, content_html, content_warning, emoji_map, mention_facets, poll,
-                attachments, written_at
-         FROM post_versions WHERE post_id = $1 ORDER BY version DESC",
+        "SELECT v.body, v.content_html, v.content_warning, v.emoji_map, v.mention_facets, v.poll,
+                v.attachments, v.written_at,
+                COALESCE(v.quote_of_post_id,
+                    (SELECT q.id FROM posts q
+                     WHERE q.ap_object_id = v.quote_of_ap_uri OR q.at_uri = v.quote_of_ap_uri
+                     LIMIT 1)) AS quote_of_post_id,
+                v.quote_of_ref_status::text AS quote_of_ref_status
+         FROM post_versions v WHERE v.post_id = $1 ORDER BY v.version DESC",
     )
     .bind(post_id)
     .fetch_all(pool)

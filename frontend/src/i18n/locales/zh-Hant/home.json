@@ -68,6 +68,7 @@
     "editHistoryPrevious": "先前的內容",
     "editHistoryOriginal": "最初的貼文",
     "editHistoryUnavailable": "此伺服器沒有保存編輯前的內容。",
+    "editHistoryQuoteUnavailable": "無法顯示被引用的貼文。",
     "votes": "{{count}} 票",
     "pollRemainingMinutes": "剩餘{{count}}分鐘",
     "pollRemainingSeconds": "剩餘{{count}}秒",

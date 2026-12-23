@@ -68,6 +68,7 @@
     "editHistoryPrevious": "이전 내용",
     "editHistoryOriginal": "최초 게시물",
     "editHistoryUnavailable": "수정 전 내용은 이 서버에 남아 있지 않습니다.",
+    "editHistoryQuoteUnavailable": "인용한 게시물을 표시할 수 없습니다.",
     "votes": "{{count}} 투표",
     "pollRemainingMinutes": "{{count}}분 남음",
     "pollRemainingSeconds": "{{count}}초 남음",

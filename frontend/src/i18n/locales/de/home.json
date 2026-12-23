@@ -68,6 +68,7 @@
     "editHistoryPrevious": "Frühere Version",
     "editHistoryOriginal": "Ursprünglicher Beitrag",
     "editHistoryUnavailable": "Der Inhalt vor der Bearbeitung ist auf diesem Server nicht vorhanden.",
+    "editHistoryQuoteUnavailable": "Der zitierte Beitrag kann nicht angezeigt werden.",
     "votes": "{{count}} Stimmen",
     "pollRemainingMinutes": "noch {{count}} Min.",
     "pollRemainingSeconds": "noch {{count}} Sek.",

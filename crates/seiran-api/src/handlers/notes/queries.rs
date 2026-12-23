@@ -180,7 +180,7 @@ pub struct PostVersion {
 }
 
 /// `post` の全部の版を新しい順に返す（先頭は現在の内容）。メンションの表示名は解決済み。
-/// 引用元と URL カードは過去の版について残していないので、版の表示には含めない。
+/// URL カードは過去の版について残していないので、版の表示には含めない。
 pub async fn load_post_versions(
     db: &sqlx::PgPool,
     post: TimelinePost,
@@ -201,6 +201,8 @@ pub async fn load_post_versions(
             post_emoji_map: v.emoji_map,
             mention_facets: v.mention_facets,
             poll: v.poll,
+            quote_of_post_id: v.quote_of_post_id,
+            quote_of_ref_status: v.quote_of_ref_status,
             edited_at: (v.written_at != post.created_at).then_some(v.written_at),
             ..post.clone()
         });

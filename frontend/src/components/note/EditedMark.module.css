@@ -19,7 +19,9 @@
   background: var(--accent-hover);
 }
 
+/* 引用カード・添付はカードの字下げ量を余白に使う。モーダルはカードの外にあるので0にする。 */
 .version {
+  --indent: 0px;
   padding: 12px 0;
   font-size: 0.92rem;
 }

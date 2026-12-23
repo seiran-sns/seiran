@@ -68,6 +68,7 @@
     "editHistoryPrevious": "以前的内容",
     "editHistoryOriginal": "最初的帖子",
     "editHistoryUnavailable": "此服务器没有保存编辑前的内容。",
+    "editHistoryQuoteUnavailable": "无法显示被引用的帖子。",
     "votes": "{{count}} 票",
     "pollRemainingMinutes": "剩余{{count}}分钟",
     "pollRemainingSeconds": "剩余{{count}}秒",
