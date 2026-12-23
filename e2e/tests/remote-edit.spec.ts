@@ -70,7 +70,9 @@ test.describe("Fedi受信投稿の編集の反映", () => {
       await fedi.sendUpdateNote(SEIRAN_BASE_URL, apId, "updated無し");
       // 反映されないことの確認なので、ジョブが一巡する時間だけ待つ。
       await new Promise((r) => setTimeout(r, 3_000));
-      const note = (await (await request.get(`/api/notes/${id}`)).json()) as { text: string; editedAt?: string };
+      const res = await request.get(`/api/notes/${id}`, { headers: { Authorization: `Bearer ${alice.token}` } });
+      expect(res.ok()).toBeTruthy();
+      const note = (await res.json()) as { text: string; editedAt?: string };
       expect(note.text).toBe(text);
       expect(note.editedAt).toBeUndefined();
     } finally {
