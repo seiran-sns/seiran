@@ -896,6 +896,7 @@ mod tests {
             ap_bridge_post_id: None,
             atp_bridge_post_id: None,
             thread_root_post_id: None,
+            edited_at: None,
         }
     }
 

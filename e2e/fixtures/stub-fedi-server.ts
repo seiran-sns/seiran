@@ -60,6 +60,8 @@ export interface StubFediServer {
   /** このスタブアクターが送った投稿（`sendCreateNote`が返した Note ID）に対する
    * Delete(Tombstone)をseiranへ送る（リモート削除反映のE2E用）。 */
   sendDeleteNote(seiranBaseUrl: string, noteId: string): Promise<void>;
+  /** 投稿の編集（Update(Note)）を送る。`updatedAt`を省くと`updated`を載せない（編集ではないUpdate）。 */
+  sendUpdateNote(seiranBaseUrl: string, noteId: string, text: string, updatedAt?: Date): Promise<void>;
   /** seiranのノート（AP Note ID）へ、このスタブアクターからカスタム絵文字付きの`Like`を送る。
    * concrnt（Fedify）と同じく、絵文字が1つなので`tag`は配列でなく単一オブジェクトで送り、
    * `_misskey_reaction`は付けず`content`は`:shortcode:`にする。返り値は画像URL。 */
@@ -277,6 +279,23 @@ export function startStubFediServer(port = 0): Promise<StubFediServer> {
             id: `${base}/activities/${Date.now()}-${Math.random().toString(36).slice(2)}`,
             actor: stub.actorUri,
             object: { type: "Tombstone", id: noteId },
+          };
+          await signedPost(`${seiranBaseUrl}/inbox`, activity, stub.actorUri, privateKey);
+        },
+        async sendUpdateNote(seiranBaseUrl, noteId, text, updatedAt) {
+          const activity = {
+            "@context": "https://www.w3.org/ns/activitystreams",
+            type: "Update",
+            id: `${base}/activities/${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            actor: stub.actorUri,
+            object: {
+              type: "Note",
+              id: noteId,
+              attributedTo: stub.actorUri,
+              content: `<p>${text}</p>`,
+              to: ["https://www.w3.org/ns/activitystreams#Public"],
+              ...(updatedAt ? { updated: updatedAt.toISOString() } : {}),
+            },
           };
           await signedPost(`${seiranBaseUrl}/inbox`, activity, stub.actorUri, privateKey);
         },

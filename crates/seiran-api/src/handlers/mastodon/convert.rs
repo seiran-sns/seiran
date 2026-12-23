@@ -25,7 +25,7 @@ use super::types::{
     MastodonAccount, MastodonAccountSource, MastodonEmoji, MastodonField, MastodonMediaAttachment,
     MastodonMediaMeta, MastodonMediaMetaSize, MastodonNotification, MastodonPoll,
     MastodonPollOption, MastodonQuote, MastodonQuoteApproval, MastodonRelationship, MastodonStatus,
-    MastodonTag,
+    MastodonStatusEdit, MastodonStatusEditPoll, MastodonStatusEditPollOption, MastodonTag,
 };
 
 /// Mastodon エンティティの日時文字列。本家と同じ UTC・ミリ秒3桁・`Z` 終わりに揃える。
@@ -714,10 +714,8 @@ fn to_status(
 
     let content = if is_repost {
         String::new()
-    } else if let Some(html) = p.content_html.as_deref().filter(|h| !h.is_empty()) {
-        absolutize_html_links(html, local_domain)
     } else {
-        text_to_html(&p.body, local_domain)
+        content_of(p, local_domain)
     };
     let tags = if is_repost {
         Vec::new()
@@ -740,7 +738,7 @@ fn to_status(
         uri,
         url,
         created_at: mastodon_timestamp(p.created_at),
-        edited_at: None,
+        edited_at: p.edited_at.map(mastodon_timestamp),
         account,
         content,
         visibility,
@@ -902,6 +900,64 @@ async fn embed_references(
                 c.status.reblog = Some(Box::new(reblog.status.clone()));
             }
             c
+        })
+        .collect())
+}
+
+/// 本文の HTML。
+fn content_of(p: &TimelinePost, local_domain: &str) -> String {
+    match p.content_html.as_deref().filter(|h| !h.is_empty()) {
+        Some(html) => absolutize_html_links(html, local_domain),
+        None => text_to_html(&p.body, local_domain),
+    }
+}
+
+/// 投稿の各版を `StatusEdit` にする。Mastodon に合わせて古い順。
+pub async fn build_status_edits(
+    state: &AppState,
+    post: TimelinePost,
+    viewer: Option<i64>,
+) -> Result<Vec<MastodonStatusEdit>, ApiError> {
+    let Some(status) = build_statuses(state, vec![post.clone()], viewer)
+        .await?
+        .pop()
+    else {
+        return Ok(Vec::new());
+    };
+    let versions = crate::handlers::notes::queries::load_post_versions(&state.db, post)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(versions
+        .into_iter()
+        .rev()
+        .map(|v| {
+            let p = v.post;
+            MastodonStatusEdit {
+                content: content_of(&p, state.local_domain.as_str()),
+                sensitive: p.content_warning.is_some()
+                    || v.attachments.iter().any(|a| a.is_sensitive),
+                spoiler_text: p.content_warning.clone().unwrap_or_default(),
+                created_at: mastodon_timestamp(p.edited_at.unwrap_or(p.created_at)),
+                account: status.account.clone(),
+                poll: p.poll.as_ref().map(|poll| MastodonStatusEditPoll {
+                    options: poll["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|o| o["name"].as_str())
+                        .map(|title| MastodonStatusEditPollOption {
+                            title: title.to_string(),
+                        })
+                        .collect(),
+                }),
+                media_attachments: v
+                    .attachments
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| to_media_attachment(p.id, i, a))
+                    .collect(),
+                emojis: to_emojis(&[p.post_emoji_map.as_ref(), p.actor_emoji_map.as_ref()]),
+            }
         })
         .collect())
 }

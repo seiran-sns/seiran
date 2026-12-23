@@ -711,6 +711,45 @@ pub async fn broadcast_link_card_added(
     );
 }
 
+/// リモートの投稿が編集されたことを `noteEdited` で知らせる。本文は載せず、受け取った側が
+/// `GET /api/notes/:id` で取り直す（公開範囲の判定・メンションの解決を1か所で済ませるため）。
+/// 宛先は `pollUpdated` と同じ。DM は参加者だけに送る。
+pub async fn broadcast_note_edited(
+    stream_hub: &StreamHub,
+    follows: &dyn FollowRepository,
+    db: &sqlx::PgPool,
+    post_id: i64,
+) {
+    let (author_id, visibility, author_is_local) =
+        match crate::repository::post::stream_target(db, post_id).await {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(e) => {
+                tracing::error!("[streaming] noteEdited の配信先の取得に失敗: {}", e);
+                return;
+            }
+        };
+    let recipients = if visibility == "direct" {
+        let dm = crate::repository::PgDmRepository::new(db.clone());
+        let mut participants: HashSet<i64> = dm
+            .recipient_ids(post_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        participants.insert(author_id);
+        participants
+    } else {
+        author_and_followers(follows, author_id).await
+    };
+    stream_hub.publish_note_event(
+        recipients,
+        NoteSubscribers::for_post(post_id, &visibility, author_is_local),
+        "noteEdited",
+        serde_json::json!({ "postId": post_id.to_string() }),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ChannelKind, ChannelScope};

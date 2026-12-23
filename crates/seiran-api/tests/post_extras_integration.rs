@@ -109,6 +109,7 @@ fn ap_params<'a>(
         claimed_at_uri: None,
         bridge_of_post_id: None,
         bridged_original_uri: None,
+        edited_at: None,
         extras: Some(extras),
     }
 }
@@ -166,6 +167,7 @@ async fn bsky_post_with_failing_extras_leaves_nothing_and_retry_saves_all() {
         claimed_ap_object_id: None,
         bridge_of_post_id: None,
         bridged_original_uri: None,
+        edited_at: None,
         extras,
     };
 

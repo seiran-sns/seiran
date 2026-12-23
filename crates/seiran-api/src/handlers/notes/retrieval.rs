@@ -477,3 +477,25 @@ pub async fn resolve_note_reference(
         },
     }))
 }
+
+/// `GET /api/notes/:id/versions` — 投稿の編集履歴。閲覧できる人は投稿自体と同じ。
+pub async fn note_versions(
+    Path(id): Path<String>,
+    MaybeAuthedUser(user): MaybeAuthedUser,
+    State(state): State<AppState>,
+) -> Result<Json<dto::NoteVersionsResponse>, ApiError> {
+    let post_id: i64 = id.parse().map_err(|_| ApiError::NotFound("NOT_FOUND"))?;
+    let post = state
+        .posts
+        .find_by_id_for_viewer(post_id, user.map(|u| u.actor_id))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .ok_or(ApiError::NotFound("NOTE_NOT_FOUND"))?;
+    let versions = super::queries::load_post_versions(&state.db, post)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .into_iter()
+        .map(|v| dto::to_note_response(v.post, v.attachments, Vec::new()))
+        .collect();
+    Ok(Json(dto::NoteVersionsResponse { versions }))
+}

@@ -160,22 +160,26 @@ pub(crate) async fn save_ap_note_core(
     let remote = upsert_remote_fedi_actor(inbox, ap_client, actor_uri).await?;
     let actor_id = remote.actor_id;
 
-    // `seiranPost`拡張オブジェクト（#237）。検出できた場合、標準フィールドのベストエフォート
-    // 変換（このすぐ下から続く既存パイプライン）は変わらず計算されるが、下記の各所で
-    // その結果を上書きする（無ければ標準変換のフォールバックのまま使う設計、
-    // `docs/protocols.md` 5節）。
-    let seiran_post_ext = crate::seiran_post::SeiranPost::extract(note);
-
-    let content = convert_note_content(note, &note_id, actor_uri, &remote, inbox, ap_client).await;
-    let (quote_of_post_id, quote_of_ap_uri, quote_of_ref_status, content) =
-        resolve_quote_and_strip_fallback(note, content, ref_mode, inbox, ap_client).await;
-    let ConvertedNoteContent {
+    let NoteContent {
+        seiran_post_ext,
         tags,
         body,
-        content_html_sanitized,
+        content_html,
         emoji_map,
-    } = content;
-    let (content_html_sanitized, body) = prepend_article_title(note, content_html_sanitized, body);
+        quote_uri: _,
+        quote_of_post_id,
+        quote_of_ap_uri,
+        quote_of_ref_status,
+    } = resolve_note_content(
+        note,
+        &note_id,
+        actor_uri,
+        &remote.domain,
+        ref_mode,
+        inbox,
+        ap_client,
+    )
+    .await;
     // to/cc から可視性を判定（#配送先・可視性アイコン追加）。seiranPostがあれば申告された
     // 可視性で上書きする（不明な値ならAP標準の判定を使う）。
     let to_list = as_string_list(&note["to"]);
@@ -240,23 +244,6 @@ pub(crate) async fn save_ap_note_core(
 
     let (bridge_target_at_uri, bridge_of_post_id) = resolve_bridge_original(inbox, note).await;
 
-    // seiranPostがあれば本文・絵文字マップを標準変換の代わりに使う（Single Source of
-    // Truth、`docs/protocols.md` 5節）。添付は`attachments[]`から、URLカードは`linkCards[]`
-    // から`build_note_extras`が組み立てる。
-    let body = seiran_post_ext
-        .as_ref()
-        .map(|sp| sp.body.clone())
-        .unwrap_or(body);
-    let emoji_map = seiran_post_ext
-        .as_ref()
-        .map(|sp| sp.emoji_map.clone())
-        .unwrap_or(emoji_map);
-    let content_html_for_insert: Option<&str> = if seiran_post_ext.is_some() {
-        None
-    } else {
-        Some(&content_html_sanitized)
-    };
-
     // 付帯情報（CW・アンケート、ハッシュタグ、seiranPostのURLカード、添付）は投稿本体と同じ
     // トランザクションで書く（`crate::repository::post_extras`）。ここまでで外部への呼び出し
     // （アクター・参照・絵文字の解決）は済んでおり、トランザクションの中ではSQLしか発行しない。
@@ -270,7 +257,7 @@ pub(crate) async fn save_ap_note_core(
             id: post_id,
             actor_id,
             body: &body,
-            content_html: content_html_for_insert,
+            content_html: content_html.as_deref(),
             ap_object_id: &note_id,
             seiran_uuid,
             parent_original_post_id,
@@ -288,6 +275,7 @@ pub(crate) async fn save_ap_note_core(
             claimed_at_uri,
             bridge_of_post_id,
             bridged_original_uri: bridge_target_at_uri.as_deref(),
+            edited_at: note_updated_at(note).filter(|updated| *updated > created_at),
             extras: Some(&extras),
         })
         .await
@@ -317,8 +305,7 @@ pub(crate) async fn save_ap_note_core(
     // 元記事そのものに価値があるため、本文中リンクの有無に関わらず自身の`id`（ap_object_id）
     // も常にカード化候補へ加える（タイムライン上からでも元記事へジャンプできるように）。
     if extras.link_cards.is_empty() {
-        let article_url = (note["type"].as_str() == Some("Article")).then_some(note_id.as_str());
-        queue_link_cards_for_post(&inbox.queue, post_id, &body, article_url).await;
+        queue_link_cards_for_post(&inbox.queue, post_id, &body, article_url_of(note)).await;
     }
 
     Ok(SaveApNoteOutcome::Inserted(Box::new(SavedApNote {
@@ -337,6 +324,82 @@ pub(crate) async fn save_ap_note_core(
     })))
 }
 
+/// カードの先頭に必ず加える記事自身の URL（`Article` だけ）。
+pub(super) fn article_url_of(note: &serde_json::Value) -> Option<&str> {
+    (note["type"].as_str() == Some("Article"))
+        .then(|| note["id"].as_str())
+        .flatten()
+}
+
+/// Note の `updated`（最後に編集された日時）。
+///
+/// 送信側の時計が進んでいると、以後の正しい編集まで「古い」と扱ってしまうので、現在時刻で頭打ちに
+/// する。
+pub(super) fn note_updated_at(note: &serde_json::Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    note["updated"]
+        .as_str()
+        .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
+        .map(|updated| updated.min(chrono::Utc::now()))
+}
+
+/// Note の内容を保存できる形にしたもの（`resolve_note_content`）。
+pub(super) struct NoteContent {
+    /// `seiranPost`拡張オブジェクト（#237）。
+    pub seiran_post_ext: Option<crate::seiran_post::SeiranPost>,
+    /// 絵文字tag補完後の最終tag配列。
+    pub tags: Vec<serde_json::Value>,
+    pub body: String,
+    pub content_html: Option<String>,
+    pub emoji_map: serde_json::Value,
+    pub quote_uri: Option<String>,
+    pub quote_of_post_id: Option<i64>,
+    pub quote_of_ap_uri: Option<String>,
+    pub quote_of_ref_status: Option<RefStatus>,
+}
+
+/// Note の本文・絵文字・引用元を解決する。新規の保存と編集の反映（`update.rs`）が共有する。
+/// `seiranPost` があれば本文・絵文字マップは標準フィールドの変換結果ではなくそちらを使う
+/// （Single Source of Truth、`docs/protocols.md` 5節）。
+pub(super) async fn resolve_note_content(
+    note: &serde_json::Value,
+    note_id: &str,
+    actor_uri: &str,
+    author_domain: &str,
+    ref_mode: ReferenceResolutionMode,
+    inbox: &InboxContext,
+    ap_client: &ApClient,
+) -> NoteContent {
+    let seiran_post_ext = crate::seiran_post::SeiranPost::extract(note);
+    let content =
+        convert_note_content(note, note_id, actor_uri, author_domain, inbox, ap_client).await;
+    let quote_uri = extract_ap_quote_uri(note, &content.tags);
+    let (quote_of_post_id, quote_of_ap_uri, quote_of_ref_status, content) =
+        resolve_quote_and_strip_fallback(quote_uri.as_deref(), content, ref_mode, inbox, ap_client)
+            .await;
+    let ConvertedNoteContent {
+        tags,
+        body,
+        content_html_sanitized,
+        emoji_map,
+    } = content;
+    let (content_html_sanitized, body) = prepend_article_title(note, content_html_sanitized, body);
+    let (body, content_html, emoji_map) = match &seiran_post_ext {
+        Some(sp) => (sp.body.clone(), None, sp.emoji_map.clone()),
+        None => (body, Some(content_html_sanitized), emoji_map),
+    };
+    NoteContent {
+        seiran_post_ext,
+        tags,
+        body,
+        content_html,
+        emoji_map,
+        quote_uri,
+        quote_of_post_id,
+        quote_of_ap_uri,
+        quote_of_ref_status,
+    }
+}
+
 /// AP Note の本文を変換した結果（`convert_note_content`）。
 struct ConvertedNoteContent {
     /// 絵文字tag補完後の最終tag配列。
@@ -353,7 +416,7 @@ async fn convert_note_content(
     note: &serde_json::Value,
     note_id: &str,
     actor_uri: &str,
-    remote: &RemoteActorInfo,
+    author_domain: &str,
     inbox: &InboxContext,
     ap_client: &ApClient,
 ) -> ConvertedNoteContent {
@@ -381,11 +444,11 @@ async fn convert_note_content(
 
     // HTML タグを除去して本文を得る（<a href> はリンクとして保持し、Markdownリンク記法
     // `[text](url)` に変換する。メンションは `@user@host` のプレーンテキストに正規化）。
-    let mut body = ap_content_to_markdown_body(&content_html_pre, &tags, &remote.domain);
+    let mut body = ap_content_to_markdown_body(&content_html_pre, &tags, author_domain);
     // seiran Web UI でのリッチ表示用（`<blockquote>`/`<ruby>`等の構造保持、#233）。
     // `body`とは別に、意味的構造をクレンジングして保持したHTMLを`content_html`列に持つ。
     let mut content_html_sanitized =
-        sanitize_ap_content_html(&content_html_pre, &tags, &remote.domain);
+        sanitize_ap_content_html(&content_html_pre, &tags, author_domain);
     // リレー実装によっては、配送する Create の埋め込み Note から Emoji tag を
     // 省略する一方、object.id の正規 Note には完全な tag を載せる。本文に未解決の
     // shortcode がある場合だけ正規 Note を取得し、欠落した tag を補完する。
@@ -405,9 +468,9 @@ async fn convert_note_content(
                         tags.push(tag);
                     }
                 }
-                body = ap_content_to_markdown_body(&content_html_pre, &tags, &remote.domain);
+                body = ap_content_to_markdown_body(&content_html_pre, &tags, author_domain);
                 content_html_sanitized =
-                    sanitize_ap_content_html(&content_html_pre, &tags, &remote.domain);
+                    sanitize_ap_content_html(&content_html_pre, &tags, author_domain);
             }
             Err(error) => {
                 tracing::warn!(
@@ -419,9 +482,9 @@ async fn convert_note_content(
         }
     }
     // 本文中のカスタム絵文字（`:shortcode:`）→画像URLマップ（AP Note の tag 配列由来）。
-    record_remote_emojis(inbox, &remote.domain, &tags).await;
+    record_remote_emojis(inbox, author_domain, &tags).await;
     let emoji_map =
-        resolve_emoji_map_with_fallback(inbox, &remote.domain, &tags, &emoji_source).await;
+        resolve_emoji_map_with_fallback(inbox, author_domain, &tags, &emoji_source).await;
     ConvertedNoteContent {
         tags,
         body,
@@ -430,14 +493,14 @@ async fn convert_note_content(
     }
 }
 
-/// 引用URI抽出・解決（#116）と、本文からの`RE:`/`QT:`フォールバック行の除去。
+/// 引用URIの解決（#116）と、本文からの`RE:`/`QT:`フォールバック行の除去。
 /// `OneHopFetch`ならDBに無ければ1段階だけフェッチを試みる（#231）。取得できた場合、
 /// Misskey/Fedibirdが本文末尾に自動付加する`RE:`/`QT:`フォールバック行（引用URIと同じURLを
 /// 指す）を本文から取り除く。kmyblueの先頭`quote-inline`段落は`convert_note_content`で既に
 /// 除去済みのため、ここでは除去し損ねた場合（`class`が付かない・末尾に来るkmyblueの別表記等）
-/// のフォールバックとして働く。tag補完後の最終`tags`で`quote_uri`を再計算する。
+/// のフォールバックとして働く。tag補完後の最終`tags`から抽出した`quote_uri`を渡すこと。
 async fn resolve_quote_and_strip_fallback(
-    note: &serde_json::Value,
+    quote_uri: Option<&str>,
     mut content: ConvertedNoteContent,
     ref_mode: ReferenceResolutionMode,
     inbox: &InboxContext,
@@ -448,12 +511,11 @@ async fn resolve_quote_and_strip_fallback(
     Option<RefStatus>,
     ConvertedNoteContent,
 ) {
-    let quote_uri = extract_ap_quote_uri(note, &content.tags);
     let (quote_of_post_id, quote_of_ap_uri, quote_of_ref_status) =
-        resolve_ref(ref_mode, quote_uri.as_deref(), inbox, ap_client)
+        resolve_ref(ref_mode, quote_uri, inbox, ap_client)
             .await
             .into_parts();
-    if let Some(uri) = quote_uri.as_deref() {
+    if let Some(uri) = quote_uri {
         // 末尾（Fedibird/Misskey）と先頭（kmyblue）の両方を確認する。先頭段落を除去できて
         // いれば、ここでの先頭側呼び出しは通常no-opになる保険。
         content.body = strip_quote_fallback_line(&content.body, uri);
@@ -699,7 +761,7 @@ async fn link_bridge_posts(
 /// URLカードは、`seiranPost.linkCards[]` があれば送信側が既に申告した title/description/
 /// thumbnailUrl をそのまま使う（受信側で改めてOGP取得し直す必要がない。#237）。無ければ空で
 /// 返し、呼び出し元がコミット後に本文中URLのOGP取得ジョブを積む。
-fn build_note_extras(
+pub(super) fn build_note_extras(
     note: &serde_json::Value,
     body: &str,
     seiran_post_ext: Option<&crate::seiran_post::SeiranPost>,

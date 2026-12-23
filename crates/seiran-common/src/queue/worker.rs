@@ -582,6 +582,11 @@ async fn dispatch_job(job: Job, ctx: Arc<JobContext>) -> Result<(), JobError> {
         } => jobs::bsky_gates_fetch::handle(post_id, author_did, at_uri, ctx)
             .await
             .map_err(JobError::from),
+        Job::BskyPostEditApply { at_uri, cid } => {
+            jobs::bsky_post_edit_apply::handle(at_uri, cid, ctx)
+                .await
+                .map_err(JobError::from)
+        }
         Job::RemoteInstanceInfoResolve { domain } => {
             jobs::remote_instance_info_resolve::handle(domain, ctx)
                 .await
@@ -668,6 +673,7 @@ fn job_name(job: &Job) -> &'static str {
         Job::OgpFetch { .. } => "OgpFetch",
         Job::LinkCardEmbedResolve { .. } => "LinkCardEmbedResolve",
         Job::BskyGatesFetch { .. } => "BskyGatesFetch",
+        Job::BskyPostEditApply { .. } => "BskyPostEditApply",
         Job::RemoteInstanceInfoResolve { .. } => "RemoteInstanceInfoResolve",
         Job::FollowImportProcess { .. } => "FollowImportProcess",
         Job::EmojiImportProcess { .. } => "EmojiImportProcess",
@@ -855,6 +861,13 @@ fn retry_config_for(job: &Job) -> RetryConfig {
             max_attempts: 3,
             base_delay_ms: 2000,
             max_delay_ms: 30_000,
+        },
+        Job::BskyPostEditApply { .. } => RetryConfig {
+            // AppViewのインデックスを合計2〜3分待つ。それでも新しい版が出なければ、AppViewが
+            // 却下した編集とみなして諦める（Bluesky上の表示も編集前のまま）。
+            max_attempts: 6,
+            base_delay_ms: 5000,
+            max_delay_ms: 80_000,
         },
         Job::RemoteInstanceInfoResolve { .. } => RetryConfig {
             // ActorMetadataResolve と同様の軽量ベストエフォート取得。取得できなくても

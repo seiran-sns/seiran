@@ -1,35 +1,44 @@
 use super::note_input::normalize_ap_poll;
+use super::note_save::{
+    article_url_of, build_note_extras, note_updated_at, queue_link_cards_for_post,
+    resolve_note_content,
+};
+use super::reference::ReferenceResolutionMode;
 use super::*;
+use crate::repository::post_edit::{
+    self, EditScope, EditedText, FediEdit, PostEdit, PostEditOutcome,
+};
 
-/// `Update`アクティビティのうち、アンケート（`object.type == "Question"`）と、
-/// `seiranPost.counterpartPostId`を持つ`Note`（#237、下記`handle_update_seiranpost`参照）
-/// のみを受理する。本文再編集全般のUpdate（それ以外の`object.type == "Note"`）は
-/// 非対応で、黙って無視する。Update(Question)を受理できたNoteは
-/// `posts.poll_update_received`をtrueにし、以後`Job::PollFetch`（生存監視フォールバック）の
-/// 対象から外す（送信元がpush型実装と分かったため）。
+/// `Update`アクティビティ（`Note`/`Question`/`Article`）を処理する。
+///
+/// - 編集: `object.updated` がこちらの持つ版より新しければ、本文・CW・添付・アンケート・引用を
+///   反映し、それまでの内容を過去の版として残す（`apply_note_edit`）。`updated` の無い
+///   `Update` は、票数や後述の対応付けだけを伝えるもので、編集ではない。
+/// - アンケートの票数: `updated` の有無によらず反映し、`posts.poll_update_received`をtrueにして
+///   以後`Job::PollFetch`（生存監視フォールバック）の対象から外す（送信元がpush型実装と
+///   分かったため）。
+/// - `seiranPost.counterpartPostId`: `handle_update_seiranpost`参照。
+///
+/// 対応する投稿が無ければ（`Create`が届いていない・処理中）無視する。
 pub(super) async fn handle_update(
     activity: serde_json::Value,
     inbox: &InboxContext,
+    ap_client: &ApClient,
 ) -> Result<(), String> {
     let object = &activity["object"];
-    if object["type"].as_str() == Some("Note") {
-        return handle_update_seiranpost(&activity, inbox).await;
-    }
-    if object["type"].as_str() != Some("Question") {
+    if !matches!(
+        object["type"].as_str(),
+        Some("Note") | Some("Question") | Some("Article")
+    ) {
         return Ok(());
     }
-    let Some(question_id) = object["id"].as_str() else {
+    let Some(object_id) = object["id"].as_str() else {
         return Ok(());
     };
-    let Some(poll) = normalize_ap_poll(object) else {
-        return Ok(());
-    };
-
-    let Some((post_id, post_author_id)) = inbox
-        .post_repo
-        .find_id_and_actor_by_ap_object_id(question_id)
-        .await
-        .map_err(|e| format!("Update: Question検索失敗: {}", e))?
+    let Some((post_id, post_author_id, current_at_uri)) =
+        crate::repository::post::id_author_at_uri_by_ap_object_id(&inbox.db_pool, object_id)
+            .await
+            .map_err(|e| format!("Update: 投稿検索失敗: {}", e))?
     else {
         return Ok(());
     };
@@ -42,82 +51,137 @@ pub(super) async fn handle_update(
         .find_by_ap_uri(actor_uri)
         .await
         .map_err(|e| format!("送信元アクター検索エラー: {}", e))?;
-    if sender.map(|a| a.id) != Some(post_author_id) {
+    let Some(sender) = sender.filter(|a| a.id == post_author_id) else {
         tracing::warn!(
             "[Update] {} の送信元アクター({})が投稿の所有者と一致しないため無視します",
-            question_id,
+            object_id,
             actor_uri
         );
         return Ok(());
+    };
+
+    // 凍結中のアクターの編集は反映しない（新しい内容を持ち込めるため、新規投稿と同じ扱い）。
+    if sender.suspended_at.is_none() {
+        apply_note_edit(object, object_id, post_id, &sender, inbox, ap_client).await?;
     }
 
-    crate::repository::poll::save_pushed_poll(&inbox.db_pool, post_id, &poll)
-        .await
-        .map_err(|e| format!("Update: poll更新失敗: {}", e))?;
+    if let Some(poll) = normalize_ap_poll(object) {
+        crate::repository::poll::save_pushed_poll(&inbox.db_pool, post_id, &poll)
+            .await
+            .map_err(|e| format!("Update: poll更新失敗: {}", e))?;
+        broadcast_poll_update(
+            &inbox.stream_hub,
+            inbox.follow_repo.as_ref(),
+            &inbox.db_pool,
+            post_id,
+            post_author_id,
+            &poll,
+        )
+        .await;
+    }
 
-    broadcast_poll_update(
+    if current_at_uri.is_none() {
+        handle_update_seiranpost(object, object_id, post_id, post_author_id, inbox).await?;
+    }
+    Ok(())
+}
+
+/// Note の編集を反映する。`updated` が無い・こちらの版より新しくなければ何もしない。
+/// 公開範囲・返信先・宛先は編集では変えない。
+async fn apply_note_edit(
+    note: &serde_json::Value,
+    note_id: &str,
+    post_id: i64,
+    author: &crate::repository::Actor,
+    inbox: &InboxContext,
+    ap_client: &ApClient,
+) -> Result<(), String> {
+    let Some(updated) = note_updated_at(note) else {
+        return Ok(());
+    };
+    // 引用元の取得などの外部呼び出しを始める前に、古い `Update`（票数の更新は毎回同じ `updated` を
+    // 載せてくる）を除く。並行する編集との前後は `apply_post_edit` が行ロックの中で改めて比べる。
+    let current = post_edit::current_version_at(&inbox.db_pool, post_id)
+        .await
+        .map_err(|e| format!("Update: 版の確認失敗: {}", e))?;
+    if current.is_none_or(|at| updated <= at) {
+        return Ok(());
+    }
+
+    let actor_uri = author.ap_uri.as_deref().unwrap_or("");
+    let content = resolve_note_content(
+        note,
+        note_id,
+        actor_uri,
+        &author.domain,
+        ReferenceResolutionMode::OneHopFetch,
+        inbox,
+        ap_client,
+    )
+    .await;
+    let extras = build_note_extras(note, &content.body, content.seiran_post_ext.as_ref());
+    let metadata = extras.content_metadata.unwrap_or_default();
+    let no_facets = serde_json::json!([]);
+    let outcome = post_edit::apply_post_edit(
+        &inbox.db_pool,
+        post_id,
+        &PostEdit {
+            edited_at: updated,
+            text: Some(EditedText {
+                body: &content.body,
+                content_html: content.content_html.as_deref(),
+                emoji_map: &content.emoji_map,
+                mention_facets: &no_facets,
+            }),
+            scope: EditScope::Fedi(FediEdit {
+                content_warning: metadata.content_warning.as_deref(),
+                poll: metadata.poll.as_ref(),
+                quote_uri: content.quote_uri.as_deref(),
+                quote_of_post_id: content.quote_of_post_id,
+                quote_of_ap_uri: content.quote_of_ap_uri.as_deref(),
+                quote_of_ref_status: content.quote_of_ref_status.map(RefStatus::as_db_str),
+                attachments: &extras.attachments,
+                link_cards: &extras.link_cards,
+            }),
+        },
+    )
+    .await
+    .map_err(|e| format!("Update: 編集の保存失敗: {}", e))?;
+
+    let PostEditOutcome::Applied { body_changed } = outcome else {
+        return Ok(());
+    };
+    // 新しい本文のカードより先に知らせる（受け手は編集の知らせで編集前のカードを捨てる）。
+    crate::streaming::broadcast_note_edited(
         &inbox.stream_hub,
         inbox.follow_repo.as_ref(),
         &inbox.db_pool,
         post_id,
-        post_author_id,
-        &poll,
     )
     .await;
-
+    if body_changed && extras.link_cards.is_empty() {
+        queue_link_cards_for_post(&inbox.queue, post_id, &content.body, article_url_of(note)).await;
+    }
+    tracing::info!("[Update] 投稿の編集を反映: {}", note_id);
     Ok(())
 }
 
-/// `Update(Note)`の狭いスコープの受理（#237）: `seiranPost.counterpartPostId`のみを反映し、
-/// マージ再判定を行う。本文・CW等の変更が同じUpdateに含まれていても無視する
-/// （`posts`の他フィールドには反映しない、本文再編集全般のUpdate(Note)受理は引き続き未対応）。
+/// `seiranPost.counterpartPostId`（#237）の反映とマージ再判定。まだ `at_uri` の無い、投稿者本人を
+/// 確認済みの投稿について呼ぶこと。
 /// `docs/protocols.md` 5節「配送側の制約（非対称、後からUpdateで補完）」参照。
 async fn handle_update_seiranpost(
-    activity: &serde_json::Value,
+    object: &serde_json::Value,
+    ap_object_id: &str,
+    post_id: i64,
+    post_author_id: i64,
     inbox: &InboxContext,
 ) -> Result<(), String> {
-    let object = &activity["object"];
-    let Some(ap_object_id) = object["id"].as_str() else {
-        return Ok(());
-    };
     let Some(seiran_post) = crate::seiran_post::SeiranPost::extract(object) else {
         return Ok(());
     };
     let Some(at_uri) = seiran_post.counterpart_post_id.as_deref() else {
         return Ok(());
     };
-
-    let Some((post_id, post_author_id, current_at_uri)) =
-        crate::repository::post::id_author_at_uri_by_ap_object_id(&inbox.db_pool, ap_object_id)
-            .await
-            .map_err(|e| format!("Update(Note): posts検索失敗: {}", e))?
-    else {
-        // 対応するCreateがまだ無い（届いていない・処理中）。この場合は無視する
-        // （`Delete`ハンドラと同様、対象が無ければ何もしない）。
-        return Ok(());
-    };
-
-    // なりすまし対策: Update の送信元（HTTP Signature 検証済みの actor）が投稿者本人か確認する
-    // （`handle_update`のQuestion分岐・`delete.rs::handle_delete`と同じパターン）。
-    let actor_uri = activity["actor"].as_str().unwrap_or("");
-    let sender = inbox
-        .actor_repo
-        .find_by_ap_uri(actor_uri)
-        .await
-        .map_err(|e| format!("送信元アクター検索エラー: {}", e))?;
-    if sender.map(|a| a.id) != Some(post_author_id) {
-        tracing::warn!(
-            "[Update(Note)] {} の送信元アクター({})が投稿の所有者と一致しないため無視します",
-            ap_object_id,
-            actor_uri
-        );
-        return Ok(());
-    }
-
-    if current_at_uri.is_some() {
-        // 既に確定済み（何らかの経路で既にマージ済み等）。冪等に無視する。
-        return Ok(());
-    }
 
     // #237 相互一致マージ判定。直列化はadvisory lockではなく`posts`の複合UNIQUE制約
     // （`posts_mutual_claim_key`）に委ね、違反時は`retry_on_unique_violation`が

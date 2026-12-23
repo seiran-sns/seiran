@@ -125,6 +125,8 @@ pub struct BskyPostRow<'a> {
     pub claimed_ap_object_id: Option<&'a str>,
     pub bridge_of_post_id: Option<i64>,
     pub bridged_original_uri: Option<&'a str>,
+    /// 取得した時点で既に編集済みだった場合の編集日時。
+    pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
     /// 新規INSERTしたときに同じトランザクションで書く付帯情報
     /// （`crate::repository::post_extras`）。マージ・重複スキップのときは書かない。
     pub extras: Option<&'a crate::repository::post_extras::PostExtras>,
@@ -150,6 +152,7 @@ pub async fn insert_or_merge_bsky_post(
         claimed_ap_object_id,
         bridge_of_post_id,
         bridged_original_uri,
+        edited_at,
         extras,
     } = *row;
     let mut tx = pool.begin().await?;
@@ -188,8 +191,8 @@ pub async fn insert_or_merge_bsky_post(
     }
 
     let result = sqlx::query(
-        "INSERT INTO posts (id, actor_id, body, at_uri, at_cid, created_at, reply_to_post_id, mention_facets, emoji_map, quote_of_post_id, claimed_ap_object_id, bridge_of_post_id, bridged_original_uri)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        "INSERT INTO posts (id, actor_id, body, at_uri, at_cid, created_at, reply_to_post_id, mention_facets, emoji_map, quote_of_post_id, claimed_ap_object_id, bridge_of_post_id, bridged_original_uri, edited_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (at_uri) DO NOTHING",
     )
     .bind(post_id)
@@ -205,6 +208,7 @@ pub async fn insert_or_merge_bsky_post(
     .bind(claimed_ap_object_id)
     .bind(bridge_of_post_id)
     .bind(bridged_original_uri)
+    .bind(edited_at)
     .execute(&mut *tx)
     .await?;
 

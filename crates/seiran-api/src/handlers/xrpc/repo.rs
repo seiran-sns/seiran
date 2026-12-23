@@ -939,8 +939,7 @@ pub struct PutRecordRequest {
 }
 
 /// `com.atproto.repo.putRecord` — `rkey`を指定してレコードを作成/上書きする。
-/// `app.bsky.feed.post` は Bsky に投稿編集機能が無いため常に新規作成として扱う
-/// （既存の `at_uri` と衝突する `rkey` を指定した場合は `posts.at_uri` の UNIQUE 制約でエラーになる）。
+/// `app.bsky.feed.post` は新規作成だけに対応する（既存の投稿の `rkey` は `POST_ALREADY_EXISTS`）。
 pub async fn xrpc_put_record(
     xrpc: XrpcRequest,
     State(state): State<AppState>,

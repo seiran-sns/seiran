@@ -338,10 +338,16 @@ pub struct NewLinkCard<'a> {
     pub embed_type: Option<&'a str>,
 }
 
+/// 同じ位置のカードがあれば差し替える（投稿の編集で本文の URL が変わると、編集前の本文について
+/// 取りに行っていたカードと位置が重なりうる）。
 pub async fn insert_link_card(pool: &PgPool, card: &NewLinkCard<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO post_link_cards (post_id, position, url, title, description, thumbnail_url, embed_src, embed_type)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (post_id, position) DO UPDATE SET
+             url = EXCLUDED.url, title = EXCLUDED.title, description = EXCLUDED.description,
+             thumbnail_url = EXCLUDED.thumbnail_url, embed_src = EXCLUDED.embed_src,
+             embed_type = EXCLUDED.embed_type",
     )
     .bind(card.post_id)
     .bind(card.position)

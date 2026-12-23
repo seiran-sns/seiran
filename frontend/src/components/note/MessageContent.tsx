@@ -9,13 +9,16 @@ import NoteAttachments from "./NoteAttachments";
 import LinkCard from "./LinkCard";
 import TwemojiEmoji from "../common/TwemojiEmoji";
 import { QuoteCard } from "./NoteCard";
+import EditedMark from "./EditedMark";
+import { useEditedNote } from "../../stores/noteEditStore";
 import styles from "./MessageContent.module.css";
 
 /** メッセージ画面（DM）のメッセージ本文表示。NoteCardの本文表示ロジック（CW開閉・本文・
  * 添付・リンクカード・アンケート・引用）のうち、投稿者ヘッダー等メッセージバブルに
  * 不要な部分を除いた軽量版。アンケートは結果表示のみで投票はできない
  * （`QuoteCard`の引用先アンケート表示と同じ扱い）。 */
-export default function MessageContent({ note }: { note: Note }) {
+export default function MessageContent({ note: rawNote }: { note: Note }) {
+  const note = useEditedNote(rawNote);
   const { t } = useTranslation();
   const [showContent, setShowContent] = useState(!note.contentWarning);
 
@@ -61,6 +64,7 @@ export default function MessageContent({ note }: { note: Note }) {
           {note.quote && <QuoteCard note={note.quote} />}
         </>
       )}
+      <EditedMark note={note} />
     </>
   );
 }

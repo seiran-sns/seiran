@@ -75,10 +75,19 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 | `Block` | アクター upsert → ブロックした側へのフォロー関係を解消（`blocks` には書かず通知もしない。10節） |
 | `Undo` | `Like`/`EmojiReact` → リアクション削除、`Announce` → リポスト論理削除、`Follow` → フォロー解除、`Block` → 何もしない |
 | `Delete` | `object`（URI または Tombstone）に一致する投稿を、署名済みの送信者が投稿者本人の場合だけ論理削除する。`Delete(Actor)` は未対応 |
-| `Update` | `Question`（票数更新）だけ受理する。`Delete` と同じ本人確認の上で `posts.poll` を更新し、`poll_update_received=true`・`poll_fetched_at=now()` をセットして `pollUpdated` を配信する（3節「アンケート」）。本文再編集は無視 |
+| `Update` | `Note`/`Question`/`Article`。`Delete` と同じ本人確認の上で、編集（下記「投稿の編集の受信」）・票数・`seiranPost.counterpartPostId`（5節）を反映する。票数は `posts.poll` を更新し、`poll_update_received=true`・`poll_fetched_at=now()` をセットして `pollUpdated` を配信する（3節「アンケート」）。対応する投稿が無ければ無視する |
 | `Announce` | リポスト保存。元ポストが未登録なら `resolve_reference` で1段だけ取得を試みる（404/410 → `gone`、他の失敗 → `pending`）。取得の成否によらずリポストの箱は保存する。取得した元ポストは `save_ap_note_core` で保存するが、DMスレッド解決・通知・WS配信はしない。元ポスト未解決の間はリポスト通知もしない |
 | `Like` \| `EmojiReact` | Misskey は絵文字リアクションも `type:"Like"` で送るため、wire type ではなく `content`/`_misskey_reaction` の有無で判定する。`tag` は JSON-LD の圧縮で要素1つだと配列でなく単一オブジェクトになる（Fedify 製の concrnt が `Like` に絵文字1つを載せる形）ので、配列・単一オブジェクトの両方を `ap_tag_values` で読む（Note の `tag` も同じ） |
 | `Move` | 下記「アカウント引っ越し（Move）の受信」 |
+
+### 投稿の編集の受信
+リモートの投稿の編集を反映し、編集前の内容を `post_versions` に残す（`repository::post_edit::apply_post_edit`、AP・ATP 共通）。対象行をロックし、`posts.edited_at` より新しい編集だけを反映するので、前後して届いた古い編集が新しい内容を上書きしない。表示内容が変わらない編集（両プロトコルから同じ編集が届いた場合など）は版を増やさない。反映したら `noteEdited`（8節）を送る。自分の投稿の編集（送信）には対応していない。
+
+- **AP（`Update`）**: `object.updated` が、こちらの持つ版（未編集なら投稿日時）より新しいものだけを編集とみなす（票数の更新は、最後に編集したときの `updated` をそのまま載せてくるか、載せない）。送信側の時計が進んでいると以後の編集を取りこぼすので、`updated` は現在時刻で頭打ちにする。本文・絵文字・引用元の解決は新規受信と同じ `resolve_note_content` を通す。本文・CW・添付・アンケート・引用を差し替え、公開範囲・返信先・宛先は変えない。選択肢が変わったら、票の対応が失われるのでこのサーバーで記録した票も消す。本文が変わったら URL カードを作り直す。凍結中のアクターの編集は反映しない。新しくメンションされた人への通知はしない。
+- **ATP（Jetstream の `update`）**: PDS は投稿レコードの更新を何でも受理するが、Bluesky の AppView は、投稿から5分以内・1回だけ・本文と言語と facet の位置と alt の変更と閲覧注意ラベルの追加だけ、という条件を満たす編集しか採用しない。条件をこちらに複製すると本家の変更でずれるので、`Job::BskyPostEditApply` が AppView に問い合わせ、`PostView.editedAt` の付いた版だけを反映する（インデックスの遅れはリトライで待ち、現れなければ却下とみなす）。`at_cid` も新しい版へ進める（進めないと、以後こちらから付ける引用・返信・いいねが編集前の版を指す）。
+- **AppView からの取得**: 保存済みの投稿が編集されていれば、その場で反映する。初めて取り込む投稿が編集済みなら（AP は `updated`、ATP は `editedAt`）、`edited_at` だけを保存する（編集前の内容は無い）。
+- **`seiranPost` 付きの投稿の ATP 側の編集**: `seiranPost` を変えた編集は AppView に採用されないので、編集後も `seiranPost` は編集前のまま残る。編集済みの投稿の本文は標準の `text`/`facets` から取る。ただし CW 付きの投稿の `text` は警告文なので、本文は変えずに `at_cid` だけ進める。AP 側にはこの制約が無く、編集後も `seiranPost` を使う。
+- **履歴**: `GET /api/notes/:id/versions`（新しい順、公開範囲は投稿と同じ）と Mastodon 互換の `GET /api/v1/statuses/:id/history`（古い順）。引用元と URL カードは過去の版に残さない。
 
 ### フォロー承認制（`actors.is_locked`）
 Mastodon/Misskey 準拠の `manuallyApprovesFollowers`。Actor 文書に同名フィールドで出す。投稿の公開範囲には影響せず、フォローの成立に本人の承認を要求するだけ。
@@ -339,7 +348,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
   - `facets` は `atp::facets::apply_bsky_facets` で解析する（`#link` は本文の Markdown リンクへ、`#mention` は `mention_facets` へ）。
   - `embed` の blob は `resolve_blob_media_id` が CID の multihash から `sha256` を求めて `media_files` と突き合わせる。見つからない blob（他 PDS 由来等）はその添付だけ欠落させる。
   - 引用（`embed.record`/`recordWithMedia`）と `reply.parent.uri` はローカルDBの投稿に解決する（未取得なら通常投稿として保存）。ブロック関係にある相手への引用・返信は拒否する。
-  - Bsky に編集機能は無いので `putRecord`/`applyWrites#update` も新規作成として扱う（既存の `at_uri` と衝突する rkey は UNIQUE 違反）。
+  - `putRecord`/`applyWrites#update` も新規作成だけに対応する。既存の投稿の rkey を指定した更新（Bluesky の投稿編集）は、何も保存せずに `POST_ALREADY_EXISTS`（409）で断る。
 - `deleteRecord`/`applyWrites#delete` の `app.bsky.feed.post` は `post_from_record::delete_post_by_rkey` が `DELETE /api/notes/:id` と同じ処理をする（本人以外は `NOT_YOUR_POST`、論理削除、Fedi 配送済みなら `DeleteNote`、最後に ATP から削除）。
 - その他のコレクションは `commit_generic_record`/`delete_atp_record_generic` が汎用に扱う（`json_to_ipld` で DAG-CBOR 化。blob 参照は `collect_blob_cids` が再帰的に集めて `subscribeRepos` の `blobs` に載せる）。
 - `applyWrites` は要素ごとに別 commit で順に処理する（仕様と異なる簡易実装。途中で失敗すると前の要素はコミット済みのまま残る）。
@@ -383,6 +392,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **投稿**: 同梱の `record.text`/`record.createdAt` をそのまま使う。`embed.images`/`video`/`recordWithMedia` は CDN URL を組み立てて添付保存する。`embed.external` のうち GIF ピッカー由来（Tenor/Klipy）は `t.gifs.bsky.app`/`k.gifs.bsky.app` の MP4（Klipy は WebM）URL に変換して添付にし、それ以外は `post_link_cards`（`position=0`）に保存する。`external` には iframe 情報が無いので、保存後に `Job::LinkCardEmbedResolve`（LOW）が oEmbed discovery で `embed_src`/`embed_type` を後から埋める。`record.facets` は6節の方式で処理する。
 - **GIFアニメ**: GIF ピッカー由来（上記）と、GIF の直接アップロード由来（動画パイプラインで MP4 化され `embed.video` に `presentation:"gif"` が付く）の2系統がある。どちらも `post_attachments.is_gif=TRUE` で保存し、フロントは自動再生・ミュート・ループ・コントロール無しで表示する。
 - **Like**: create/delete で `reactions` を INSERT/DELETE し、通知・配信する。
+- **投稿の update**: 本文は使わず `Job::BskyPostEditApply` を積む（1節「投稿の編集の受信」）。
 - **投稿の delete**: `at://{did}/app.bsky.feed.post/{rkey}` に一致する投稿を論理削除する。URI をイベント発行元の DID から組み立てるので他人の投稿は指せない。未取り込みの投稿は無視する。
 - **Repost**: `handle_inbound_repost_create` がタイムライン投稿として保存する（AP の `Announce` と対称）。対象が未取り込みなら `app.bsky.feed.getPosts` で著者ごと取得してから `repost_of_post_id` でリンクする。`at_uri` はリポストレコード自体の URI、`visibility` は `public`。delete は投稿と同じ `at_uri` ベースの論理削除（`soft_delete_by_at_uri`）。対象がローカル投稿なら通知する。
 - **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）だけが Jetstream 固有で、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
@@ -551,7 +561,7 @@ bsky.app のプライバシー設定画面のスイッチは、PDS へ self レ�
    - **投稿者の一致**: 両投稿の投稿者が既に同一の actor 行に解決されている場合だけマージする（`insert_remote_with_dedup`/Jetstream `save_bsky_post`）。未結婚の投稿者同士をその場で結婚させる処理は未実装で、その場合は `claimed_*` を持った孤立行として残る（後でアクターが結婚すれば再突合できる）。
    - **レース対策**: AP と ATP でほぼ同時に届くと、双方が「相手の申告はまだ無い」と判断して2行に分かれうる。`posts` の複合 UNIQUE `posts_mutual_claim_key`（`(COALESCE(ap_object_id, claimed_ap_object_id), COALESCE(at_uri, claimed_at_uri))`、`deleted_at IS NULL` の部分インデックス）で相互申告し合う2行の共存を禁じ、違反したら `unique_retry::retry_on_unique_violation` がトランザクションを最大5回やり直す（`insert_remote_with_dedup`・`save_bsky_post`・`Update(Note)` 受理の3経路）。`Update(Note)` 受理は、相手を SELECT で確認する前に自分の申告を書くとその書き込みが相手の INSERT と衝突しうるので、先に SELECT してから「マージ」か「申告の記録」かを分ける（`claim_or_find_seiranpost_merge_target`）。
    - **配送側（非対称、後から Update で補う）**: `counterpartPostId` には確定済みのIDだけを載せる。AP object id は作成時に確定するが、ATP URI は動画パイプライン等（`BskyPostCommitDeferred`）で遅れることがある。AP 配送は ATP コミットを待たずにすぐ行い、ATP URI が未確定なら `counterpartPostId` だけを欠いた `seiranPost` を送る。ATP コミットが済んだら、`counterpartPostId` を入れた `seiranPost` を持つ `Update(Note)` を AP フォロワーへ送る。ATP 側は作成時点で AP object id が確定しているので常に同梱できる。Update より先に ATP 側が届くと一時的に孤立行が2つできるが、Update の受理で解消される。
-   - **`Update(Note)` の受理**: `seiranPost.counterpartPostId` を持つものだけを受理し、`claimed_at_uri` の更新とマージ再判定だけに使う（本文や CW の変更は反映しない）。送信者が投稿者本人であることを確認する。アンケートの `Update(Question)` とは別区分。
+   - **`Update(Note)` の受理**: `seiranPost.counterpartPostId` を持つものだけを受理し、`claimed_at_uri` の更新とマージ再判定だけに使う（本文や CW の変更は 1節「投稿の編集の受信」が扱う）。送信者が投稿者本人であることを確認する。アンケートの `Update(Question)` とは別区分。
    - **マージ成立時のクリーンアップ**（2段階）: `finalize_post_merge` が1トランザクションで、削除予定行の `ap_object_id`/`at_uri` を NULL にしてから正規行に確定値をセットし（UNIQUE 制約は NULL 同士を衝突とみなさない）、削除予定行に `parent_original_post_id` と `deleted_at` を設定する。`deleted_at` によって削除予定行はすぐ表示から消え、`trg_posts_relation_counts_delete` が親投稿の返信/引用/リポスト数の二重加算を1つ分補正する。関連テーブル（`reactions`・`notifications` 等）の FK 付け替えと物理削除は `Job::PostMergeCleanup` が非同期に行う（`post_attachments`/`post_link_cards` は複合PKなので付け替えず物理削除に任せる）。このジョブが `reply_to_post_id`/`quote_of_post_id`/`repost_of_post_id` を付け替える操作はトリガーの発火条件（INSERT、`deleted_at` の NULL → 非NULL）に当たらないので、親のカウンタはジョブが手動で -1/+1 する。
    - `app.bsky.feed.post` に独自フィールドを足しても、Jetstream・AppView は未知フィールドを保持して透過する。
 3. **一般ブリッジ重複**: Note の `url`（文字列・配列どちらも `extract_ap_note_urls` が扱う。Bridgy Fed は `[リダイレクタ文字列, {href:"at://...", rel:"canonical"}]`）が `https://bsky.app/profile/{did}/post/{rkey}` なら `at://` に変換して既存ポストを探し、あれば `parent_original_post_id` でリンクする。
@@ -847,7 +857,7 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **ストリーミング（`GET /api/v1/streaming`、WebSocket）**: トークンはクエリ `access_token`・`Authorization`・`Sec-WebSocket-Protocol`（その場合は同じ値をプロトコルとして応答する）の順に探す。ストリームは `stream` クエリか `{"type":"subscribe"|"unsubscribe","stream":...,"tag":...,"list":...}` で指定し、`user`（ホーム＋通知）・`user:notification`・`public`/`public:remote`（グローバル）・`public:local`・`hashtag`（`tag`）・`list`（`list`、所有者か公開リストのみ）に対応する。配信元は SPA と同じ `StreamHub` で、タイムライン新着はチャンネル方式の `ChannelScope::matches` で当てはめ、投稿 ID から閲覧者視点の `Status` を組み直して `{"stream":[...],"event":"update","payload":"<Status の JSON 文字列>"}` で送る（見えない投稿は `find_status` が弾く）。通知は、`StreamHub` の配信が通知 ID を持たず通知の INSERT より先に届く経路もあるため、自分宛てのイベントを合図に0.8秒待ってから通知テーブルの新着を読み `notification` で送る（接続時点の最新を基準にし、合図を取りこぼした分は30秒ごとの確認で拾う）。`user` には Fedibird 互換の `emoji_reaction`（payload は `status_id`・`name`・`count`・`account_ids` と、カスタム絵文字なら `url`・`static_url`・`domain`）も送る。元は自分宛ての `noteUpdated`（配信先は投稿者とそのフォロワー、DM は当事者。Mastodon のストリーミングにはノート単位の購読が無いので、ノート購読方式の分は届かない）で、いま付いている絵文字（`❤️` を除き `name` でまとめる）すべてと、切り替え・取り消しで消えた絵文字（`noteUpdated` の `reactorPreviousEmoji`、件数0）を送る。`account_ids` は受け手本人が付けていればその ID だけ（クライアントは自分が付けたかをこれで決める。seiran の集計は付けた人を持たない）。インスタンス情報の `urls.streaming_api`（v1）・`configuration.urls.streaming`（v2）は `wss://{local_domain}`。nginx は `/api/v1/streaming` に Upgrade ヘッダーを通す。
 
-**既知の非互換**: 投稿の編集（`PUT /api/v1/statuses/:id`）は対応しない（seiran のポストは Bluesky のポストでもあり、再編集できないことが前提のため）。ストリーミングは削除（`delete`）・DM（`direct`）・編集のイベントを送らず、SSE 版（`/api/v1/streaming/user` 等）は無い。
+**既知の非互換**: 投稿の編集（`PUT /api/v1/statuses/:id`）は対応しない（リモートで行われた編集の `edited_at` と `GET /api/v1/statuses/:id/history` は返す）。ストリーミングは削除（`delete`）・DM（`direct`）・編集のイベントを送らず、SSE 版（`/api/v1/streaming/user` 等）は無い。
 
 ## 8. 通知・リアルタイム配信
 
@@ -859,6 +869,7 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
   - `note_subscribers` は `#[serde(default)]` で、無停止更新中に旧版が流したこの欄の無いイベントも読める（旧版の接続には `recipients` の分だけ届く）。
   - `pollUpdated`（`broadcast_poll_update`。ローカル投票と AP 受信の両方から送る）は `{"postId","poll":<posts.poll>}` を著者＋著者をフォロー中のローカルアクターと、ノートの購読者へ送る（`broadcast_reaction_update` と同じ宛先）。`votedByMe` は閲覧者ごとに違うので含めない。フロントは `StreamingContext` が共有ストア `stores/pollVoteStore.ts` を直接更新し、表示中の全 NoteCard に反映する（自分の投票済み選択肢は保ったまま票数だけ差し替える）。
   - `linkCardAdded`（`broadcast_link_card_added`。Fedi 受信投稿の `Job::OgpFetch` が `post_link_cards` へ保存した直後に送る）は `{"postId","linkCard":<LinkCard>}` を著者＋著者をフォロー中のローカルアクターと、ノートの購読者へ送る（`pollUpdated` と同じ宛先）。カードは投稿より遅れて出来上がり、投稿はそれ以前にタイムラインへ配られているため。DM（`direct`）は、フォロワーを含むこの宛先では内容が漏れるので送らない。フロントは `stores/linkCardStore` へ足し、表示中の NoteCard が `note.linkCards` に URL で重複排除して合成する。Misskey 互換の `/streaming` には送らない（Misskey の `Note` にリンクカードが無いため）。
+  - `noteEdited`（`broadcast_note_edited`。リモートの投稿の編集を反映した直後に送る）は `{"postId"}` を `pollUpdated` と同じ宛先へ送る（DM は参加者だけ）。内容は載せず、フロントが表示中のノートだけ `GET /api/notes/:id` で取り直して `stores/noteEditStore` に持ち、NoteCard が編集で変わる項目を差し替える（公開範囲の判定とメンションの解決を API の1か所で済ませるため）。
 - **チャンネル方式**（タイムライン新着、Misskey 互換）: `{"type":"connect","body":{"channel":"localTimeline","id":"<uuid>","params":{}}}` で購読し、`{"type":"channel","body":{"id":"<uuid>","type":"note","body":{...}}}` で届く。`disconnect` で解除。チャンネルは `homeTimeline`/`localTimeline`/`hybridTimeline`（ソーシャル）/`globalTimeline`/`userList`（`params.listId`）/`hashtag`（`params.tag`）、および管理者だけが購読できる seiran 独自の `localTimelineModeration`（ローカルTLにひかえめ・プライベートのローカル投稿も流す。DM は流さない。管理者以外の `connect` は `error` を返す）。`localTimelineModeration` で流すプライベート投稿のうち、管理者自身から本来見えないものは `visibleByAdminOverride: true` を付けて送る。
   - 送信側（`delivery::broadcast_new_note`、`handle_create_note`、firehose `save_bsky_post`）は投稿ごとに1回 `ChannelScope`（`is_local`・`visibility`・`home_recipients`（著者＋承認済みローカルフォロワー）・所属リスト・ハッシュタグ）・投稿者・リポストか）を作って `publish_channel_note` で送り、各コネクションは `ChannelScope::matches` で照合する（コネクションごとのDB問い合わせは無い）。条件は対応する REST のタイムラインクエリに合わせる。
   - `userList` の `connect` は所有者か公開リストのみ許可する。

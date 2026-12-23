@@ -201,6 +201,14 @@ export const notes = {
     );
     return raw.notes.map(normalizeNote);
   },
+  /** 編集履歴。新しい順で、先頭は現在の内容。 */
+  async versions(id: string): Promise<Note[]> {
+    const raw = await request<{ versions: RawNote[] }>(
+      "GET",
+      `/notes/${encodeURIComponent(id)}/versions`,
+    );
+    return raw.versions.map(normalizeNote);
+  },
   /** 対象ノートへのリポスト一覧（#226 リポストタブ）。取り消し済みも履歴として含む。 */
   async reposts(id: string): Promise<RepostEntry[]> {
     return (

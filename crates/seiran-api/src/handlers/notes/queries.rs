@@ -172,6 +172,49 @@ pub async fn fetch_attachments_map(
     map
 }
 
+/// 投稿の版1つ。`post` は本文・CW・アンケート等をその版のものに差し替えた投稿で、`created_at` は
+/// 投稿日時、`edited_at` はその版の内容に編集された日時（最初の版は `None`）。
+pub struct PostVersion {
+    pub post: TimelinePost,
+    pub attachments: Vec<AttachmentResponse>,
+}
+
+/// `post` の全部の版を新しい順に返す（先頭は現在の内容）。メンションの表示名は解決済み。
+/// 引用元と URL カードは過去の版について残していないので、版の表示には含めない。
+pub async fn load_post_versions(
+    db: &sqlx::PgPool,
+    post: TimelinePost,
+) -> Result<Vec<PostVersion>, sqlx::Error> {
+    let past = seiran_common::repository::post_edit::past_versions(db, post.id).await?;
+    let current_attachments = fetch_attachments_map(db, &[post.id])
+        .await
+        .remove(&post.id)
+        .unwrap_or_default();
+    let mut posts = Vec::with_capacity(past.len() + 1);
+    let mut attachments = Vec::with_capacity(past.len() + 1);
+    attachments.push(current_attachments);
+    for v in past {
+        posts.push(TimelinePost {
+            body: v.body,
+            content_html: v.content_html,
+            content_warning: v.content_warning,
+            post_emoji_map: v.emoji_map,
+            mention_facets: v.mention_facets,
+            poll: v.poll,
+            edited_at: (v.written_at != post.created_at).then_some(v.written_at),
+            ..post.clone()
+        });
+        attachments.push(v.attachments.0.into_iter().map(Into::into).collect());
+    }
+    posts.insert(0, post);
+    resolve_mention_facets_in_place(db, &mut posts).await;
+    Ok(posts
+        .into_iter()
+        .zip(attachments)
+        .map(|(post, attachments)| PostVersion { post, attachments })
+        .collect())
+}
+
 /// 投稿ごとのURLカード一覧を一括取得する（`post_link_cards`、`position`昇順）。
 /// Bskyは常に最大1件、Fediは本文中の複数リンクぶん複数件になりうる。
 pub async fn fetch_link_cards_map(

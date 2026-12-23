@@ -19,10 +19,12 @@ import { useToast } from "../../contexts/ToastContext";
 import { seedRelationshipIfAbsent } from "../../stores/userRelationshipStore";
 import { setPollState, usePollState } from "../../stores/pollVoteStore";
 import { useLinkCards } from "../../stores/linkCardStore";
+import { useEditedNote } from "../../stores/noteEditStore";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
 import HiddenPostGate from "./HiddenPostGate";
 import Avatar from "./Avatar";
+import EditedMark from "./EditedMark";
 import EmojiText from "./EmojiText";
 import ContentWarningText from "./ContentWarningText";
 import TwemojiEmoji from "../common/TwemojiEmoji";
@@ -76,7 +78,8 @@ interface NoteCardProps {
 /** 引用元を1段だけ表示する共通カード。引用元の `quoteId` はバッジだけ表示し、
  * `quote.quote` を描画しないことで引用の引用を再帰させない。
  * `MessageContent`（メッセージ画面のDM本文表示）からも引用先カードとして使う。 */
-export function QuoteCard({ note }: { note: Note }) {
+export function QuoteCard({ note: rawNote }: { note: Note }) {
+  const note = useEditedNote(rawNote);
   const { t } = useTranslation();
   const { user } = useAuth();
   // 絵文字リアクションを使わない設定では、付いたリアクションを出さない（`NoteCardActions` と同じ）。
@@ -105,6 +108,7 @@ export function QuoteCard({ note }: { note: Note }) {
         <Link to={`/notes/${note.id}`} className={styles.time}>
           <time>{formatDate(note.createdAt)}</time>
         </Link>
+        {!note.authorSuspended && <EditedMark note={note} />}
       </div>
 
       <div className={styles.quoteRelations}>
@@ -174,7 +178,7 @@ export function QuoteCard({ note }: { note: Note }) {
 }
 
 function PostContent({
-  note,
+  note: rawNote,
   linkToDetail,
   large = false,
   small = false,
@@ -198,6 +202,7 @@ function PostContent({
   viaRepost?: Note;
 }) {
   const { t } = useTranslation();
+  const note = useEditedNote(rawNote);
   const redactSuspendedAuthor = Boolean(note.authorSuspended) && !isMainSubject;
   const { user: currentUser } = useAuth();
   const { showError } = useToast();
@@ -467,6 +472,7 @@ function PostContent({
               ) : (
                 <time className={styles.time}>{formatDate(note.createdAt)}</time>
               )}
+              {!redactSuspendedAuthor && <EditedMark note={note} />}
             </span>
             <span className={styles.acctRow}>
               <UserContextMenu target={authorTarget}>

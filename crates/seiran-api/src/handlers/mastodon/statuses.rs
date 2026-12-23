@@ -20,11 +20,11 @@ use crate::middleware::{AuthedUser, MaybeAuthedUser};
 use crate::AppState;
 
 use super::convert::{
-    build_accounts_ordered, build_statuses, find_status, from_mastodon_visibility, scan_mention,
-    FAVOURITE_REACTION,
+    build_accounts_ordered, build_status_edits, build_statuses, find_status,
+    from_mastodon_visibility, scan_mention, FAVOURITE_REACTION,
 };
 use super::extract::{lenient, MastodonParams, MastodonQuery, PageParams};
-use super::types::{MastodonAccount, MastodonContext, MastodonStatus};
+use super::types::{MastodonAccount, MastodonContext, MastodonStatus, MastodonStatusEdit};
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::Internal(e.to_string())
@@ -62,6 +62,22 @@ pub async fn show(
 
 /// 祖先をたどる上限（Mastodon 本家は無制限だが、1リクエストの問い合わせ回数を抑える）。
 const MAX_ANCESTORS: usize = 40;
+
+/// `GET /api/v1/statuses/:id/history` — 編集履歴（古い順。編集されていなければ現在の内容1件）。
+pub async fn history(
+    MaybeAuthedUser(me): MaybeAuthedUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<MastodonStatusEdit>>, ApiError> {
+    let viewer = me.map(|u| u.actor_id);
+    let post = state
+        .posts
+        .find_by_id_for_viewer(parse_id(&id)?, viewer)
+        .await
+        .map_err(internal)?
+        .ok_or(ApiError::NotFound("RECORD_NOT_FOUND"))?;
+    build_status_edits(&state, post, viewer).await.map(Json)
+}
 
 /// GET /api/v1/statuses/:id/context
 /// 祖先は返信先を1件ずつたどり（古い順）、子孫は `thread_descendants`（カスタム API の返信
