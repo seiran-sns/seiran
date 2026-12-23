@@ -69,7 +69,7 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 
 | type | 処理概要 |
 |---|---|
-| `Follow` | ローカルアクター確認 → こちらが送信者をブロック中なら無視 → アクター upsert → 送信者が拒否サーバーで、こちらが送信者をフォロー（申請中を含む）しておらず既存のフォロワーでもなければ、通知せず `Reject` を返す → ターゲットが承認制（`is_locked`）なら生アクティビティごと pending で保存し承認待ち通知、そうでなければ accepted で保存し通知して `Accept` を返す |
+| `Follow` | ローカルアクター確認 → こちらが送信者をブロック中なら無視 → アクター upsert → 送信者が拒否サーバーで、こちらが送信者をフォロー（申請中を含む）しておらず既存のフォロワーでもなければ、通知せず `Reject` を返す → ターゲットの承認が要る（`follow_approval::requires_approval`）なら生アクティビティごと pending で保存し承認待ち通知、そうでなければ accepted で保存し通知して `Accept` を返す |
 | `Create`(Note) | アクター upsert → HTML を内部リンクマーカー付きテキストへ変換（6節）→ 絵文字 tag 解析（欠落時は同一ドメインの `remote_emojis` で補完）→ 可視性判定 → 重複排除（5節）→ 保存 → URLカード・添付 → WS 配信 |
 | `Accept`(Follow) | `follows.status = accepted`、通知。`object` は埋め込み Follow と URI 文字列の両方を受理する。送信する Follow ID は `activities/follow/{local_actor_id}-{remote_actor_id}` なので URI 形式でも関係を復元でき、`Accept.actor` が送信先と一致するか検証する（Mitra 対応） |
 | `Block` | アクター upsert → ブロックした側へのフォロー関係を解消（`blocks` には書かず通知もしない。10節） |
@@ -82,6 +82,8 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 
 ### フォロー承認制（`actors.is_locked`）
 Mastodon/Misskey 準拠の `manuallyApprovesFollowers`。Actor 文書に同名フィールドで出す。投稿の公開範囲には影響せず、フォローの成立に本人の承認を要求するだけ。
+
+`actors.auto_accept_followed`（既定 `false`、Misskey の `autoAcceptFollowed` 相当で `/api/i` にも出す）が有効なら、承認制でも本人がフォロー中（`accepted`）の相手からのフォローは承認を待たせず、承認制でないときと同じ経路で成立させる。承認が要るかは `follow_approval::requires_approval` が判定する。効くのは以降に届く申請だけで、設定を ON にした時点や本人が相手をフォローした時点で残っている承認待ちは変えない。ただし相手がフォローし直したら、残っていた申請を成立させる（Fedi は `insert_or_promote_accepted`、ローカルは `follow_exec::approve_existing_request`）。
 
 pending のまま留まる経路は2つ。どちらも承認待ち通知（`NotificationKind::FollowRequest`、WS `followRequest`）を送る。
 - ローカル → ローカル（`follow_exec::follow_local`）: 承認まで ATP フォローもコミットしない。

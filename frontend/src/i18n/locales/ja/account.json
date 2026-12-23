@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "承認制フォロー",
     "lockedAccountLabel": "新規フォローを承認制にする",
-    "lockedAccountDescription": "OFFにすると、その時点で残っていた承認待ちフォローリクエストはすべて自動的に承認されます。"
+    "lockedAccountDescription": "OFFにすると、その時点で残っていた承認待ちフォローリクエストはすべて自動的に承認されます。",
+    "autoAcceptFollowedLabel": "フォロー中ユーザーからのフォロー申請は自動承認"
   },
   "guidesSettings": {
     "title": "おせっかいなガイドの非表示",

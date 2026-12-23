@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "关注审核制",
     "lockedAccountLabel": "新关注需要审核",
-    "lockedAccountDescription": "关闭此设置后，当前所有待处理的关注请求将自动获得批准。"
+    "lockedAccountDescription": "关闭此设置后，当前所有待处理的关注请求将自动获得批准。",
+    "autoAcceptFollowedLabel": "自动批准已关注用户的关注请求"
   },
   "guidesSettings": {
     "title": "隐藏多余的提示",

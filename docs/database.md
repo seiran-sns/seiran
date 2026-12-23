@@ -108,6 +108,7 @@ ID の採番は2系統:
 - `hide_from_unauthenticated`: プロフィールの self-label `!no-unauthenticated`（ログアウトしたユーザーに表示しないよう求める）。`commit_profile` がここからラベルを付ける（`docs/protocols.md` 3節「self レコードで表すプライバシー設定」）。
 - `allow_activity_subscriptions`: `app.bsky.notification.declaration` の `allowSubscriptions`（`followers`/`mutuals`/`none`、CHECK 制約、既定 `followers`）。
 - `is_locked`: フォロー承認制。投稿の公開範囲には影響しない（`docs/protocols.md` 2節）。
+- `auto_accept_followed`: 承認制のとき、本人がフォロー中の相手からの申請を自動承認する（既定 `false`）。`is_locked` が `false` の間は効かないが値は保持する。この列を知らない古い版の INSERT が無停止更新中に失敗しないよう、DEFAULT を持たせている。
 - `at_rotation_key_pem`: アカウント単位の PLC ローテーションキー（`docs/account_migration.md` 6節）。NULL は、この列より前に作られた/転入したアカウントの取り残しだけ。
 - `atp_activation_pending`: DID 転入でレコードを取り込み終えて有効化するまで true。この間の ATP への書き込みはコミットせず `atp_deferred_writes` に積む（下記「ATP リポジトリ関連」）。転入のアカウント作成（`materialize_account`）で立て、有効化で積んだ書き込みを流し終えたら下ろす。
 - `did_moved_out_at`: DID 転出済みの時刻（`submitPlcOperation` 成功か `deactivateAccount` で設定）。読み取りは通常どおりで、書き込みだけ拒否する。

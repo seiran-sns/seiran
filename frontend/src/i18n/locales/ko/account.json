@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "팔로우 요청",
     "lockedAccountLabel": "새 팔로우 승인 필요",
-    "lockedAccountDescription": "이 설정을 끄면 그 시점에 남아있던 모든 대기 중인 팔로우 요청이 자동으로 승인됩니다."
+    "lockedAccountDescription": "이 설정을 끄면 그 시점에 남아있던 모든 대기 중인 팔로우 요청이 자동으로 승인됩니다.",
+    "autoAcceptFollowedLabel": "팔로우 중인 사용자의 팔로우 요청 자동 승인"
   },
   "guidesSettings": {
     "title": "참견하는 안내 숨기기",

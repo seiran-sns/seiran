@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "Follow requests",
     "lockedAccountLabel": "Require approval for new followers",
-    "lockedAccountDescription": "Turning this off automatically approves any pending follow requests."
+    "lockedAccountDescription": "Turning this off automatically approves any pending follow requests.",
+    "autoAcceptFollowedLabel": "Automatically approve follow requests from users you follow"
   },
   "guidesSettings": {
     "title": "Hide nagging guides",

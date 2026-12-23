@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "追蹤審核制",
     "lockedAccountLabel": "新追蹤需要審核",
-    "lockedAccountDescription": "關閉此設定後，目前所有待處理的追蹤請求將自動獲得批准。"
+    "lockedAccountDescription": "關閉此設定後，目前所有待處理的追蹤請求將自動獲得批准。",
+    "autoAcceptFollowedLabel": "自動批准已追蹤使用者的追蹤請求"
   },
   "guidesSettings": {
     "title": "隱藏多餘的提示",
