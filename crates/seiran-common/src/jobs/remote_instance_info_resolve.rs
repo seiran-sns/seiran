@@ -77,6 +77,7 @@ pub fn fallback_color_for_software(software_name: &str) -> Option<&'static str> 
         "concrnt-ap-bridge" => Some("#1d9bf0"), // rgb(29, 155, 240)
         "hollo" => Some("#0073aa"),
         "my" => Some("#ff6b6b"),
+        "pleroma" => Some("#ffab40"), // rgb(255, 171, 64)
         _ => None,
     }
 }
