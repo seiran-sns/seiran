@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use crate::repository::post_extras::{
     apply_post_extras, NewLinkCardInput, NewRemoteAttachment, PostExtras,
 };
+use crate::seiran_post::SeiranPostVersion;
 
 /// 1投稿について残す過去の版の上限（最初の版は必ず残す）。Fedi の編集には回数の制限が無いので、
 /// 自動更新される投稿（天気 bot 等）が際限なく溜まらないようにする。
@@ -15,8 +16,7 @@ const MAX_STORED_VERSIONS: i32 = 20;
 /// 投稿の編集1回分（`apply_post_edit` の入力）。
 pub struct PostEdit<'a> {
     pub edited_at: DateTime<Utc>,
-    /// `None` なら本文を変えない（ATP の標準フィールドから本文を復元できない投稿）。
-    pub text: Option<EditedText<'a>>,
+    pub text: EditedText<'a>,
     pub scope: EditScope<'a>,
 }
 
@@ -25,7 +25,8 @@ pub struct EditedText<'a> {
     pub body: &'a str,
     pub content_html: Option<&'a str>,
     pub emoji_map: &'a serde_json::Value,
-    pub mention_facets: &'a serde_json::Value,
+    /// `None` なら変えない。
+    pub mention_facets: Option<&'a serde_json::Value>,
 }
 
 /// 本文以外に編集で変わる範囲。プロトコルによって違う。
@@ -38,6 +39,9 @@ pub enum EditScope<'a> {
         /// 閲覧注意ラベルが付いている（添付すべてを NSFW 指定にする）。
         mark_sensitive: bool,
     },
+    /// 他 seiran の投稿（`seiranPost`）は本文だけ。過去の版は、元サーバーが示した `history` で
+    /// 丸ごと置き換える（途中の版を受け取り損ねていても揃う）。
+    Seiran { history: &'a [SeiranPostVersion] },
 }
 
 pub struct FediEdit<'a> {
@@ -58,6 +62,8 @@ pub enum PostEditOutcome {
     Applied { body_changed: bool },
     /// 表示内容は変わらない（両プロトコルから同じ編集が届いた場合など）。
     Unchanged,
+    /// `at_cid` だけを新しい版へ進めた（内容は元サーバーから取る投稿、`advance_at_cid`）。
+    CidAdvanced,
     /// 対象が無い・削除済み・既により新しい編集を反映済み。
     Ignored,
 }
@@ -124,6 +130,23 @@ pub async fn current_version_at(
     .await
 }
 
+/// `at_cid` を新しい版へ進める。既にその版なら `false`。
+pub async fn advance_at_cid(
+    pool: &PgPool,
+    post_id: i64,
+    at_cid: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "UPDATE posts SET at_cid = $2
+         WHERE id = $1 AND deleted_at IS NULL AND at_cid IS DISTINCT FROM $2",
+    )
+    .bind(post_id)
+    .bind(at_cid)
+    .execute(pool)
+    .await
+    .map(|r| r.rows_affected() > 0)
+}
+
 /// 編集を反映し、それまでの内容を `post_versions` に残す。
 ///
 /// 対象行をロックした1トランザクションで行う。同じ投稿への編集が並行して届いても、古い編集が
@@ -161,6 +184,13 @@ pub async fn apply_post_edit(
             .await?;
     }
     if current.edited_at.is_some_and(|at| at >= edit.edited_at) {
+        // 初めて取り込んだ時点で編集済みだった投稿は、本文が最新でも過去の版がまだ無い。
+        if let EditScope::Seiran { history } = &edit.scope {
+            if current.edited_at == Some(edit.edited_at) && !history.is_empty() {
+                let attachments = current_attachments(&mut tx, post_id).await?;
+                replace_versions(&mut tx, post_id, &current, &attachments, edit, history).await?;
+            }
+        }
         tx.commit().await?;
         return Ok(PostEditOutcome::Ignored);
     }
@@ -177,19 +207,18 @@ pub async fn apply_post_edit(
                 })
                 .collect()
         }),
+        EditScope::Seiran { .. } => None,
     };
     let attachments_changed = new_attachments.as_ref().is_some_and(|n| *n != attachments);
-    let body_changed = edit.text.is_some_and(|t| t.body != current.body);
-    let html_changed = edit
-        .text
-        .is_some_and(|t| t.content_html != current.content_html.as_deref());
+    let body_changed = edit.text.body != current.body;
+    let html_changed = edit.text.content_html != current.content_html.as_deref();
     let (warning_changed, poll_changed, quote_changed) = match &edit.scope {
         EditScope::Fedi(fedi) => (
             fedi.content_warning != current.content_warning.as_deref(),
             poll_choices(fedi.poll) != poll_choices(current.poll.as_ref()),
             quote_differs(&mut tx, &current, fedi).await?,
         ),
-        EditScope::Bsky { .. } => (false, false, false),
+        EditScope::Bsky { .. } | EditScope::Seiran { .. } => (false, false, false),
     };
     if !(body_changed
         || html_changed
@@ -202,26 +231,30 @@ pub async fn apply_post_edit(
         return Ok(PostEditOutcome::Unchanged);
     }
 
-    store_version(&mut tx, post_id, &current, &attachments).await?;
+    match &edit.scope {
+        EditScope::Seiran { history } if !history.is_empty() => {
+            replace_versions(&mut tx, post_id, &current, &attachments, edit, history).await?
+        }
+        _ => store_version(&mut tx, post_id, &current, &attachments).await?,
+    }
 
     sqlx::query("UPDATE posts SET edited_at = $2 WHERE id = $1")
         .bind(post_id)
         .bind(edit.edited_at)
         .execute(&mut *tx)
         .await?;
-    if let Some(text) = &edit.text {
-        sqlx::query(
-            "UPDATE posts SET body = $2, content_html = $3, emoji_map = $4, mention_facets = $5
-             WHERE id = $1",
-        )
-        .bind(post_id)
-        .bind(text.body)
-        .bind(text.content_html)
-        .bind(text.emoji_map)
-        .bind(text.mention_facets)
-        .execute(&mut *tx)
-        .await?;
-    }
+    sqlx::query(
+        "UPDATE posts SET body = $2, content_html = $3, emoji_map = $4,
+                mention_facets = COALESCE($5, mention_facets)
+         WHERE id = $1",
+    )
+    .bind(post_id)
+    .bind(edit.text.body)
+    .bind(edit.text.content_html)
+    .bind(edit.text.emoji_map)
+    .bind(edit.text.mention_facets)
+    .execute(&mut *tx)
+    .await?;
 
     let mut extras = PostExtras::default();
     if body_changed {
@@ -229,7 +262,7 @@ pub async fn apply_post_edit(
             .bind(post_id)
             .execute(&mut *tx)
             .await?;
-        extras.hashtag_text = edit.text.map(|t| t.body.to_string());
+        extras.hashtag_text = Some(edit.text.body.to_string());
     }
     match &edit.scope {
         EditScope::Fedi(fedi) => {
@@ -267,6 +300,7 @@ pub async fn apply_post_edit(
                     .await?;
             }
         }
+        EditScope::Seiran { .. } => {}
     }
     apply_post_extras(&mut tx, post_id, &extras).await?;
     tx.commit().await?;
@@ -354,6 +388,50 @@ async fn store_version(
         .execute(&mut *conn)
         .await
         .map(|_| ())
+}
+
+/// 過去の版を、元サーバーが示した履歴で置き換える。本文以外は編集で変わらないので現在の値を使う。
+async fn replace_versions(
+    conn: &mut PgConnection,
+    post_id: i64,
+    current: &CurrentPost,
+    attachments: &[StoredAttachment],
+    edit: &PostEdit<'_>,
+    history: &[SeiranPostVersion],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM post_versions WHERE post_id = $1")
+        .bind(post_id)
+        .execute(&mut *conn)
+        .await?;
+    for (version, past) in (1..=MAX_STORED_VERSIONS).zip(history) {
+        // 最初の版は投稿日時と一致させる（一致しない版は「編集された版」として表示される）。
+        let written_at = if version == 1 {
+            current.created_at
+        } else {
+            past.written_at
+        };
+        sqlx::query(
+            "INSERT INTO post_versions
+                 (post_id, version, body, content_warning, emoji_map, mention_facets, poll,
+                  attachments, written_at, quote_of_post_id, quote_of_ap_uri, quote_of_ref_status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::post_reference_status)",
+        )
+        .bind(post_id)
+        .bind(version)
+        .bind(&past.body)
+        .bind(&current.content_warning)
+        .bind(edit.text.emoji_map)
+        .bind(&current.mention_facets)
+        .bind(&current.poll)
+        .bind(sqlx::types::Json(attachments))
+        .bind(written_at)
+        .bind(current.quote_of_post_id)
+        .bind(&current.quote_of_ap_uri)
+        .bind(&current.quote_of_ref_status)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 /// アンケートを差し替える。選択肢が変わると票の対応が失われるので、このサーバーで記録した票も消す。

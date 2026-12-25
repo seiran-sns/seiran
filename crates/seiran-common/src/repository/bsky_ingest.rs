@@ -132,6 +132,32 @@ pub struct BskyPostRow<'a> {
     pub extras: Option<&'a crate::repository::post_extras::PostExtras>,
 }
 
+/// 他 seiran の投稿の、元サーバー上の実体。
+#[derive(sqlx::FromRow)]
+pub struct SeiranOrigin {
+    pub post_id: i64,
+    /// 元サーバーの Note の URL（ATP だけで届いた投稿では、`seiranPost` で申告されたもの）。
+    pub ap_uri: String,
+}
+
+/// `at_uri` の投稿が他 seiran の投稿なら、元サーバー上の実体を返す。凍結中のアクターの投稿は
+/// 返さない（編集で新しい内容を持ち込めるため、新規投稿と同じ扱い）。
+pub async fn seiran_origin_by_at_uri(
+    pool: &PgPool,
+    at_uri: &str,
+) -> Result<Option<SeiranOrigin>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.id AS post_id, COALESCE(p.ap_object_id, p.claimed_ap_object_id) AS ap_uri
+         FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.at_uri = $1 AND p.deleted_at IS NULL
+           AND a.actor_type <> 'local' AND a.suspended_at IS NULL
+           AND COALESCE(p.ap_object_id, p.claimed_ap_object_id) IS NOT NULL",
+    )
+    .bind(at_uri)
+    .fetch_optional(pool)
+    .await
+}
+
 /// 相互一致マージ判定〜INSERTの1回分の試行。UNIQUE制約違反時の
 /// リトライは呼び出し元（`retry_on_unique_violation`）が行う。
 pub async fn insert_or_merge_bsky_post(

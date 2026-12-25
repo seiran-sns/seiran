@@ -2,7 +2,8 @@
 //!
 //! - 編集前の内容を過去の版として残し、古い編集・同じ内容の編集は反映しない。
 //! - Fedi の編集は引用の件数・添付・ハッシュタグ・票まで揃えて差し替える。
-//! - Bsky の編集は `at_cid` を進め、編集済みの `seiranPost` 付き投稿は標準の `text` を本文にする。
+//! - Bsky の編集は `at_cid` を進める。他 seiran の投稿（`seiranPost` 付き）では本文を変えない。
+//! - 他 seiran の編集は、元サーバーの Note の本文と履歴で置き換える。
 //! - 編集履歴は投稿自体と同じ公開範囲で読める。
 //! - `putRecord` で既存の投稿を更新しようとしても、何も保存しない。
 //!
@@ -16,10 +17,12 @@ mod support;
 use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use seiran_common::atp::{upsert_bsky_post_deferring_gates, BskyPost};
+use seiran_common::repository::bsky_ingest::seiran_origin_by_at_uri;
 use seiran_common::repository::post_edit::{
     apply_post_edit, past_versions, EditScope, EditedText, FediEdit, PostEdit, PostEditOutcome,
 };
 use seiran_common::repository::post_extras::NewRemoteAttachment;
+use seiran_common::seiran_post::SeiranPostVersion;
 use support::{
     authed_json_request, body_json, create_fixture_local_actor, create_fixture_post,
     login_test_user, test_db_pool, test_router, unique_suffix, FixturePost,
@@ -52,12 +55,12 @@ async fn edit_fedi(pool: &sqlx::PgPool, post_id: i64, edit: Edit<'_>) -> PostEdi
         post_id,
         &PostEdit {
             edited_at: edit.at,
-            text: Some(EditedText {
+            text: EditedText {
                 body: edit.body,
                 content_html: None,
                 emoji_map: &empty_map,
-                mention_facets: &no_facets,
-            }),
+                mention_facets: Some(&no_facets),
+            },
             scope: EditScope::Fedi(FediEdit {
                 content_warning: None,
                 poll: edit.poll.as_ref(),
@@ -268,24 +271,27 @@ async fn stored_versions_are_capped_and_the_original_is_kept() {
 
 #[tokio::test]
 #[ignore = "実DBが必要"]
-async fn bsky_edit_uses_standard_text_and_advances_cid() {
+async fn bsky_edit_advances_cid_and_leaves_seiran_posts_to_their_origin() {
     let pool = test_db_pool().await;
     let queue = seiran_common::Messaging::local().job_queue;
     let http = reqwest::Client::new();
     let author = create_fixture_local_actor(&pool, "editbsky").await;
     let suffix = unique_suffix();
     let did = format!("did:plc:edit{suffix}");
-    let record = |text: &str, cw: Option<&str>| {
+    let plain = |text: &str| {
         serde_json::json!({
-            "$type": "app.bsky.feed.post",
-            "text": text,
-            "createdAt": "2026-12-20T00:00:00.000Z",
-            "seiranPost": {
-                "body": "編集前", "emojiMap": {}, "linkCards": [], "visibility": "public",
-                "attachments": [], "contentWarning": cw,
-                "counterpartAuthorId": format!("https://example.invalid/users/{suffix}"),
-            },
+            "$type": "app.bsky.feed.post", "text": text, "createdAt": "2026-12-20T00:00:00.000Z",
         })
+    };
+    let seiran = |text: &str, cw: Option<&str>| {
+        let mut record = plain(text);
+        record["seiranPost"] = serde_json::json!({
+            "body": "編集前", "emojiMap": {}, "linkCards": [], "visibility": "public",
+            "attachments": [], "contentWarning": cw,
+            "counterpartPostId": format!("https://example.invalid/notes/{suffix}"),
+            "counterpartAuthorId": format!("https://example.invalid/users/{suffix}"),
+        });
+        record
     };
     let view = |rkey: &str, cid: &str, record: serde_json::Value, edited: bool| BskyPost {
         uri: format!("at://{did}/app.bsky.feed.post/{rkey}{suffix}"),
@@ -321,8 +327,8 @@ async fn bsky_edit_uses_standard_text_and_advances_cid() {
         }
     };
 
-    let id = ingest(view("a", "cid1", record("編集前", None), false)).await;
-    let again = ingest(view("a", "cid2", record("編集後", None), true)).await;
+    let id = ingest(view("a", "cid1", plain("編集前"), false)).await;
+    let again = ingest(view("a", "cid2", plain("編集後"), true)).await;
     assert_eq!(id, again);
     assert_eq!(
         stored(id).await,
@@ -330,20 +336,124 @@ async fn bsky_edit_uses_standard_text_and_advances_cid() {
     );
     assert_eq!(past_versions(&pool, id).await.unwrap()[0].body, "編集前");
 
-    // CW 付きの投稿の `text` は警告文なので、本文にしない。CID だけ進める。
-    let cw = ingest(view("b", "cid1", record("警告", Some("警告")), false)).await;
-    ingest(view("b", "cid2", record("警告2", Some("警告")), true)).await;
-    assert_eq!(
-        stored(cw).await,
-        ("編集前".to_string(), "cid2".to_string(), false)
-    );
-
     // 初めて取り込んだ時点で編集済み。
-    let late = ingest(view("c", "cid2", record("編集後", None), true)).await;
+    let late = ingest(view("b", "cid2", plain("編集後"), true)).await;
     assert_eq!(
         stored(late).await,
         ("編集後".to_string(), "cid2".to_string(), true)
     );
+
+    // 他 seiran の投稿の `text` は Bluesky 向けの本文なので使わない。CID だけ進める。
+    let sp = ingest(view("c", "cid1", seiran("Bsky向け", None), false)).await;
+    ingest(view("c", "cid2", seiran("Bsky向け2", None), true)).await;
+    let before_edit = ("編集前".to_string(), "cid2".to_string(), false);
+    assert_eq!(stored(sp).await, before_edit);
+    let sp_uri = format!("at://{did}/app.bsky.feed.post/c{suffix}");
+    let origin = seiran_origin_by_at_uri(&pool, &sp_uri).await.unwrap();
+    assert!(origin.is_none(), "ローカルのアクターの投稿は取りに行かない");
+    sqlx::query("UPDATE actors SET actor_type = 'bsky' WHERE id = $1")
+        .bind(author)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let origin = seiran_origin_by_at_uri(&pool, &sp_uri).await.unwrap();
+    assert_eq!(
+        origin.map(|o| (o.post_id, o.ap_uri)),
+        Some((sp, format!("https://example.invalid/notes/{suffix}")))
+    );
+}
+
+/// 元サーバーの Note で編集を反映すると、本文と過去の版が揃い、他の内容は変わらない。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn seiran_edit_replaces_body_and_history_only() {
+    let pool = test_db_pool().await;
+    let author = create_fixture_local_actor(&pool, "editseiran").await;
+    let post_id = create_fixture_post(
+        &pool,
+        author,
+        FixturePost {
+            body: "メンションが Bsky 表記の本文",
+            ..Default::default()
+        },
+    )
+    .await;
+    let facets = serde_json::json!([{"byteStart": 0, "byteEnd": 1, "did": "did:plc:x"}]);
+    sqlx::query("UPDATE posts SET content_warning = '注意', mention_facets = $2 WHERE id = $1")
+        .bind(post_id)
+        .bind(&facets)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let emoji = serde_json::json!({":a:": "https://example.invalid/a.png"});
+    let version = |body: &str| SeiranPostVersion {
+        body: body.to_string(),
+        written_at: Utc::now(),
+    };
+    let apply = |body: &'static str, at: DateTime<Utc>, history: Vec<SeiranPostVersion>| {
+        let (pool, emoji) = (pool.clone(), emoji.clone());
+        async move {
+            apply_post_edit(
+                &pool,
+                post_id,
+                &PostEdit {
+                    edited_at: at,
+                    text: EditedText {
+                        body,
+                        content_html: None,
+                        emoji_map: &emoji,
+                        mention_facets: None,
+                    },
+                    scope: EditScope::Seiran { history: &history },
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let bodies = || async {
+        past_versions(&pool, post_id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|v| v.body)
+            .collect::<Vec<_>>()
+    };
+
+    let at =
+        DateTime::from_timestamp_micros((Utc::now() + Duration::seconds(10)).timestamp_micros())
+            .unwrap();
+    assert_eq!(
+        apply("編集後 :a:", at, vec![version("編集前 :a:")]).await,
+        PostEditOutcome::Applied { body_changed: true }
+    );
+    assert_eq!(bodies().await, vec!["編集前 :a:"]);
+    // もう一方のプロトコルから同じ編集が届いても増えない。
+    assert_eq!(
+        apply("編集後 :a:", at, vec![version("編集前 :a:")]).await,
+        PostEditOutcome::Ignored
+    );
+    assert_eq!(bodies().await, vec!["編集前 :a:"]);
+
+    let row: (String, Option<String>, serde_json::Value) =
+        sqlx::query_as("SELECT body, content_warning, mention_facets FROM posts WHERE id = $1")
+            .bind(post_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row, ("編集後 :a:".into(), Some("注意".into()), facets));
+    let first = &past_versions(&pool, post_id).await.unwrap()[0];
+    assert_eq!(first.emoji_map.as_ref(), Some(&emoji));
+    assert_eq!(first.content_warning.as_deref(), Some("注意"));
+
+    // 初めて取り込んだ時点で編集済みだった投稿（本文は最新、過去の版は無い）。
+    sqlx::query("DELETE FROM post_versions WHERE post_id = $1")
+        .bind(post_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    apply("編集後 :a:", at, vec![version("編集前 :a:")]).await;
+    assert_eq!(bodies().await, vec!["編集前 :a:"]);
 }
 
 #[tokio::test]

@@ -290,6 +290,12 @@ pub(crate) async fn save_ap_note_core(
         .map_err(|e| format!("posts id 取得エラー: {}", e))?
         .ok_or_else(|| format!("posts id 取得エラー: {} が見つかりません", note_id))?;
 
+    // 編集済みの他 seiran の投稿: 過去の版を保存する。ATP 側から届いていた行へマージされた場合は、
+    // その行の本文も編集後のものにする。
+    if let Some(sp) = &seiran_post_ext {
+        super::update::apply_seiran_note_edit(note, sp, post_id, inbox).await?;
+    }
+
     enqueue_remote_dm_recipients(inbox, post_id, &remote_recipient_uris).await;
     link_bridge_posts(
         inbox,
@@ -336,10 +342,12 @@ pub(super) fn article_url_of(note: &serde_json::Value) -> Option<&str> {
 /// 送信側の時計が進んでいると、以後の正しい編集まで「古い」と扱ってしまうので、現在時刻で頭打ちに
 /// する。
 pub(super) fn note_updated_at(note: &serde_json::Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::SubsecRound;
     note["updated"]
         .as_str()
         .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
-        .map(|updated| updated.min(chrono::Utc::now()))
+        // DB の精度（マイクロ秒）に揃え、保存した値と同じ版かを比べられるようにする。
+        .map(|updated| updated.min(chrono::Utc::now()).trunc_subsecs(6))
 }
 
 /// Note の内容を保存できる形にしたもの（`resolve_note_content`）。

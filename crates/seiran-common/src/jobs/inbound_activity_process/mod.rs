@@ -38,7 +38,7 @@ mod reaction;
 pub(crate) mod reference;
 mod relay;
 mod undo;
-mod update;
+pub(crate) mod update;
 
 pub use content::{
     ap_content_to_markdown_body, sanitize_ap_content_html, sanitize_html_allowlist, strip_html,

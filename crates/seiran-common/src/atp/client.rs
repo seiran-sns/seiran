@@ -172,9 +172,10 @@ struct CreateRecordResp {
 }
 
 use crate::atp::ingest::{
-    apply_bsky_edit, parse_post_record, prepare_bsky_post, save_bsky_post, BskyIngestOutcome,
-    BskyPostAuthor, GateFetch, IncomingBskyPost, IngestMode,
+    apply_bsky_edit, parse_post_record, prepare_bsky_post, queue_seiran_edit_fetch, save_bsky_post,
+    BskyIngestOutcome, BskyPostAuthor, GateFetch, IncomingBskyPost, IngestMode,
 };
+use crate::repository::post_edit::PostEditOutcome;
 
 // ─── 公開 API ─────────────────────────────────────────────────────────────
 
@@ -566,9 +567,12 @@ async fn ingest_appview_post(
     // フォローしていない人の投稿）。
     if let BskyIngestOutcome::Duplicate { post_id } = &outcome {
         if incoming.edited_at.is_some() {
-            apply_bsky_edit(pool, *post_id, &incoming)
+            let edit = apply_bsky_edit(pool, *post_id, &incoming)
                 .await
                 .map_err(|e| e.to_string())?;
+            if edit == PostEditOutcome::CidAdvanced {
+                queue_seiran_edit_fetch(queue, &post.uri).await?;
+            }
         }
     }
     Ok(outcome.post_id())

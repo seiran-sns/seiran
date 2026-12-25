@@ -85,8 +85,13 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 
 - **AP（`Update`）**: `object.updated` が、こちらの持つ版（未編集なら投稿日時）より新しいものだけを編集とみなす（票数の更新は、最後に編集したときの `updated` をそのまま載せてくるか、載せない）。送信側の時計が進んでいると以後の編集を取りこぼすので、`updated` は現在時刻で頭打ちにする。本文・絵文字・引用元の解決は新規受信と同じ `resolve_note_content` を通す。本文・CW・添付・アンケート・引用を差し替え、公開範囲・返信先・宛先は変えない。選択肢が変わったら、票の対応が失われるのでこのサーバーで記録した票も消す。本文が変わったら URL カードを作り直す。凍結中のアクターの編集は反映しない。新しくメンションされた人への通知はしない。
 - **ATP（Jetstream の `update`）**: PDS は投稿レコードの更新を何でも受理するが、Bluesky の AppView は、投稿から5分以内・1回だけ・本文と言語と facet の位置と alt の変更と閲覧注意ラベルの追加だけ、という条件を満たす編集しか採用しない。条件をこちらに複製すると本家の変更でずれるので、`Job::BskyPostEditApply` が AppView に問い合わせ、`PostView.editedAt` の付いた版だけを反映する（インデックスの遅れはリトライで待ち、現れなければ却下とみなす）。`at_cid` も新しい版へ進める（進めないと、以後こちらから付ける引用・返信・いいねが編集前の版を指す）。
-- **AppView からの取得**: 保存済みの投稿が編集されていれば、その場で反映する。初めて取り込む投稿が編集済みなら（AP は `updated`、ATP は `editedAt`）、`edited_at` だけを保存する（編集前の内容は無い）。
-- **`seiranPost` 付きの投稿の ATP 側の編集**: `seiranPost` を変えた編集は AppView に採用されないので、編集後も `seiranPost` は編集前のまま残る。編集済みの投稿の本文は標準の `text`/`facets` から取る。ただし CW 付きの投稿の `text` は警告文なので、本文は変えずに `at_cid` だけ進める。AP 側にはこの制約が無く、編集後も `seiranPost` を使う。
+- **AppView からの取得**: 保存済みの投稿が編集されていれば、その場で反映する。`seiranPost` の無い投稿を初めて取り込み、それが編集済みなら（AP は `updated`、ATP は `editedAt`）、`edited_at` だけを保存する（編集前の内容は無い）。
+- **他 seiran の投稿（`seiranPost` 付き）**: 本文と過去の版は、常に元サーバーの Note の `seiranPost`（`body`・`history`）から取る（`apply_seiran_note_edit`）。ATP のレコードからは編集後の本文を復元できない。`text` は Bluesky 向けに書き換えた本文（CW 付きなら警告文）で、`seiranPost` は変えると AppView が編集ごと却下するので編集前のまま残るため。
+  - ATP の `update` のレコードに `seiranPost` があれば、`Job::SeiranPostEditFetch` が `counterpartPostId` の Note を AP で取得する。AP から一度も届いていない投稿でも、申告された URL（`posts.claimed_ap_object_id`）で取りに行ける。Note が同じ `at_uri` と投稿者の DID を相手として申告し返している場合だけ反映する（他人の投稿の本文で上書きさせないため）。
+  - 取得できない・まだ編集が現れていない間は指数バックオフで約3日リトライし、それでも取れなければ編集前の内容のままにする。元投稿が 404/410 なら諦める。
+  - 本文の反映は AppView の採否によらない。`at_cid` だけは `Job::BskyPostEditApply` が、AppView が採用した版へ進める。
+  - 変えるのは本文・絵文字と過去の版だけ（seiran の編集で変わるのは本文だけ）。過去の版は `history` で丸ごと置き換えるので、AP と ATP のどちらが先に届いても、両方届いても同じ結果になる。
+  - AppView から初めて取り込む投稿が編集済みなら、編集前の内容（レコードの `seiranPost`）で保存してから同じジョブを積む。AP で初めて取り込む投稿が編集済みなら、過去の版も保存する。
 - **履歴**: `GET /api/notes/:id/versions`（新しい順、公開範囲は投稿と同じ）と Mastodon 互換の `GET /api/v1/statuses/:id/history`（古い順）。引用元は版ごとに残し、閲覧者に見えるものだけを埋め込む（引用カードの中身は引用元の現在の内容）。URL カードは過去の版に残さない。
 
 ### フォロー承認制（`actors.is_locked`）
@@ -392,7 +397,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **投稿**: 同梱の `record.text`/`record.createdAt` をそのまま使う。`embed.images`/`video`/`recordWithMedia` は CDN URL を組み立てて添付保存する。`embed.external` のうち GIF ピッカー由来（Tenor/Klipy）は `t.gifs.bsky.app`/`k.gifs.bsky.app` の MP4（Klipy は WebM）URL に変換して添付にし、それ以外は `post_link_cards`（`position=0`）に保存する。`external` には iframe 情報が無いので、保存後に `Job::LinkCardEmbedResolve`（LOW）が oEmbed discovery で `embed_src`/`embed_type` を後から埋める。`record.facets` は6節の方式で処理する。
 - **GIFアニメ**: GIF ピッカー由来（上記）と、GIF の直接アップロード由来（動画パイプラインで MP4 化され `embed.video` に `presentation:"gif"` が付く）の2系統がある。どちらも `post_attachments.is_gif=TRUE` で保存し、フロントは自動再生・ミュート・ループ・コントロール無しで表示する。
 - **Like**: create/delete で `reactions` を INSERT/DELETE し、通知・配信する。
-- **投稿の update**: 本文は使わず `Job::BskyPostEditApply` を積む（1節「投稿の編集の受信」）。
+- **投稿の update**: 本文は使わず `Job::BskyPostEditApply` を積む。`seiranPost` があれば `Job::SeiranPostEditFetch` も積む（1節「投稿の編集の受信」）。
 - **投稿の delete**: `at://{did}/app.bsky.feed.post/{rkey}` に一致する投稿を論理削除する。URI をイベント発行元の DID から組み立てるので他人の投稿は指せない。未取り込みの投稿は無視する。
 - **Repost**: `handle_inbound_repost_create` がタイムライン投稿として保存する（AP の `Announce` と対称）。対象が未取り込みなら `app.bsky.feed.getPosts` で著者ごと取得してから `repost_of_post_id` でリンクする。`at_uri` はリポストレコード自体の URI、`visibility` は `public`。delete は投稿と同じ `at_uri` ベースの論理削除（`soft_delete_by_at_uri`）。対象がローカル投稿なら通知する。
 - **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）だけが Jetstream 固有で、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
@@ -588,6 +593,7 @@ seiran の投稿は AP の Note や ATP の post より表現力が高い（CW�
   "contentWarning": "CW原文" | null,
   "emojiMap": { ":shortcode:": "画像URL" },
   "poll": { "...": "posts.poll のJSONBそのまま" } | null,
+  "history": [ { "body": "編集前の本文", "writtenAt": "その本文になった日時（最初の版は投稿日時）" } ],
 
   "counterpartPostId": "この投稿が相手プロトコルで持つ真正なID（AP object id または AT URI）",
   "counterpartAuthorId": "投稿者が相手プロトコルで持つ真正なID（AP actor URI または AT DID）",
@@ -601,6 +607,7 @@ seiran の投稿は AP の Note や ATP の post より表現力が高い（CW�
 }
 ```
 
+- `history` は編集した投稿の AP Note だけに入れる（古い順、現在の `body` は含まない、無ければ省略）。ATP の post に入れると、AppView が編集ごと却下する。本文以外は編集で変わらないので持たない。`emojiMap` には過去の版の本文に出る絵文字も含める。
 - 返信・引用・リポスト先は含めない。標準の参照機構（`inReplyTo`/`quoteUrl`、`reply.parent`/`embed.record`）に任せる（送信側の内部IDは受信側で解決できない）。
 - DM のスレッド起点、返信・引用制限は含めない（前者は相手側で再現でき、後者はローカル投稿に設定機能が無い）。
 - `linkCards[].embedSrc`/`embedType` は含めない。送信元の申告どおりに iframe を埋め込むと、受信側の `oembed_allowed_domains` を迂回した XSS の入口になる。受信側は `title`/`description`/`thumbnailUrl` を `post_link_cards` に直接入れ（`seiran_post::insert_seiran_post_link_cards`、AP/ATP 共通）、`embed_src`/`embed_type` は NULL のままにする。

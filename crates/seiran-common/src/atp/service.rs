@@ -276,6 +276,7 @@ async fn build_seiran_post_for_atp_commit(
             .unwrap_or_default();
 
     Some(crate::seiran_post::SeiranPost {
+        history: Vec::new(),
         body: qualified_body,
         language: row.try_get("language").ok().flatten(),
         visibility: row
