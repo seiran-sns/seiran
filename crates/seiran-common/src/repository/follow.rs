@@ -727,7 +727,9 @@ impl FollowRepository for PgFollowRepository {
 
     async fn count_pending(&self, target_actor_id: i64) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM follows WHERE target_actor_id = $1 AND status = 'pending'",
+            "SELECT COUNT(*) FROM follows f
+             JOIN actors a ON a.id = f.follower_actor_id
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL",
         )
         .bind(target_actor_id)
         .fetch_one(&self.pool)
@@ -748,7 +750,7 @@ impl FollowRepository for PgFollowRepository {
              JOIN actors a ON a.id = f.follower_actor_id
              LEFT JOIN media_files mf ON mf.id = a.avatar_media_id
              LEFT JOIN storage_providers sp ON sp.id = mf.storage_provider_id
-             WHERE f.target_actor_id = $1 AND f.status = 'pending'
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL
              ORDER BY f.id DESC
              LIMIT $2",
         )
@@ -763,8 +765,9 @@ impl FollowRepository for PgFollowRepository {
         target_actor_id: i64,
     ) -> Result<Vec<(i64, Option<serde_json::Value>)>, sqlx::Error> {
         sqlx::query_as::<_, (i64, Option<serde_json::Value>)>(
-            "SELECT follower_actor_id, pending_follow_activity FROM follows
-             WHERE target_actor_id = $1 AND status = 'pending'",
+            "SELECT f.follower_actor_id, f.pending_follow_activity FROM follows f
+             JOIN actors a ON a.id = f.follower_actor_id
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL",
         )
         .bind(target_actor_id)
         .fetch_all(&self.pool)
