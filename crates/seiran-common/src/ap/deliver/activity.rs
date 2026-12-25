@@ -661,6 +661,7 @@ pub async fn build_seiran_post_for_basis(
             .await
             .map_err(|e| ApError::Other(format!("seiranPost添付/リンクカード取得エラー: {}", e)))?;
     Ok(Some(crate::seiran_post::SeiranPost {
+        history: Vec::new(),
         body: qualified_body.to_string(),
         language: basis.language.clone(),
         visibility: basis.visibility.clone(),
@@ -925,6 +926,7 @@ mod tests {
     #[test]
     fn create_note_activity_embeds_seiran_post_when_present() {
         let seiran_post = crate::seiran_post::SeiranPost {
+            history: Vec::new(),
             body: "hello".to_string(),
             language: Some("ja".to_string()),
             visibility: "public".to_string(),

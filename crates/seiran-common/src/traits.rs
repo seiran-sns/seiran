@@ -358,6 +358,10 @@ pub enum Job {
     /// 確かめ、採用した版の内容を保存する。インデックスの反映が遅れていればリトライで待つ。
     BskyPostEditApply { at_uri: String, cid: String },
 
+    /// 他 seiran の投稿の編集を反映する。ATP のレコードからは編集後の本文を復元できないので、
+    /// 元サーバーの Note（`seiranPost`）を取りに行く。落ちていれば数日リトライする。
+    SeiranPostEditFetch { at_uri: String },
+
     /// リモートインスタンス（Fedi、`actors.domain`単位）のnodeinfoを取得し
     /// `remote_instance_meta` へキャッシュする（#NoteCardリモートサーバー表示）。
     /// notes API / Misskey互換API がキャッシュ未登録のドメインを見つけた際に積む。
@@ -596,6 +600,9 @@ mod tests {
             Job::BskyPostEditApply {
                 at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
                 cid: "bafytest".into(),
+            },
+            Job::SeiranPostEditFetch {
+                at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
             },
             Job::FollowImportProcess { request_id: 1 },
             Job::EmojiImportProcess { request_id: 1 },

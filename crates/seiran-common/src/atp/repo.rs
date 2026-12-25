@@ -1696,6 +1696,7 @@ mod tests {
     #[test]
     fn test_encode_bsky_feed_post_embeds_seiran_post() {
         let seiran_post = crate::seiran_post::SeiranPost {
+            history: Vec::new(),
             body: "hello".to_string(),
             poll: None,
             emoji_map: serde_json::json!({}),

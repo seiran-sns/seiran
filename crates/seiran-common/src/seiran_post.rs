@@ -53,9 +53,19 @@ pub struct SeiranPostLinkCard {
     pub thumbnail_url: Option<String>,
 }
 
+/// `seiranPost.history[]`の1件分（編集前の版）。seiran の編集で変わるのは本文だけなので、
+/// 他のフィールドは持たない。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeiranPostVersion {
+    pub body: String,
+    /// この版の本文になった日時（最初の版は投稿日時）。
+    #[serde(rename = "writtenAt")]
+    pub written_at: chrono::DateTime<chrono::Utc>,
+}
+
 /// `seiranPost`拡張オブジェクト本体。
 ///
-/// フィールドはDAG-CBOR canonical順で宣言する: body(4) < poll(4) < emojiMap(8) <
+/// フィールドはDAG-CBOR canonical順で宣言する: body(4) < poll(4) < history(7) < emojiMap(8) <
 /// language(8) < linkCards(9) < visibility(10) < attachments(11) < contentWarning(14) <
 /// counterpartPostId(17) < counterpartAuthorId(19)。ATP post record本体への埋め込み
 /// （`atp::repo::encode_bsky_feed_post`）はこの宣言順のままDAG-CBORへ直列化されるため、
@@ -68,7 +78,12 @@ pub struct SeiranPost {
     /// `posts.poll`のJSONBをそのまま。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poll: Option<serde_json::Value>,
-    /// `:shortcode:` → 画像URL。`posts.emoji_map`をそのまま。
+    /// 編集前の本文（古い順、現在の`body`は含まない）。AP Note だけに入れる。ATP の post に
+    /// 入れると、AppView が`text`等以外の変更とみなして編集全体を却下する。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<SeiranPostVersion>,
+    /// `:shortcode:` → 画像URL。`posts.emoji_map`をそのまま（編集した投稿では過去の版の本文に
+    /// 出る絵文字も含む）。
     #[serde(rename = "emojiMap")]
     pub emoji_map: serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -316,6 +331,7 @@ mod tests {
 
     fn sample() -> SeiranPost {
         SeiranPost {
+            history: Vec::new(),
             body: "こんにちは".to_string(),
             language: Some("ja".to_string()),
             visibility: "public".to_string(),

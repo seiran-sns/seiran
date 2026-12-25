@@ -587,6 +587,9 @@ async fn dispatch_job(job: Job, ctx: Arc<JobContext>) -> Result<(), JobError> {
                 .await
                 .map_err(JobError::from)
         }
+        Job::SeiranPostEditFetch { at_uri } => jobs::seiran_post_edit_fetch::handle(at_uri, ctx)
+            .await
+            .map_err(JobError::from),
         Job::RemoteInstanceInfoResolve { domain } => {
             jobs::remote_instance_info_resolve::handle(domain, ctx)
                 .await
@@ -674,6 +677,7 @@ fn job_name(job: &Job) -> &'static str {
         Job::LinkCardEmbedResolve { .. } => "LinkCardEmbedResolve",
         Job::BskyGatesFetch { .. } => "BskyGatesFetch",
         Job::BskyPostEditApply { .. } => "BskyPostEditApply",
+        Job::SeiranPostEditFetch { .. } => "SeiranPostEditFetch",
         Job::RemoteInstanceInfoResolve { .. } => "RemoteInstanceInfoResolve",
         Job::FollowImportProcess { .. } => "FollowImportProcess",
         Job::EmojiImportProcess { .. } => "EmojiImportProcess",
@@ -690,8 +694,9 @@ fn job_name(job: &Job) -> &'static str {
     }
 }
 
-/// 受信 Follow への Accept / Reject（`ApDeliveryKind::FollowResponse`）のリトライ設定。
-const FOLLOW_RESPONSE_RETRY: RetryConfig = RetryConfig {
+/// 相手サーバーの障害が数日続いても諦めないジョブ（受信 Follow への Accept / Reject、他 seiran の
+/// 編集の取得）のリトライ設定。
+const THREE_DAY_RETRY: RetryConfig = RetryConfig {
     max_attempts: 24,
     base_delay_ms: 5000,
     max_delay_ms: 6 * 3_600_000,
@@ -712,7 +717,7 @@ fn retry_config_for(job: &Job) -> RetryConfig {
         Job::ApDelivery {
             kind: crate::traits::ApDeliveryKind::FollowResponse { .. },
             ..
-        } => FOLLOW_RESPONSE_RETRY,
+        } => THREE_DAY_RETRY,
         Job::ApDelivery { .. } => RetryConfig {
             max_attempts: 10,
             base_delay_ms: 5000,     // 5s → 10s → ... → max
@@ -869,6 +874,7 @@ fn retry_config_for(job: &Job) -> RetryConfig {
             base_delay_ms: 5000,
             max_delay_ms: 80_000,
         },
+        Job::SeiranPostEditFetch { .. } => THREE_DAY_RETRY,
         Job::RemoteInstanceInfoResolve { .. } => RetryConfig {
             // ActorMetadataResolve と同様の軽量ベストエフォート取得。取得できなくても
             // 汎用デフォルト色でキャッシュして諦める（表示のリッチ化が目的のため実害は小さい）。

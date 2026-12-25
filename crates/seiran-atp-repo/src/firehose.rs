@@ -388,7 +388,7 @@ async fn handle_post_commit(
         return Ok(());
     }
     if commit.operation == "update" {
-        return queue_post_edit(&deps, &did, at_uri, commit.cid).await;
+        return queue_post_edit(&deps, &did, at_uri, commit).await;
     }
     if commit.operation != "create" {
         return Ok(());
@@ -418,18 +418,25 @@ async fn handle_post_commit(
 }
 
 /// 投稿の編集（`update`）を反映するジョブを積む。レコードの内容はここでは使わない
-/// （AppView が採用した版だけを反映する、`Job::BskyPostEditApply`）。
+/// （AppView が採用した版だけを反映する、`Job::BskyPostEditApply`）。他 seiran の投稿は、AppView の
+/// 採否によらず元サーバーの編集を反映する（`Job::SeiranPostEditFetch`）。
 async fn queue_post_edit(
     deps: &FirehoseDeps,
     did: &str,
     at_uri: String,
-    cid: Option<String>,
+    commit: JetstreamCommit,
 ) -> Result<(), String> {
-    let Some(cid) = cid else {
+    let Some(cid) = commit.cid else {
         return Ok(());
     };
     if find_saveable_bsky_author(&deps.pool, did).await?.is_none() {
         return Ok(());
+    }
+    let from_seiran = commit
+        .record
+        .is_some_and(|record| record.get("seiranPost").is_some());
+    if from_seiran {
+        seiran_common::atp::ingest::queue_seiran_edit_fetch(&deps.job_queue, &at_uri).await?;
     }
     deps.job_queue
         .enqueue(

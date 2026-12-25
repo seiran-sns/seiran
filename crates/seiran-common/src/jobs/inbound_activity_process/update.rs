@@ -108,6 +108,10 @@ async fn apply_note_edit(
         return Ok(());
     }
 
+    if let Some(seiran_post) = crate::seiran_post::SeiranPost::extract(note) {
+        return apply_seiran_note_edit(note, &seiran_post, post_id, inbox).await;
+    }
+
     let actor_uri = author.ap_uri.as_deref().unwrap_or("");
     let content = resolve_note_content(
         note,
@@ -127,12 +131,12 @@ async fn apply_note_edit(
         post_id,
         &PostEdit {
             edited_at: updated,
-            text: Some(EditedText {
+            text: EditedText {
                 body: &content.body,
                 content_html: content.content_html.as_deref(),
                 emoji_map: &content.emoji_map,
-                mention_facets: &no_facets,
-            }),
+                mention_facets: Some(&no_facets),
+            },
             scope: EditScope::Fedi(FediEdit {
                 content_warning: metadata.content_warning.as_deref(),
                 poll: metadata.poll.as_ref(),
@@ -163,6 +167,51 @@ async fn apply_note_edit(
         queue_link_cards_for_post(&inbox.queue, post_id, &content.body, article_url_of(note)).await;
     }
     tracing::info!("[Update] 投稿の編集を反映: {}", note_id);
+    Ok(())
+}
+
+/// 他 seiran の Note の編集を反映する。`seiran_post`は`note`が持つもの。
+///
+/// AP の`Update`・ATP の編集を契機とした取得・編集済みの Note の初回の取り込みが、すべてここを通る。
+/// どの経路が先でも、本文と過去の版は元サーバーの Note の内容で揃う。
+pub(crate) async fn apply_seiran_note_edit(
+    note: &serde_json::Value,
+    seiran_post: &crate::seiran_post::SeiranPost,
+    post_id: i64,
+    inbox: &InboxContext,
+) -> Result<(), String> {
+    let Some(edited_at) = note_updated_at(note) else {
+        return Ok(());
+    };
+    let outcome = post_edit::apply_post_edit(
+        &inbox.db_pool,
+        post_id,
+        &PostEdit {
+            edited_at,
+            text: EditedText {
+                body: &seiran_post.body,
+                content_html: None,
+                emoji_map: &seiran_post.emoji_map,
+                // seiran の編集ではメンションは変わらない。
+                mention_facets: None,
+            },
+            scope: EditScope::Seiran {
+                history: &seiran_post.history,
+            },
+        },
+    )
+    .await
+    .map_err(|e| format!("seiranPostの編集の保存失敗: {}", e))?;
+    if matches!(outcome, PostEditOutcome::Applied { .. }) {
+        crate::streaming::broadcast_note_edited(
+            &inbox.stream_hub,
+            inbox.follow_repo.as_ref(),
+            &inbox.db_pool,
+            post_id,
+        )
+        .await;
+        tracing::info!("[SeiranEdit] 編集を反映: post_id={}", post_id);
+    }
     Ok(())
 }
 

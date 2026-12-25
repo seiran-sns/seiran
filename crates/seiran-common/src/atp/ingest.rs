@@ -163,8 +163,8 @@ pub struct IncomingBskyPost {
     /// brid.gy ブリッジポストの元 AP 投稿 URL。
     pub bridged_original_url: Option<String>,
     pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// `text` が投稿の本文か。編集済みの CW 付き seiran 投稿だけ `false`（`body_from_seiran_post`）。
-    pub text_is_current: bool,
+    /// `seiranPost` を持つ投稿か。編集済みでも `text` は編集前の本文（`apply_bsky_edit`）。
+    pub from_seiran: bool,
     /// 添付すべてに効く閲覧注意のラベルが付いているか。
     pub has_media_label: bool,
 }
@@ -264,16 +264,11 @@ pub async fn prepare_bsky_post(
     let sp = parsed.seiran_post_ext;
     // seiranPost は NSFW を添付ごとに持つので、投稿単位のラベルを全添付に当てない。
     let has_media_label = parsed.attachments_sensitive && sp.is_none();
-    let edited = parsed.edited_at.is_some();
+    let from_seiran = sp.is_some();
     let (text, emoji_map) = match &sp {
-        Some(sp) if body_from_seiran_post(sp, edited) => (sp.body.clone(), sp.emoji_map.clone()),
-        Some(sp) => (body_text, sp.emoji_map.clone()),
+        Some(sp) => (sp.body.clone(), sp.emoji_map.clone()),
         None => (body_text, emoji_map),
     };
-    let text_is_current = !edited
-        || sp
-            .as_ref()
-            .is_none_or(|sp| !body_from_seiran_post(sp, true));
     // seiranPost があれば添付はそちらから（`SeiranPost::received_attachments`）。
     let attachments = match &sp {
         Some(sp) => sp.received_attachments(),
@@ -305,23 +300,18 @@ pub async fn prepare_bsky_post(
         seiran_link_cards: sp.map(|sp| sp.link_cards).unwrap_or_default(),
         bridged_original_url: parsed.bridged_original_url,
         edited_at: parsed.edited_at,
-        text_is_current,
+        from_seiran,
         has_media_label,
     })
-}
-
-/// 本文を `seiranPost.body` から取るか。
-///
-/// Bluesky の AppView は本文・言語・facet の位置・alt・ラベル追加以外が変わった編集を採用しない
-/// ので、編集しても `seiranPost` は編集前のまま残る。編集済みの投稿の本文は標準の `text` が正しい。
-/// ただし CW 付きの投稿の `text` は警告文であって本文ではないので、`seiranPost` を使い続ける。
-fn body_from_seiran_post(sp: &SeiranPost, edited: bool) -> bool {
-    !edited || sp.content_warning.is_some()
 }
 
 /// 保存済みの Bsky 投稿 `post_id` に、AppView が採用した編集 `post` を反映する。
 /// AppView から取得した投稿（`edited_at` あり）だけを渡すこと。リポジトリ上の変更（Jetstream の
 /// `update`）は AppView が却下することがあり、そのまま反映すると Bluesky 上の表示とずれる。
+///
+/// 他 seiran の投稿は `at_cid` だけを進める。レコードの `text` は Bluesky 向けに書き換えた本文
+/// （CW 付きなら警告文）で、`seiranPost` は編集前のまま（変えると AppView が編集を却下する）なので、
+/// 編集後の本文はどちらからも得られない。`Job::SeiranPostEditFetch` が元サーバーから取る。
 pub async fn apply_bsky_edit(
     pool: &PgPool,
     post_id: i64,
@@ -330,17 +320,26 @@ pub async fn apply_bsky_edit(
     let Some(edited_at) = post.edited_at else {
         return Ok(PostEditOutcome::Ignored);
     };
+    if post.from_seiran {
+        return Ok(
+            if post_edit::advance_at_cid(pool, post_id, &post.at_cid).await? {
+                PostEditOutcome::CidAdvanced
+            } else {
+                PostEditOutcome::Unchanged
+            },
+        );
+    }
     post_edit::apply_post_edit(
         pool,
         post_id,
         &PostEdit {
             edited_at,
-            text: post.text_is_current.then_some(EditedText {
+            text: EditedText {
                 body: &post.text,
                 content_html: None,
                 emoji_map: &post.emoji_map,
-                mention_facets: &post.mention_facets,
-            }),
+                mention_facets: Some(&post.mention_facets),
+            },
             scope: EditScope::Bsky {
                 at_cid: &post.at_cid,
                 mark_sensitive: post.has_media_label,
@@ -348,6 +347,22 @@ pub async fn apply_bsky_edit(
         },
     )
     .await
+}
+
+/// 他 seiran の投稿の編集を、元サーバーへ取りに行くジョブを積む。
+pub async fn queue_seiran_edit_fetch(
+    job_queue: &Arc<dyn JobQueue>,
+    at_uri: &str,
+) -> Result<(), String> {
+    job_queue
+        .enqueue(
+            Job::SeiranPostEditFetch {
+                at_uri: at_uri.to_string(),
+            },
+            priority::NORMAL,
+        )
+        .await
+        .map_err(|e| format!("SeiranPostEditFetch enqueue失敗: {}", e))
 }
 
 /// 返信許可・引用可否をいつ取得するか。
@@ -454,13 +469,23 @@ pub async fn save_bsky_post(
         claimed_ap_object_id: post.claimed_ap_object_id.as_deref(),
         bridge_of_post_id,
         bridged_original_uri: post.bridged_original_url.as_deref(),
-        edited_at: post.edited_at,
+        // 他 seiran の投稿は編集前の本文で保存し、編集は下のジョブが反映する。
+        edited_at: post.edited_at.filter(|_| !post.from_seiran),
         extras: Some(&extras),
     };
     let outcome = crate::unique_retry::retry_on_unique_violation(|| {
         bsky_ingest::insert_or_merge_bsky_post(pool, &row)
     })
     .await?;
+
+    if post.from_seiran
+        && post.edited_at.is_some()
+        && !matches!(outcome, InsertOrMergeOutcome::DuplicateSkipped)
+    {
+        if let Err(e) = queue_seiran_edit_fetch(job_queue, &post.at_uri).await {
+            tracing::warn!("[BskyIngest] {}", e);
+        }
+    }
 
     match outcome {
         InsertOrMergeOutcome::Merged {

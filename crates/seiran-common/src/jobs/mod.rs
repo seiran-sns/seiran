@@ -39,3 +39,4 @@ pub mod remote_featured_sync;
 pub mod remote_follow_list_sync;
 pub mod remote_instance_info_resolve;
 pub mod remote_profile_refresh;
+pub mod seiran_post_edit_fetch;
