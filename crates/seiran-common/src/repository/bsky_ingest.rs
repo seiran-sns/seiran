@@ -125,9 +125,37 @@ pub struct BskyPostRow<'a> {
     pub claimed_ap_object_id: Option<&'a str>,
     pub bridge_of_post_id: Option<i64>,
     pub bridged_original_uri: Option<&'a str>,
+    /// 取得した時点で既に編集済みだった場合の編集日時。
+    pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
     /// 新規INSERTしたときに同じトランザクションで書く付帯情報
     /// （`crate::repository::post_extras`）。マージ・重複スキップのときは書かない。
     pub extras: Option<&'a crate::repository::post_extras::PostExtras>,
+}
+
+/// 他 seiran の投稿の、元サーバー上の実体。
+#[derive(sqlx::FromRow)]
+pub struct SeiranOrigin {
+    pub post_id: i64,
+    /// 元サーバーの Note の URL（ATP だけで届いた投稿では、`seiranPost` で申告されたもの）。
+    pub ap_uri: String,
+}
+
+/// `at_uri` の投稿が他 seiran の投稿なら、元サーバー上の実体を返す。凍結中のアクターの投稿は
+/// 返さない（編集で新しい内容を持ち込めるため、新規投稿と同じ扱い）。
+pub async fn seiran_origin_by_at_uri(
+    pool: &PgPool,
+    at_uri: &str,
+) -> Result<Option<SeiranOrigin>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.id AS post_id, COALESCE(p.ap_object_id, p.claimed_ap_object_id) AS ap_uri
+         FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.at_uri = $1 AND p.deleted_at IS NULL
+           AND a.actor_type <> 'local' AND a.suspended_at IS NULL
+           AND COALESCE(p.ap_object_id, p.claimed_ap_object_id) IS NOT NULL",
+    )
+    .bind(at_uri)
+    .fetch_optional(pool)
+    .await
 }
 
 /// 相互一致マージ判定〜INSERTの1回分の試行。UNIQUE制約違反時の
@@ -150,6 +178,7 @@ pub async fn insert_or_merge_bsky_post(
         claimed_ap_object_id,
         bridge_of_post_id,
         bridged_original_uri,
+        edited_at,
         extras,
     } = *row;
     let mut tx = pool.begin().await?;
@@ -188,8 +217,8 @@ pub async fn insert_or_merge_bsky_post(
     }
 
     let result = sqlx::query(
-        "INSERT INTO posts (id, actor_id, body, at_uri, at_cid, created_at, reply_to_post_id, mention_facets, emoji_map, quote_of_post_id, claimed_ap_object_id, bridge_of_post_id, bridged_original_uri)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        "INSERT INTO posts (id, actor_id, body, at_uri, at_cid, created_at, reply_to_post_id, mention_facets, emoji_map, quote_of_post_id, claimed_ap_object_id, bridge_of_post_id, bridged_original_uri, edited_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (at_uri) DO NOTHING",
     )
     .bind(post_id)
@@ -205,6 +234,7 @@ pub async fn insert_or_merge_bsky_post(
     .bind(claimed_ap_object_id)
     .bind(bridge_of_post_id)
     .bind(bridged_original_uri)
+    .bind(edited_at)
     .execute(&mut *tx)
     .await?;
 

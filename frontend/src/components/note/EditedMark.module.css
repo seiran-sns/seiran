@@ -1,0 +1,58 @@
+/* リアクションの「全部」・絵文字検索結果の開閉ボタンと同じ体裁。本文の行の途中に入るので、
+   行の高さを押し広げないよう縦の寸法だけ詰める。 */
+.mark {
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.78rem;
+  line-height: 1.3rem;
+  font-family: inherit;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.mark:hover {
+  background: var(--accent-hover);
+}
+
+/* 引用カード・添付はカードの字下げ量を余白に使う。モーダルはカードの外にあるので0にする。 */
+.version {
+  --indent: 0px;
+  padding: 12px 0;
+  font-size: 0.92rem;
+}
+
+.version + .version {
+  border-top: 1px solid var(--border);
+}
+
+.versionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.body {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.poll {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.unavailable {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}

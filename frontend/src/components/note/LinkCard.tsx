@@ -6,7 +6,7 @@ import styles from "./LinkCard.module.css";
 
 interface LinkCardProps {
   card: LinkCardData;
-  /** 顔アイコン分の左インデント（本文・添付画像・引用ブロック等と同じ50px）を付けるか。
+  /** 顔アイコン分の左インデント（本文・添付画像・引用ブロック等と同じ `--indent`。狭い画面では0）を付けるか。
    * 通常カードでは必要、既にインデント済みのQuoteCard内ではfalseを渡す。 */
   indent?: boolean;
 }

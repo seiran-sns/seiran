@@ -650,7 +650,9 @@ fn notes_routes() -> Router<AppState> {
         .route("/api/streaming", get(handlers::streaming::streaming))
         .route(
             "/api/notes/:id",
-            get(handlers::notes::get_note).delete(handlers::notes::delete_note),
+            get(handlers::notes::get_note)
+                .patch(handlers::notes::edit_note)
+                .delete(handlers::notes::delete_note),
         )
         .route(
             "/api/notes/:id/repost",
@@ -682,6 +684,11 @@ fn notes_routes() -> Router<AppState> {
         .route("/api/notes/:id/context", get(handlers::notes::note_context))
         .route("/api/notes/:id/replies", get(handlers::notes::note_replies))
         .route("/api/notes/:id/reposts", get(handlers::notes::note_reposts))
+        .route("/api/notes/:id/edit", get(handlers::notes::edit_source))
+        .route(
+            "/api/notes/:id/versions",
+            get(handlers::notes::note_versions),
+        )
 }
 
 /// AP オブジェクト直リンク・OGP 付き HTML。
@@ -1172,6 +1179,7 @@ fn mastodon_routes() -> Router<AppState> {
             get(statuses::show).delete(statuses::delete),
         )
         .route("/api/v1/statuses/:id/context", get(statuses::context))
+        .route("/api/v1/statuses/:id/history", get(statuses::history))
         .route("/api/v1/statuses/:id/favourite", post(statuses::favourite))
         // Fedibird 互換の絵文字リアクション（`handlers::mastodon::emoji_reactions`）
         .route(

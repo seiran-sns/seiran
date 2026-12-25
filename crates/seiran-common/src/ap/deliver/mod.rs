@@ -22,7 +22,8 @@ mod reaction;
 mod text;
 
 pub use activity::{
-    append_emoji_tags, build_seiran_post_for_basis, fetch_post_activity_basis, PostActivityBasis,
+    append_emoji_tags, build_seiran_post_for_basis, fetch_post_activity_basis, PastVersions,
+    PostActivityBasis,
 };
 pub use actor::{deliver_delete_actor, deliver_update_actor};
 pub use announce::{deliver_ap_announce, deliver_undo_announce};
@@ -31,8 +32,8 @@ pub use follow_response::{
     FollowResponse, FollowResponseKind,
 };
 pub use note::{
-    deliver_delete_note, deliver_direct_message_to_ap, deliver_post_to_ap_followers,
-    deliver_seiranpost_update,
+    deliver_delete_note, deliver_direct_message_to_ap, deliver_note_edit,
+    deliver_post_to_ap_followers, deliver_seiranpost_update,
 };
 pub use note_object::{
     ap_quote_from_meta, build_local_note, classify_post, find_delivery_meta_with_bridge,

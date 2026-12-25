@@ -257,6 +257,7 @@ async fn create_repost(
         repost_count: 0,
         link_cards: vec![],
         content_html: None,
+        edited_at: None,
     };
     // 元ポストを埋め込んでから返す（#45: リポストカードの中身）。
     embed_renotes(
@@ -825,7 +826,7 @@ async fn notify_local_actor(
 /// emoji_map を構築する。Fedi受信投稿はAPのtag配列由来でemoji_mapが埋まるが、ローカル
 /// 投稿作成にはその経路が無いため、ここで解決しないと本文中のショートコードが常に画像化
 /// されない（#77）。解決に失敗しても投稿自体は継続する（絵文字がテキストのまま出るだけ）。
-async fn resolve_local_emoji_map(
+pub(super) async fn resolve_local_emoji_map(
     state: &AppState,
     text: &str,
 ) -> (serde_json::Value, HashMap<String, String>) {
@@ -1114,6 +1115,7 @@ async fn persist_regular_post(
         repost_count: 0,
         link_cards: lc_map.remove(&post_id).unwrap_or_default(),
         content_html: None,
+        edited_at: None,
     };
     embed_quotes(
         &state.db,

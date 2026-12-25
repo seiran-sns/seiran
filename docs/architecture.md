@@ -221,6 +221,8 @@ DB プールの上限（`DB_MAX_CONNECTIONS` 未設定時）は `db::recommended
 | `BridgeUserLinkResolve{actor_id}` | ブリッジユーザーの実ユーザーへのリンク解決（解決済みなら何もしない） | 低 |
 | `BskyListMembershipResolve{list_uri}` | リモート Bsky リストのメンバーを24時間キャッシュ（threadgate `#listRule`） | 低 |
 | `BskyGatesFetch{post_id, author_did, at_uri}` | 検索結果として取り込んだ Bsky 投稿の threadgate・postgate を後から取得（`docs/protocols.md`「返信許可・引用可否」） | 中 |
+| `BskyPostEditApply{at_uri, cid}` | Bsky 投稿の編集のうち AppView が採用した版を反映（`docs/protocols.md`「投稿の編集の受信」） | 中 |
+| `SeiranPostEditFetch{at_uri}` | 他 seiran の投稿の編集を元サーバーの Note から反映（約3日リトライ。`docs/protocols.md`「投稿の編集の受信」） | 中 |
 | `FetchBridgeOriginal{bridge_post_id, target_uri, protocol}` | ブリッジポストの元ポストを取りに行く | 中 |
 | `FollowImportProcess{request_id}` | フォローインポート（自己再 enqueue 型） | 低 |
 | `EmojiImportProcess{request_id}` | 絵文字インポート（Misskey 形式 ZIP、自己再 enqueue 型。7節） | 低 |

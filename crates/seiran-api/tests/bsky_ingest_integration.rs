@@ -171,6 +171,7 @@ async fn appview_fetched_post_uses_seiran_post() {
         author_display_name: None,
         author_avatar: None,
         indexed_at: chrono::Utc::now(),
+        edited_at: None,
         record,
         seiran_counterpart_author: None,
         threadgate_allow: None,

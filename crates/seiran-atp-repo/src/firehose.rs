@@ -387,6 +387,9 @@ async fn handle_post_commit(
         });
         return Ok(());
     }
+    if commit.operation == "update" {
+        return queue_post_edit(&deps, &did, at_uri, commit).await;
+    }
     if commit.operation != "create" {
         return Ok(());
     }
@@ -412,6 +415,36 @@ async fn handle_post_commit(
         save_new_bsky_post(deps, did, at_uri, parsed, author).await;
     });
     Ok(())
+}
+
+/// 投稿の編集（`update`）を反映するジョブを積む。レコードの内容はここでは使わない
+/// （AppView が採用した版だけを反映する、`Job::BskyPostEditApply`）。他 seiran の投稿は、AppView の
+/// 採否によらず元サーバーの編集を反映する（`Job::SeiranPostEditFetch`）。
+async fn queue_post_edit(
+    deps: &FirehoseDeps,
+    did: &str,
+    at_uri: String,
+    commit: JetstreamCommit,
+) -> Result<(), String> {
+    let Some(cid) = commit.cid else {
+        return Ok(());
+    };
+    if find_saveable_bsky_author(&deps.pool, did).await?.is_none() {
+        return Ok(());
+    }
+    let from_seiran = commit
+        .record
+        .is_some_and(|record| record.get("seiranPost").is_some());
+    if from_seiran {
+        seiran_common::atp::ingest::queue_seiran_edit_fetch(&deps.job_queue, &at_uri).await?;
+    }
+    deps.job_queue
+        .enqueue(
+            seiran_common::Job::BskyPostEditApply { at_uri, cid },
+            seiran_common::job_priority::NORMAL,
+        )
+        .await
+        .map_err(|e| format!("BskyPostEditApply enqueue失敗: {}", e))
 }
 
 /// 解析済みの投稿を共通の取り込み処理（`seiran_common::atp::ingest`）で保存し、新規に保存

@@ -101,7 +101,15 @@ pub(super) async fn handle_follow(
     // ロック中（承認制）のローカルターゲット宛ては pending のまま留め、Accept を即送信
     // しない。生の Follow アクティビティを保存しておき、本人が承認/拒否した時点で
     // `follow_approval::approve_pending_follow`/`reject_pending_follow` が Accept/Reject を送る。
-    if local_actor.is_locked {
+    // 自動承認の対象（本人がフォロー中の相手）は承認制でないときと同じ経路で成立させる。
+    let requires_approval = crate::follow_approval::requires_approval(
+        &inbox.follow_repo,
+        &local_actor,
+        follower_actor_id,
+    )
+    .await
+    .map_err(|e| format!("フォロー関係確認エラー: {}", e))?;
+    if requires_approval {
         inbox
             .follow_repo
             .upsert_pending_with_activity(follower_actor_id, local_actor_id, &activity)
@@ -135,10 +143,10 @@ pub(super) async fn handle_follow(
         return Ok(());
     }
 
-    // follows テーブルに挿入（重複時はスキップ、リモートからのフォローは自動 accepted）
+    // follows テーブルに accepted で挿入（承認待ちの行があれば昇格させる）
     inbox
         .follow_repo
-        .insert_accepted(follower_actor_id, local_actor_id)
+        .insert_or_promote_accepted(follower_actor_id, local_actor_id)
         .await
         .map_err(|e| format!("follows INSERT エラー: {}", e))?;
 

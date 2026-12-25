@@ -72,6 +72,15 @@ pub trait FollowRepository: Send + Sync {
         target_actor_id: i64,
     ) -> Result<(), sqlx::Error>;
 
+    /// `insert_accepted` に加え、既存の関係が pending なら accepted に昇格させる。承認待ちの
+    /// ままの相手が Follow を送り直し、今度は承認が要らないと判定されたときに、Accept だけ
+    /// 返してこちらの行が pending のまま残るのを防ぐ。
+    async fn insert_or_promote_accepted(
+        &self,
+        follower_actor_id: i64,
+        target_actor_id: i64,
+    ) -> Result<(), sqlx::Error>;
+
     /// pending のフォローを accepted に昇格させる（Accept 受信時）。
     async fn accept(
         &self,
@@ -399,6 +408,25 @@ impl FollowRepository for PgFollowRepository {
         .map(|_| ())
     }
 
+    async fn insert_or_promote_accepted(
+        &self,
+        follower_actor_id: i64,
+        target_actor_id: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO follows (follower_actor_id, target_actor_id, status)
+             VALUES ($1, $2, 'accepted')
+             ON CONFLICT (follower_actor_id, target_actor_id) DO UPDATE
+               SET status = 'accepted'
+               WHERE follows.status = 'pending'",
+        )
+        .bind(follower_actor_id)
+        .bind(target_actor_id)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+    }
+
     async fn insert_accepted_with_rkey(
         &self,
         follower_actor_id: i64,
@@ -699,7 +727,9 @@ impl FollowRepository for PgFollowRepository {
 
     async fn count_pending(&self, target_actor_id: i64) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM follows WHERE target_actor_id = $1 AND status = 'pending'",
+            "SELECT COUNT(*) FROM follows f
+             JOIN actors a ON a.id = f.follower_actor_id
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL",
         )
         .bind(target_actor_id)
         .fetch_one(&self.pool)
@@ -720,7 +750,7 @@ impl FollowRepository for PgFollowRepository {
              JOIN actors a ON a.id = f.follower_actor_id
              LEFT JOIN media_files mf ON mf.id = a.avatar_media_id
              LEFT JOIN storage_providers sp ON sp.id = mf.storage_provider_id
-             WHERE f.target_actor_id = $1 AND f.status = 'pending'
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL
              ORDER BY f.id DESC
              LIMIT $2",
         )
@@ -735,8 +765,9 @@ impl FollowRepository for PgFollowRepository {
         target_actor_id: i64,
     ) -> Result<Vec<(i64, Option<serde_json::Value>)>, sqlx::Error> {
         sqlx::query_as::<_, (i64, Option<serde_json::Value>)>(
-            "SELECT follower_actor_id, pending_follow_activity FROM follows
-             WHERE target_actor_id = $1 AND status = 'pending'",
+            "SELECT f.follower_actor_id, f.pending_follow_activity FROM follows f
+             JOIN actors a ON a.id = f.follower_actor_id
+             WHERE f.target_actor_id = $1 AND f.status = 'pending' AND a.suspended_at IS NULL",
         )
         .bind(target_actor_id)
         .fetch_all(&self.pool)

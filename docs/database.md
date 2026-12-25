@@ -19,6 +19,7 @@ ID の採番は2系統:
 | `users` | ローカルアカウント（メール/パスワード、ロール） |
 | `actors` | ローカル/リモート（Fedi・Bsky・ブリッジ）を統一するアクター |
 | `posts` | 投稿・リプライ・リポスト・引用 |
+| `post_versions` | 編集された投稿の編集前の内容 |
 | `reactions` | 絵文字/いいねリアクション |
 | `dm_bsky_reactions` / `dm_hidden_messages` | Bsky 宛 DM 専用のリアクション・個人非表示フラグ |
 | `follows` | フォロー関係（申請中/成立） |
@@ -108,6 +109,7 @@ ID の採番は2系統:
 - `hide_from_unauthenticated`: プロフィールの self-label `!no-unauthenticated`（ログアウトしたユーザーに表示しないよう求める）。`commit_profile` がここからラベルを付ける（`docs/protocols.md` 3節「self レコードで表すプライバシー設定」）。
 - `allow_activity_subscriptions`: `app.bsky.notification.declaration` の `allowSubscriptions`（`followers`/`mutuals`/`none`、CHECK 制約、既定 `followers`）。
 - `is_locked`: フォロー承認制。投稿の公開範囲には影響しない（`docs/protocols.md` 2節）。
+- `auto_accept_followed`: 承認制のとき、本人がフォロー中の相手からの申請を自動承認する（既定 `false`）。`is_locked` が `false` の間は効かないが値は保持する。この列を知らない古い版の INSERT が無停止更新中に失敗しないよう、DEFAULT を持たせている。
 - `at_rotation_key_pem`: アカウント単位の PLC ローテーションキー（`docs/account_migration.md` 6節）。NULL は、この列より前に作られた/転入したアカウントの取り残しだけ。
 - `atp_activation_pending`: DID 転入でレコードを取り込み終えて有効化するまで true。この間の ATP への書き込みはコミットせず `atp_deferred_writes` に積む（下記「ATP リポジトリ関連」）。転入のアカウント作成（`materialize_account`）で立て、有効化で積んだ書き込みを流し終えたら下ろす。
 - `did_moved_out_at`: DID 転出済みの時刻（`submitPlcOperation` 成功か `deactivateAccount` で設定）。読み取りは通常どおりで、書き込みだけ拒否する。
@@ -142,6 +144,7 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 ローカル・リモート共通の凍結状態。`withdrawn_at` と同じく actors 側に持つことで、enforcement を1本の列・クエリ経路に揃える。
 
 - **API**: `extract_auth` が凍結中のローカルユーザーの全 API を `ACCOUNT_SUSPENDED` で拒否する。例外は `GET /api/auth/me`（`extract_auth_allow_suspended`）で、フロントが凍結専用画面（ユーザー名とログアウトボタンだけ）に切り替える入口。ログイン自体は成功する。
+- **フォローリクエスト**: 凍結中のフォロワーからの `pending` フォローは、リクエスト一覧・件数・一括承認の対象から除く（行は残るので、凍結解除後にまた現れる）。
 - **表示**: `actor_is_hidden_for_viewer`（SQL 関数）が無条件に凍結を判定するので、タイムライン・通知・リアクション一覧・ハッシュタグ・フォロー一覧・ピン留めから除かれる。単体取得（`find_by_id`/`find_by_id_for_viewer`）はこの関数を通らないので、パーマリンクやスレッドの遡りでは実データを返す。
 - **参照の埋め込み**: 引用・リポスト・返信先の `NoteResponse.author_suspended` を立て、フロント（`NoteCard` の `isMainSubject`）が埋め込み表示のときだけ本文を「凍結されたユーザーのポストです」に差し替える。
 - **AP 受信**: inbox が署名者の凍結で 403、ジョブが `activity.actor` の凍結で Follow/Create/Like/EmojiReact/Announce を破棄する（Undo/Delete/Update は対象外）。
@@ -184,8 +187,12 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 - `bsky_reply_allow`（JSONB、NULL = 制限なし、`[]` = 投稿者以外は返信不可）/`bsky_quote_disabled`: リモート Bsky 投稿の threadgate の `allow` と、postgate の `#disableRule` の有無（`docs/protocols.md` 3節）。
 - `language`: ISO 639-1。Bsky の `langs` にだけ使う。許可値（`SUPPORTED_LANGUAGES`、7言語）はアプリ層で検証する。NULL なら `langs` を省略する。
 - `poll`/`poll_update_received`/`poll_fetched_at`: 下記「アンケート」。
+- `edited_at`: 現在の内容に編集された日時。NULL なら未編集。下記 `post_versions`。
 - `scheduled_post_id`: 予約投稿から作った投稿の元の予約 ID（部分 UNIQUE `posts_scheduled_post_id_key`）。下記「予約投稿」。
 - `{reply_to,quote_of,repost_of}_ap_uri`/`_ref_status`（ENUM `post_reference_status`: `pending`/`gone`）: 取り込み時に解決できなかった参照（`docs/protocols.md` 1節・4節）。
+
+### `post_versions`（編集前の内容）
+編集された投稿の過去の版。現在の内容は `posts` にあり、ここには置かない（タイムラインのクエリが版を意識しなくて済むように）。`version` は1から始まり、`written_at` はその版の内容になった日時（最初の版は投稿日時）。添付は `post_attachments` を差し替えるので、版ごとに JSON で持つ。引用元（`quote_of_*`）は `posts` と同じ形で持つ。Fedi の編集には回数の制限が無いため、1投稿20版で打ち切り、最初の版は必ず残す（`repository::post_edit`）。
 
 ### 予約投稿（`scheduled_posts`）
 投稿 API の本文（`CreateNoteRequest`）を `request`（JSONB）にそのまま持ち、予約日時（`scheduled_at`）に投稿処理へ流す（`docs/architecture.md` 11節）。`posts` に公開前の行を作らないのは、可視性判定・タイムライン・検索・配送のすべてに「公開前」の状態を持ち込まないため。

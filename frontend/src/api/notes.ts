@@ -201,6 +201,24 @@ export const notes = {
     );
     return raw.notes.map(normalizeNote);
   },
+  /** 編集の元にする本文（表示用の`text`はメンションを書き換えていることがある）。編集できない投稿では失敗する。 */
+  async editSource(id: string): Promise<string> {
+    return (await request<{ text: string }>("GET", `/notes/${encodeURIComponent(id)}/edit`)).text;
+  },
+  /** 自分の投稿の本文を編集する（投稿から5分以内・1回だけ）。 */
+  async edit(id: string, text: string): Promise<Note> {
+    return normalizeNote(
+      await request<RawNote>("PATCH", `/notes/${encodeURIComponent(id)}`, { text }),
+    );
+  },
+  /** 編集履歴。新しい順で、先頭は現在の内容。 */
+  async versions(id: string): Promise<Note[]> {
+    const raw = await request<{ versions: RawNote[] }>(
+      "GET",
+      `/notes/${encodeURIComponent(id)}/versions`,
+    );
+    return raw.versions.map(normalizeNote);
+  },
   /** 対象ノートへのリポスト一覧（#226 リポストタブ）。取り消し済みも履歴として含む。 */
   async reposts(id: string): Promise<RepostEntry[]> {
     return (

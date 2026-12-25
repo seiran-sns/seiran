@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "Follow-Anfragen",
     "lockedAccountLabel": "Genehmigung für neue Follower erforderlich",
-    "lockedAccountDescription": "Wenn Sie dies deaktivieren, werden alle ausstehenden Follow-Anfragen automatisch genehmigt."
+    "lockedAccountDescription": "Wenn Sie dies deaktivieren, werden alle ausstehenden Follow-Anfragen automatisch genehmigt.",
+    "autoAcceptFollowedLabel": "Follow-Anfragen von Nutzern, denen Sie folgen, automatisch genehmigen"
   },
   "guidesSettings": {
     "title": "Aufdringliche Hinweise ausblenden",

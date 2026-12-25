@@ -59,7 +59,8 @@
     },
     "followApprovalTitle": "Solicitudes de seguimiento",
     "lockedAccountLabel": "Requerir aprobación para nuevos seguidores",
-    "lockedAccountDescription": "Al desactivarlo, se aprobarán automáticamente todas las solicitudes de seguimiento pendientes."
+    "lockedAccountDescription": "Al desactivarlo, se aprobarán automáticamente todas las solicitudes de seguimiento pendientes.",
+    "autoAcceptFollowedLabel": "Aprobar automáticamente las solicitudes de seguimiento de los usuarios a los que sigues"
   },
   "guidesSettings": {
     "title": "Ocultar guías insistentes",

@@ -22,6 +22,9 @@ interface RichHtmlProps {
    * 指定し、Note本文（`RichHtml`の元来の呼び出し元）は指定しないため常に従来通りの外部
    * `<a>`として描画される。 */
   resolvedLinks?: Record<string, ResolvedLinkInfo>;
+  /** 本文の末尾に続けて置く要素。`<p>`の後ろに置くと次の行へ落ちるため、本文が段落で終わる
+   * ときはその段落の中の最後に入れる。 */
+  trailing?: React.ReactNode;
 }
 
 /** テキストノード中の裸URL・メンション記法（`@user@host`/`@handle.bsky.social`）・絵文字
@@ -183,6 +186,7 @@ function renderNode(
   emojis?: Record<string, string>,
   resolvedLinks?: Record<string, ResolvedLinkInfo>,
   insideAnchor?: boolean,
+  trailing?: React.ReactNode,
 ): React.ReactNode {
   if (node.nodeType === Node.TEXT_NODE) {
     return renderTextNode(node.textContent ?? "", keyPrefix, emojis, resolvedLinks, insideAnchor);
@@ -195,9 +199,11 @@ function renderNode(
   if (tag === "br") return <br key={keyPrefix} />;
 
   const childInsideAnchor = insideAnchor || tag === "a";
-  const children = Array.from(el.childNodes).map((child, i) =>
-    renderNode(child, `${keyPrefix}-${i}`, emojis, resolvedLinks, childInsideAnchor),
-  );
+  const children = trailing
+    ? renderNodesWithTrailing(el, `${keyPrefix}-`, trailing, emojis, resolvedLinks)
+    : Array.from(el.childNodes).map((child, i) =>
+        renderNode(child, `${keyPrefix}-${i}`, emojis, resolvedLinks, childInsideAnchor),
+      );
 
   if (tag === "a") {
     const href = el.getAttribute("href") ?? "";
@@ -240,6 +246,37 @@ function renderNode(
   return <Fragment key={keyPrefix}>{children}</Fragment>;
 }
 
+/** `parent`の子を描画し、`trailing`を最後の行に続ける。末尾が段落ならその中へ入れる。 */
+function renderNodesWithTrailing(
+  parent: Element,
+  keyPrefix: string,
+  trailing: React.ReactNode,
+  emojis?: Record<string, string>,
+  resolvedLinks?: Record<string, ResolvedLinkInfo>,
+): React.ReactNode[] {
+  const children = Array.from(parent.childNodes);
+  // 段落の後ろに残った空白だけのテキストは、末尾の判定では無いものとして扱う。
+  while (children.length > 0 && isBlankText(children[children.length - 1])) children.pop();
+  const last = children[children.length - 1];
+  const intoLast = last instanceof Element && ["p", "div"].includes(last.tagName.toLowerCase());
+  const nodes = children.map((child, i) =>
+    renderNode(
+      child,
+      `${keyPrefix}${i}`,
+      emojis,
+      resolvedLinks,
+      false,
+      intoLast && child === last ? trailing : undefined,
+    ),
+  );
+  if (!intoLast) nodes.push(<Fragment key={`${keyPrefix}trailing`}>{trailing}</Fragment>);
+  return nodes;
+}
+
+function isBlankText(node: ChildNode): boolean {
+  return node.nodeType === Node.TEXT_NODE && !node.textContent?.trim();
+}
+
 /**
  * `Note.contentHtml`（バックエンドでallowlistサニタイズ済みのHTML）をReact要素として描画する。
  * `RichText`（`Note.text`のプレーンテキストもどきをパースする版）とは別に、リモートFedi投稿の
@@ -247,10 +284,10 @@ function renderNode(
  * 無い投稿（ローカル投稿・Bsky投稿・移行前の既存投稿）は`RichText`側にフォールバックする
  * （呼び出し側で分岐、`NoteCard`参照）。
  */
-export default function RichHtml({ html, emojis, resolvedLinks }: RichHtmlProps) {
+export default function RichHtml({ html, emojis, resolvedLinks, trailing }: RichHtmlProps) {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const nodes = Array.from(doc.body.childNodes).map((node, i) =>
-    renderNode(node, `n${i}`, emojis, resolvedLinks),
-  );
+  const nodes = trailing
+    ? renderNodesWithTrailing(doc.body, "n", trailing, emojis, resolvedLinks)
+    : Array.from(doc.body.childNodes).map((node, i) => renderNode(node, `n${i}`, emojis, resolvedLinks));
   return <>{nodes}</>;
 }

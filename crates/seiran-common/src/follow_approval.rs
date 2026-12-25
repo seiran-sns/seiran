@@ -33,6 +33,24 @@ pub struct ApprovalConfig<'a> {
     pub local_domain: &'a str,
 }
 
+/// `follower_actor_id` から `target`（ローカル）への新しいフォローに本人の承認が要るか。
+/// 承認制でも、`auto_accept_followed` が有効で `target` が相手をフォロー中なら要らない
+/// （`target` からの申請がまだ承認されていない間は「フォロー中」に数えない）。
+pub async fn requires_approval(
+    follows: &Arc<dyn FollowRepository>,
+    target: &Actor,
+    follower_actor_id: i64,
+) -> Result<bool, sqlx::Error> {
+    if !target.is_locked {
+        return Ok(false);
+    }
+    if !target.auto_accept_followed {
+        return Ok(true);
+    }
+    let status = follows.find_status(target.id, follower_actor_id).await?;
+    Ok(status.as_deref() != Some("accepted"))
+}
+
 /// 承認待ちフォローリクエストを承認する。`follower` がローカルアクターなら、承認まで
 /// 遅延させていたATPフォローコミットをここで初めて実行する（ロック中はフォローが
 /// 「本当に成立」していない状態を保つため、`follow_exec::follow_local` は承認まで

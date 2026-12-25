@@ -116,7 +116,7 @@ macro_rules! timeline_post_columns {
          p.reply_to_ap_uri, p.reply_to_ref_status::text AS reply_to_ref_status, \
          p.quote_of_ap_uri, p.quote_of_ref_status::text AS quote_of_ref_status, \
          p.repost_of_ap_uri, p.repost_of_ref_status::text AS repost_of_ref_status, \
-         p.bridge_of_post_id, p.ap_bridge_post_id, p.atp_bridge_post_id, p.thread_root_post_id"
+         p.bridge_of_post_id, p.ap_bridge_post_id, p.atp_bridge_post_id, p.thread_root_post_id, p.edited_at"
     };
 }
 
@@ -284,6 +284,8 @@ pub struct TimelinePost {
     pub atp_bridge_post_id: Option<i64>,
     /// `visibility='direct'`の場合のスレッド起点ポストID（DMメッセージスレッドURL組み立て用）。
     pub thread_root_post_id: Option<i64>,
+    /// 現在の内容に編集された日時（編集されていなければ`None`）。
+    pub edited_at: Option<DateTime<Utc>>,
 }
 
 /// プロフィール表示用のポスト要約。
@@ -509,6 +511,8 @@ pub struct InsertRemoteWithDedupParams<'a> {
     /// この投稿自身がブリッジポストである場合、元ポストを指す識別子の生値
     /// （ATP原本ブリッジなら`at://...`）。非ブリッジなら`None`。
     pub bridged_original_uri: Option<&'a str>,
+    /// 取得した時点で既に編集済みだった場合の編集日時。
+    pub edited_at: Option<DateTime<Utc>>,
     /// 投稿本体と同じトランザクションで書く付帯情報（添付・CW/アンケート・ハッシュタグ・
     /// URLカード、`crate::repository::post_extras`）。新規INSERTしたときと、相互一致マージで
     /// 既存行を更新したときに書く。`ON CONFLICT`で重複スキップしたときは書かない（先に
@@ -1982,8 +1986,8 @@ impl PgPostRepository {
         }
 
         let result = sqlx::query(
-            "INSERT INTO posts (id, actor_id, body, content_html, ap_object_id, seiran_post_uuid, parent_original_post_id, reply_to_post_id, thread_root_post_id, created_at, emoji_map, visibility, quote_of_post_id, reply_to_ap_uri, reply_to_ref_status, quote_of_ap_uri, quote_of_ref_status, claimed_at_uri, bridge_of_post_id, bridged_original_uri)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::post_visibility_enum, $13, $14, $15::post_reference_status, $16, $17::post_reference_status, $18, $19, $20)
+            "INSERT INTO posts (id, actor_id, body, content_html, ap_object_id, seiran_post_uuid, parent_original_post_id, reply_to_post_id, thread_root_post_id, created_at, emoji_map, visibility, quote_of_post_id, reply_to_ap_uri, reply_to_ref_status, quote_of_ap_uri, quote_of_ref_status, claimed_at_uri, bridge_of_post_id, bridged_original_uri, edited_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::post_visibility_enum, $13, $14, $15::post_reference_status, $16, $17::post_reference_status, $18, $19, $20, $21)
              ON CONFLICT (ap_object_id) DO NOTHING",
         )
         .bind(params.id)
@@ -2006,6 +2010,7 @@ impl PgPostRepository {
         .bind(params.claimed_at_uri)
         .bind(params.bridge_of_post_id)
         .bind(params.bridged_original_uri)
+        .bind(params.edited_at)
         .execute(&mut *tx)
         .await?;
 

@@ -342,6 +342,8 @@ export interface Note {
    * リモートFedi投稿のみ設定。無ければ`text`のプレーンテキスト描画（`RichText`）にフォールバック。 */
   contentHtml?: string;
   createdAt: string;
+  /** 現在の内容に編集された日時（編集されていなければ無し）。 */
+  editedAt?: string;
   user: {
     id: string | number;
     username: string;
@@ -660,6 +662,7 @@ export interface RawNote {
   id: string | number;
   text?: string;
   contentHtml?: string;
+  editedAt?: string;
   createdAt?: string;
   created_at?: string;
   user?: {
@@ -749,6 +752,7 @@ export function normalizeNote(r: RawNote): Note {
     id: String(r.id),
     text: r.text ?? "",
     contentHtml: r.contentHtml,
+    editedAt: r.editedAt,
     createdAt: r.createdAt ?? r.created_at ?? "",
     user: {
       id: String(r.user?.id ?? ""),
@@ -1221,6 +1225,13 @@ export interface AboutResponse {
 
 /** 他のユーザーに投稿の通知を許可する範囲（`app.bsky.notification.declaration` の `allowSubscriptions`）。 */
 export type ActivitySubscriptionAllowance = "followers" | "mutuals" | "none";
+
+/** 設定画面「プライバシー」の承認制フォローの設定。 */
+export interface FollowApprovalSettings {
+  is_locked: boolean;
+  /** 承認制のとき、自分がフォロー中のユーザーからの申請を自動承認する。 */
+  auto_accept_followed: boolean;
+}
 
 /** 設定画面「プライバシー」の Bluesky 向け設定。 */
 export interface BlueskyPrivacy {

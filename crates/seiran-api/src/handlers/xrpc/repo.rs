@@ -939,8 +939,7 @@ pub struct PutRecordRequest {
 }
 
 /// `com.atproto.repo.putRecord` — `rkey`を指定してレコードを作成/上書きする。
-/// `app.bsky.feed.post` は Bsky に投稿編集機能が無いため常に新規作成として扱う
-/// （既存の `at_uri` と衝突する `rkey` を指定した場合は `posts.at_uri` の UNIQUE 制約でエラーになる）。
+/// 既存の `app.bsky.feed.post` は投稿の編集として扱う（`post_from_record::put_post_record`）。
 pub async fn xrpc_put_record(
     xrpc: XrpcRequest,
     State(state): State<AppState>,
@@ -952,13 +951,8 @@ pub async fn xrpc_put_record(
     };
 
     if req.collection == "app.bsky.feed.post" {
-        return match super::post_from_record::create_post_from_record(
-            &state,
-            &actor,
-            req.rkey,
-            &req.record,
-        )
-        .await
+        return match super::post_from_record::put_post_record(&state, &actor, req.rkey, &req.record)
+            .await
         {
             Ok(result) => Json(serde_json::json!({
                 "uri": result.uri,
@@ -1159,10 +1153,8 @@ pub async fn xrpc_apply_writes(
                 value,
             } => {
                 if collection == "app.bsky.feed.post" {
-                    match super::post_from_record::create_post_from_record(
-                        &state, &actor, rkey, &value,
-                    )
-                    .await
+                    match super::post_from_record::put_post_record(&state, &actor, rkey, &value)
+                        .await
                     {
                         Ok(result) => {
                             results.push(serde_json::json!({

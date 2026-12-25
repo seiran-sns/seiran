@@ -1,6 +1,6 @@
 import { cursorParams, mailLanguage, request } from "./core";
 import type { Edit } from "../lib/editDiff";
-import type { ActorSuggestion, AlsoKnownAsItem, BlueskyPrivacy, FollowListItem, GoogleLinkStatus, MutedOrBlockedActor, PasskeySummary, ProfileField, ProfileFeedItem, RawNote, RawProfileFeedItem, RemoteFollowSummaryResponse, UserProfile } from "./types";
+import type { ActorSuggestion, AlsoKnownAsItem, BlueskyPrivacy, FollowApprovalSettings, FollowListItem, GoogleLinkStatus, MutedOrBlockedActor, PasskeySummary, ProfileField, ProfileFeedItem, RawNote, RawProfileFeedItem, RemoteFollowSummaryResponse, UserProfile } from "./types";
 import { normalizeNote, normalizeProfileFeedItem } from "./types";
 import { credentialJson, registrationOptions } from "./webauthn";
 import type { RegistrationOptionsJson, WebAuthnEnvelope } from "./webauthn";
@@ -14,6 +14,10 @@ export interface TwoFactorStatus {
   email_available: boolean;
   trusted_devices: number;
 }
+
+/** 無停止更新の間は `auto_accept_followed` を知らない古い版のサーバーが応答することがある。 */
+type FollowApprovalResponse = Pick<FollowApprovalSettings, "is_locked"> &
+  Partial<FollowApprovalSettings>;
 
 export const users = {
   async profile(q: string) {
@@ -296,14 +300,13 @@ export const account = {
   /** 設定画面「プライバシー」の承認制フォロー（鍵アカウント）の現在値を取得する。
    * Mastodon/Misskey準拠の`manuallyApprovesFollowers`で、投稿の公開範囲には影響しない。 */
   getLock() {
-    return request<{ is_locked: boolean }>("GET", "/account/lock");
+    return request<FollowApprovalResponse>("GET", "/account/lock");
   },
-  /** 設定画面「プライバシー」から承認制フォローのON/OFFを切り替える。OFFにした場合、
-   * その時点で存在した承認待ちフォローリクエストはサーバー側で一括承認される。 */
-  updateLock(isLocked: boolean) {
-    return request<{ is_locked: boolean }>("POST", "/account/lock", {
-      is_locked: isLocked,
-    });
+  /** 設定画面「プライバシー」の承認制フォローの設定を、指定した項目だけ更新する。
+   * `is_locked` をOFFにした場合、その時点で存在した承認待ちフォローリクエストはサーバー側で
+   * 一括承認される。 */
+  updateLock(update: Partial<FollowApprovalSettings>) {
+    return request<FollowApprovalResponse>("POST", "/account/lock", update);
   },
   /** ガイド（確認ダイアログ等）の非表示状態を切り替える。更新後の非表示ガイド一覧を返す。 */
   updateHiddenGuide(guide: string, hidden: boolean) {

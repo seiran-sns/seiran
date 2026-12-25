@@ -16,6 +16,8 @@ pub(super) struct NoteActivityParams<'a> {
     pub(super) post_id: i64,
     pub(super) content_html: &'a str,
     pub(super) published: &'a str,
+    /// 編集した日時。受信側はこれがあるときだけ`Update`を編集とみなす。
+    pub(super) updated: Option<&'a str>,
     pub(super) attachments: Vec<serde_json::Value>,
     pub(super) quote_url: Option<&'a str>,
     pub(super) in_reply_to: Option<&'a str>,
@@ -134,6 +136,9 @@ pub(super) fn build_note_object(
         "cc": cc,
         "url": note_id
     });
+    if let Some(updated) = p.updated {
+        note_obj["updated"] = serde_json::Value::String(updated.to_string());
+    }
     if !p.attachments.is_empty() {
         note_obj["attachment"] = serde_json::Value::Array(p.attachments.clone());
         apply_note_sensitive(&mut note_obj, &p.attachments);
@@ -197,10 +202,35 @@ pub(super) fn build_update_note_activity(
     note: &serde_json::Value,
     published: &str,
 ) -> serde_json::Value {
-    let activity_id = format!(
-        "https://{}/activities/seiranpost-update-{}",
-        local_domain, post_id
-    );
+    build_update_activity(
+        addr,
+        format!("https://{local_domain}/activities/seiranpost-update-{post_id}"),
+        note,
+        published,
+    )
+}
+
+/// 投稿の編集を知らせる Update(Note)。編集は1投稿につき1回だけなので、ID は投稿から決まる。
+pub(super) fn build_edit_note_activity(
+    addr: &LocalActorAddress,
+    local_domain: &str,
+    post_id: i64,
+    note: &serde_json::Value,
+) -> serde_json::Value {
+    build_update_activity(
+        addr,
+        format!("https://{local_domain}/activities/note-edit-{post_id}"),
+        note,
+        note["updated"].as_str().unwrap_or_default(),
+    )
+}
+
+fn build_update_activity(
+    addr: &LocalActorAddress,
+    activity_id: String,
+    note: &serde_json::Value,
+    published: &str,
+) -> serde_json::Value {
     serde_json::json!({
         "@context": "https://www.w3.org/ns/activitystreams",
         "type": "Update",
@@ -560,6 +590,7 @@ pub(super) fn build_undo_reaction_activity(
 pub struct PostActivityBasis {
     pub body: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
     pub username: String,
     pub seiran_uuid: Option<String>,
     pub visibility: String,
@@ -586,7 +617,7 @@ pub async fn fetch_post_activity_basis(
     actor_id: i64,
 ) -> Result<PostActivityBasis, ApError> {
     let row = sqlx::query(
-        "SELECT p.body, p.created_at, p.seiran_post_uuid, a.username,
+        "SELECT p.body, p.created_at, p.edited_at, p.seiran_post_uuid, a.username,
                 p.visibility::text AS visibility, p.emoji_map, p.poll, p.content_warning,
                 p.language, p.at_uri, a.at_did
          FROM posts p
@@ -605,6 +636,9 @@ pub async fn fetch_post_activity_basis(
         .map_err(|e| ApError::Other(e.to_string()))?;
     let created_at: chrono::DateTime<chrono::Utc> = row
         .try_get("created_at")
+        .map_err(|e| ApError::Other(e.to_string()))?;
+    let edited_at = row
+        .try_get("edited_at")
         .map_err(|e| ApError::Other(e.to_string()))?;
     let username: String = row
         .try_get("username")
@@ -626,6 +660,7 @@ pub async fn fetch_post_activity_basis(
     Ok(PostActivityBasis {
         body,
         created_at,
+        edited_at,
         username,
         seiran_uuid,
         visibility,
@@ -639,6 +674,15 @@ pub async fn fetch_post_activity_basis(
     })
 }
 
+/// 編集前の版（`seiranPost.history`に載せる）。
+#[derive(Default)]
+pub struct PastVersions {
+    /// 古い順。
+    pub history: Vec<crate::seiran_post::SeiranPostVersion>,
+    /// 過去の版だけで使っている分も含むカスタム絵文字。
+    pub emojis: serde_json::Map<String, serde_json::Value>,
+}
+
 /// `PostActivityBasis`から`seiranPost`拡張オブジェクトを組み立てる（#237）。
 /// 投稿者がまだATP DIDを持たない（ドメイン未確定のシングルホストモード）場合は
 /// `counterpartAuthorId`を埋められないため`None`（seiranPost自体を省略）を返す。
@@ -646,26 +690,35 @@ pub async fn fetch_post_activity_basis(
 /// `qualified_body`は`basis.body`（DBの生プレーンテキスト）ではなく、`html_and_tags_for_body`
 /// が返す変換済み平文（ローカルメンションが`@user@local_domain`へ完全修飾済み）を渡すこと。
 /// 生の`basis.body`をそのまま使うと、ドメイン省略の短縮メンション（`@user`）が受信側の他
-/// seiranサーバーへそのまま持ち込まれ、別ユーザーへのメンションと誤認される。
+/// seiranサーバーへそのまま持ち込まれ、別ユーザーへのメンションと誤認される。`past`の本文も同じ。
 pub async fn build_seiran_post_for_basis(
     db: &PgPool,
     post_id: i64,
     basis: &PostActivityBasis,
     qualified_body: &str,
+    past: PastVersions,
 ) -> Result<Option<crate::seiran_post::SeiranPost>, ApError> {
     let Some(at_did) = basis.at_did.clone() else {
         return Ok(None);
     };
+    // 受信側は過去の版も同じ絵文字マップで表示する。
+    let mut emoji_map = basis.emoji_map.clone();
+    if let Some(map) = emoji_map.as_object_mut() {
+        for (name, url) in past.emojis {
+            map.entry(name).or_insert(url);
+        }
+    }
     let (attachments, link_cards) =
         crate::seiran_post::fetch_attachments_and_link_cards(db, post_id)
             .await
             .map_err(|e| ApError::Other(format!("seiranPost添付/リンクカード取得エラー: {}", e)))?;
     Ok(Some(crate::seiran_post::SeiranPost {
+        history: past.history,
         body: qualified_body.to_string(),
         language: basis.language.clone(),
         visibility: basis.visibility.clone(),
         content_warning: basis.content_warning.clone(),
-        emoji_map: basis.emoji_map.clone(),
+        emoji_map,
         poll: basis.poll.clone(),
         counterpart_post_id: basis.at_uri.clone(),
         counterpart_author_id: at_did,
@@ -766,6 +819,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -801,6 +855,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -829,6 +884,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -862,6 +918,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>どっち？</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -901,6 +958,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>複数選択</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -925,6 +983,7 @@ mod tests {
     #[test]
     fn create_note_activity_embeds_seiran_post_when_present() {
         let seiran_post = crate::seiran_post::SeiranPost {
+            history: Vec::new(),
             body: "hello".to_string(),
             language: Some("ja".to_string()),
             visibility: "public".to_string(),
@@ -943,6 +1002,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -971,6 +1031,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -1029,6 +1090,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -1063,6 +1125,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -1092,6 +1155,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![serde_json::json!({"type": "Document"})],
                 quote_url: Some("https://other.example/notes/1"),
                 in_reply_to: Some("https://other.example/notes/2"),
@@ -1122,6 +1186,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello @bob</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,
@@ -1158,6 +1223,7 @@ mod tests {
                 post_id: 42,
                 content_html: "<p>hello @bob</p>",
                 published: "2026-07-15T00:00:00+00:00",
+                updated: None,
                 attachments: vec![],
                 quote_url: None,
                 in_reply_to: None,

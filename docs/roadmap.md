@@ -23,6 +23,9 @@
 - [ ] **`RedisSessionStore`** — 検索セッションのRedis保存（スケールアウト時に必要）
 - [ ] **Turnstile 自然人判別**（優先度: 低）
 
+### 投稿
+
+
 ### サードパーティクライアント互換
 
 - [ ] フロントエンドのMisskeyスキーマへの追従、旧カスタムエンドポイントの整理
@@ -58,6 +61,8 @@
 - [x] **pg_bigm による本文検索** — `docs/database.md`
 - [x] **予約投稿（タイマー投稿）** — 投稿欄の🕒で予約日時を指定して予約し、「機能」＞「予約投稿」で編集・再予約・今すぐ投稿・削除する。予約日時から24時間を過ぎても投稿できなかった予約は「投稿できなかった予約」として残る。保持数はロール別レート制限で設定する。Mastodon 互換（`scheduled_at`・`scheduled_statuses`）・Misskey 互換（`notes/drafts/*`）にも対応。`docs/architecture.md` 11節・`docs/database.md`・`docs/ui_spec.md` 2.4b/2.7a節・`docs/protocols.md` 7/7.1節
 - [x] **削除して編集再投稿** — 自分のポストを即削除し、内容を下書きに引き継いでコンポーザを開く。確認ガイドは `users.hidden_guides` で非表示にできる（設定画面 `/settings/guides`）。Misskey 互換は `notes/delete` → `notes/create`。`docs/ui_spec.md` 2.2b節・`docs/protocols.md` 7節
+- [x] **リモートの投稿の編集の反映** — Fedi の `Update(Note)` と Bluesky の投稿編集を受信し、編集済みの印と編集履歴を出す。`docs/protocols.md` 1節「投稿の編集の受信」
+- [x] **自分の投稿の編集** — 投稿から5分以内・1回だけ・本文だけ（Bluesky の AppView が採用する範囲に、Fedi だけの投稿も揃える）。外部の ATP クライアントからの `putRecord` も受け付ける。`docs/protocols.md` 1節「自分の投稿の編集」
 - [x] **コード改善大会（2026-09-26）** — DRY・レースコンディション・SQL・責務分割・SSRF。規約は `docs/coding_rules.md` 2節
 - [x] **公開イメージと本番・単騎運用の無停止更新** — 単一イメージ（`SEIRAN_ROLE`）、Docker Hub・GHCR へのリリース、blue-green デプロイ、Redis によるプロセス間共有、常駐処理の担当決め、graceful shutdown。`docs/architecture.md` 3・3.1節
 
@@ -76,6 +81,7 @@
 - [x] **ユーザー凍結（ローカル・リモート共通）** — `docs/database.md`「`actors.suspended_at`」
 - [x] **既存Bluesky DIDの転入・seiranからの転出** — `docs/account_migration.md`
 - [x] **フォロー承認制（`actors.is_locked`）** — `docs/protocols.md`「フォロー承認制」
+- [x] **フォロー中ユーザーからのフォロー申請の自動承認（`actors.auto_accept_followed`）** — `docs/protocols.md`「フォロー承認制」
 - [x] **プライバシー設定「Bskyのおすすめから除外」** — `docs/protocols.md` 3節
 - [x] **ロール `emoji-editor`・管理画面のトピック別アクセス制御（#179）** — `docs/database.md`
 - [x] **制限ロール `silence`（パブリック投稿不可）・`quarantine`（加えてフォロワー以外への働きかけ不可、新規フォロー上限24時間10人、ハッシュタグタイムラインに出ない）** — `docs/architecture.md`
@@ -162,7 +168,7 @@
 
 - [x] **Misskey互換API（Aria 等）** — `visibility` 語彙のマッピング、ストリーミングのチャンネル購読を含む。`docs/protocols.md` 7節
 - [x] **Misskey旧来 app 認証フロー（SocialHub Web 等）** — `app/create` → `auth/session/generate` → `auth/session/userkey`。`oauth_apps` を Mastodon 互換 OAuth と共用。`docs/protocols.md` 7節
-- [x] **Mastodon互換API（Tusky・Ice Cubes・Elk 等）** — OAuth（PKCE 対応）、タイムライン・ハッシュタグ・検索・投稿/アカウント詳細の閲覧、投稿・返信・引用・お気に入り・リポスト・フォロー・メディア添付、ブロック/ミュート・プロフィール編集・投票・ピン留め・ブックマーク、ストリーミング（投稿の編集は Bluesky ポストとの整合のため対応しない）。`docs/protocols.md` 7.1節
+- [x] **Mastodon互換API（Tusky・Ice Cubes・Elk 等）** — OAuth（PKCE 対応）、タイムライン・ハッシュタグ・検索・投稿/アカウント詳細の閲覧、投稿・返信・引用・お気に入り・リポスト・フォロー・メディア添付、ブロック/ミュート・プロフィール編集・投票・ピン留め・ブックマーク、ストリーミング（投稿の編集操作は未対応）。`docs/protocols.md` 7.1節
 - [x] **Fedibird 互換の絵文字リアクション（Scia 等）** — `fedibird_capabilities` の `emoji_reaction`、投稿の `emoji_reactions`、`PUT`/`DELETE statuses/:id/emoji_reactions/:name`、`emoji_reactioned_by`、`emoji_reaction` 通知とストリーミング。`docs/protocols.md` 7.1節
 
 ### テスト・QA

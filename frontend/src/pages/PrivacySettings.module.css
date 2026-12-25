@@ -33,6 +33,11 @@
   margin: 10px 0 0;
 }
 
+/* 親のスイッチが ON のときだけ効く設定。字下げで従属関係を示す。 */
+.subSwitch {
+  margin: 14px 0 0 24px;
+}
+
 .lead {
   font-size: 0.9rem;
   color: var(--text);

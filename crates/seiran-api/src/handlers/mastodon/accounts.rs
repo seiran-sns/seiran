@@ -584,7 +584,10 @@ pub async fn update_credentials(
             let Json(_) = crate::handlers::account::update_lock(
                 user.clone(),
                 State(state.clone()),
-                Json(crate::handlers::account::UpdateLockRequest { is_locked }),
+                Json(crate::handlers::account::UpdateLockRequest {
+                    is_locked: Some(is_locked),
+                    auto_accept_followed: None,
+                }),
             )
             .await?;
         }

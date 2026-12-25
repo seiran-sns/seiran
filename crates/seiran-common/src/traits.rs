@@ -142,6 +142,8 @@ pub enum ApDeliveryKind {
     /// ATPコミットが`Job::BskyPostCommitDeferred`で非同期に確定した場合のみenqueueされる
     /// （同期コミットの場合はCreate(Note)自体が既に`counterpartPostId`を持てているため不要）。
     SeiranPostUpdate { post_id: i64 },
+    /// 自分の投稿の編集を`Update(Note)`で配送する。Note は配送時に DB から組み立てる。
+    NoteEdit { post_id: i64 },
     /// Delete(Actor)（退会）を配送する。
     DeleteActor,
     /// 受信 Follow への Accept / Reject を相手の inbox へ送る（`ap::enqueue_follow_response`）。
@@ -353,6 +355,14 @@ pub enum Job {
         author_did: String,
         at_uri: String,
     },
+
+    /// Bsky投稿の編集を反映する。Jetstreamで届いた`update`（版`cid`）をAppViewが採用したかを
+    /// 確かめ、採用した版の内容を保存する。インデックスの反映が遅れていればリトライで待つ。
+    BskyPostEditApply { at_uri: String, cid: String },
+
+    /// 他 seiran の投稿の編集を反映する。ATP のレコードからは編集後の本文を復元できないので、
+    /// 元サーバーの Note（`seiranPost`）を取りに行く。落ちていれば数日リトライする。
+    SeiranPostEditFetch { at_uri: String },
 
     /// リモートインスタンス（Fedi、`actors.domain`単位）のnodeinfoを取得し
     /// `remote_instance_meta` へキャッシュする（#NoteCardリモートサーバー表示）。
@@ -587,6 +597,13 @@ mod tests {
             Job::BskyGatesFetch {
                 post_id: 2,
                 author_did: "did:plc:test".into(),
+                at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
+            },
+            Job::BskyPostEditApply {
+                at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
+                cid: "bafytest".into(),
+            },
+            Job::SeiranPostEditFetch {
                 at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
             },
             Job::FollowImportProcess { request_id: 1 },

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ReactionSummary, getErrorMessage } from "../../api/client";
+import { api, ReactionSummary, getErrorMessage } from "../../api/client";
 import { formatCount } from "../../lib/format";
 import { RedraftBlockReason } from "../../lib/redraft";
 import { useAuth } from "../../contexts/AuthContext";
@@ -11,6 +11,7 @@ import { useQuickReactions } from "../../hooks/useQuickReactions";
 import { isSameReaction, QUICK_REACTION_HEART } from "../../lib/quickReactions";
 import ActionsMenu, { ActionsMenuItem } from "../common/ActionsMenu";
 import Modal from "../common/Modal";
+import NoteEditModal from "./NoteEditModal";
 import ReactionChips from "./ReactionChips";
 import { QuickHeartButton, QuickReactionPopup } from "./QuickReactionButtons";
 import ReactionPicker from "./ReactionPicker";
@@ -30,6 +31,13 @@ export interface RedraftActionProps {
   /** 再投稿先の下書きに作成中の内容があり、置き換わるか。 */
   overwritesDraft: () => boolean;
   onRedraft: () => void;
+}
+
+/** 「編集」メニュー項目まわりの入力（自分の投稿のときだけ渡す）。 */
+export interface EditActionProps {
+  /** `now`の時点で編集できるか。 */
+  canEdit: (now: number) => boolean;
+  federateToBsky?: boolean;
 }
 
 interface NoteCardActionsProps {
@@ -66,7 +74,8 @@ interface NoteCardActionsProps {
   deleting: boolean;
   onDelete: () => void;
   redraft?: RedraftActionProps;
-  /** リアクションチップに50pxインデントを付けるか（`ReactionChips`の`indent`をそのまま透過）。 */
+  edit?: EditActionProps;
+  /** リアクションチップにアバター分のインデントを付けるか（`ReactionChips`の`indent`をそのまま透過）。 */
   indent?: boolean;
   /** 管理者権限で公開範囲外の投稿を表示しているとき。本来見えない投稿なので、返信・引用・
    * リポスト・リアクションを全て無効にする（サーバーも`NOTE_NOT_FOUND`で拒否する）。 */
@@ -108,6 +117,7 @@ export default function NoteCardActions({
   deleting,
   onDelete,
   redraft,
+  edit,
   indent = true,
   locked = false,
 }: NoteCardActionsProps) {
@@ -119,6 +129,9 @@ export default function NoteCardActions({
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  // 編集できるのは投稿から数分だけなので、メニューを開くたびに確かめ直す。
+  const [menuOpenedAt, setMenuOpenedAt] = useState(() => Date.now());
+  const [editSource, setEditSource] = useState<string | null>(null);
   const replyDisabled = locked || isGateReplyBlocked;
   const quoteDisabled = locked || isPrivateQuoteTarget || isGateQuoteBlocked;
   const repostDisabled =
@@ -147,6 +160,14 @@ export default function NoteCardActions({
     totalReactionCount > 0 ||
     (redraft?.pollVoters ?? 0) > 0 ||
     pinned;
+
+  async function openEditor() {
+    try {
+      setEditSource(await api.notes.editSource(noteId));
+    } catch (err) {
+      showError(getErrorMessage(err));
+    }
+  }
 
   function confirmDelete() {
     setDeleteConfirmOpen(false);
@@ -218,6 +239,14 @@ export default function NoteCardActions({
       onClick: () => onTogglePin(),
       disabled: pinning,
     });
+    if (edit?.canEdit(menuOpenedAt)) {
+      menuItems.push({
+        key: "edit",
+        label: `📝 ${t("home:noteCard.editButton")}`,
+        onClick: () => void openEditor(),
+        disabled: deleting,
+      });
+    }
     if (redraft) {
       menuItems.push({
         key: "redraft",
@@ -334,7 +363,10 @@ export default function NoteCardActions({
             items={menuItems}
             triggerTitle={t("home:noteCard.menuTitle")}
             triggerClassName={styles.actionBtn}
-            onOpen={redraft?.onMenuOpen}
+            onOpen={() => {
+              setMenuOpenedAt(Date.now());
+              redraft?.onMenuOpen();
+            }}
           />
         </div>
         {showQuickReactions && (
@@ -442,6 +474,14 @@ export default function NoteCardActions({
             </button>
           </div>
         </Modal>
+      )}
+      {editSource !== null && (
+        <NoteEditModal
+          noteId={noteId}
+          source={editSource}
+          federateToBsky={edit?.federateToBsky}
+          onClose={() => setEditSource(null)}
+        />
       )}
       <ReportModal
         open={reportOpen}

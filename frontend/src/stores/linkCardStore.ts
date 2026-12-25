@@ -18,6 +18,12 @@ export function addLinkCard(noteId: string, card: LinkCard): void {
   listeners.get(noteId)?.forEach((listener) => listener());
 }
 
+/** 編集で本文が変わったノートの、編集前の本文について届いたカードを捨てる。 */
+export function clearLinkCards(noteId: string): void {
+  if (!added.delete(noteId)) return;
+  listeners.get(noteId)?.forEach((listener) => listener());
+}
+
 function subscribe(noteId: string, listener: () => void): () => void {
   let set = listeners.get(noteId);
   if (!set) {

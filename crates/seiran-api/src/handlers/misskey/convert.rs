@@ -321,7 +321,7 @@ pub async fn build_me_detailed(state: &AppState, actor: &Actor) -> MisskeyMeDeta
         is_admin: role == "admin",
         always_mark_nsfw: false,
         careful_bot: false,
-        auto_accept_followed: false,
+        auto_accept_followed: actor.auto_accept_followed,
     }
 }
 
@@ -896,6 +896,7 @@ mod tests {
             ap_bridge_post_id: None,
             atp_bridge_post_id: None,
             thread_root_post_id: None,
+            edited_at: None,
         }
     }
 

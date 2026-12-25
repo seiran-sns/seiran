@@ -4,9 +4,8 @@
 //! seiranネイティブ投稿API（`handlers::notes::create_regular_post`）と対になる、
 //! ATPレコード起点の投稿作成経路。
 //!
-//! Bskyには投稿編集機能が無く、標準クライアントは常に新規rkeyで `createRecord` する
-//! ため、`action` は常に `"create"` 扱いで統一する（`putRecord`/`applyWrites#update` も
-//! この経路を通すが、既存の `at_uri` と衝突する rkey を指定した場合はエラーになる）。
+//! 既存の投稿の rkey を指定した `putRecord`/`applyWrites#update`（Bluesky の投稿編集）は、
+//! `PATCH /api/notes/:id` と同じ編集として扱う（`handlers::notes::edit`）。
 
 use chrono::{DateTime, Utc};
 use seiran_common::repository::NewNotification;
@@ -24,6 +23,7 @@ use seiran_common::{
 
 use crate::error::ApiError;
 use crate::handlers::notes::delivery::resolve_reply_context;
+use crate::handlers::notes::edit::edit_post_from_record;
 use crate::AppState;
 
 use super::repo::resolve_blob_media_id;
@@ -93,6 +93,33 @@ async fn resolve_embed_attachments(
     }
 }
 
+/// `putRecord`/`applyWrites#update` で受けた `app.bsky.feed.post`。既存の投稿なら編集し、無ければ
+/// 作成する。
+pub async fn put_post_record(
+    state: &AppState,
+    actor: &Actor,
+    rkey: String,
+    record: &JsonValue,
+) -> Result<AtpPostRecordResult, ApiError> {
+    let at_did = actor
+        .at_did
+        .as_deref()
+        .ok_or_else(|| ApiError::Internal("at_did が未設定です".to_string()))?;
+    let uri = format!("at://{}/app.bsky.feed.post/{}", at_did, rkey);
+    let existing = state
+        .posts
+        .find_id_by_at_uri(&uri)
+        .await
+        .map_err(|e| ApiError::Internal(format!("投稿検索失敗: {}", e)))?;
+    match existing {
+        Some(post_id) => {
+            let cid = edit_post_from_record(state, actor.id, post_id, record).await?;
+            Ok(AtpPostRecordResult { uri, cid })
+        }
+        None => create_post_from_record(state, actor, rkey, record).await,
+    }
+}
+
 /// `com.atproto.repo.createRecord`/`putRecord`/`applyWrites` で受けた `app.bsky.feed.post`
 /// レコードから、ローカル投稿を作成する。`rkey` はクライアント指定（`putRecord`）または
 /// 自動生成済み（`createRecord`）のものをそのまま使う。
@@ -106,6 +133,16 @@ pub async fn create_post_from_record(
         .at_did
         .clone()
         .ok_or_else(|| ApiError::Internal("at_did が未設定です".to_string()))?;
+
+    // レコードのコミットは投稿の保存・通知の後なので、既存（削除済みを含む）の rkey をここで
+    // 断らないと、コミットだけが `at_uri` の重複で失敗して投稿と通知が残る。
+    let at_uri = format!("at://{}/app.bsky.feed.post/{}", at_did, rkey);
+    if seiran_common::repository::bsky_ingest::post_exists_by_at_uri(&state.db, &at_uri)
+        .await
+        .map_err(|e| ApiError::Internal(format!("重複チェック失敗: {}", e)))?
+    {
+        return Err(ApiError::Conflict("POST_ALREADY_EXISTS"));
+    }
 
     let text = record
         .get("text")

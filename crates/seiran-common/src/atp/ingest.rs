@@ -19,6 +19,7 @@ use crate::generate_snowflake_id;
 use crate::queue::worker::priority;
 use crate::repository::bsky_ingest::{self, BskyPostRow, InsertOrMergeOutcome};
 use crate::repository::denied_host as denied_host_repo;
+use crate::repository::post_edit::{self, EditScope, EditedText, PostEdit, PostEditOutcome};
 use crate::repository::post_extras::{
     attachments_from_parsed, link_cards_from_seiran_post, BskyGates, ContentMetadata,
     NewLinkCardInput, PostExtras,
@@ -84,6 +85,9 @@ pub struct ParsedPostRecord {
     /// URLカード（YouTube/Spotify/x.com/一般）。GIFピッカー由来の`external`は既に
     /// `attachments`側で動画として扱われているためここには含まれない。
     pub link_card: Option<ParsedLinkCard>,
+    /// AppView が示す編集日時（`PostView.editedAt`）。レコード自体には載らないので、AppView から
+    /// 取得した投稿だけが持つ。
+    pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// 投稿レコードを解析する。本文・作成日時が無いものは保存対象外（`None`）。
@@ -119,6 +123,7 @@ pub fn parse_post_record(did: &str, record: &JsonValue, cid: String) -> Option<P
         attachments_sensitive: crate::atp::record_has_media_self_label(record),
         quote_uri: embed.and_then(parse_bsky_embed_quote_uri),
         link_card: embed.and_then(|embed| parse_bsky_embed_link_card(embed, did)),
+        edited_at: None,
     })
 }
 
@@ -157,6 +162,11 @@ pub struct IncomingBskyPost {
     pub seiran_link_cards: Vec<SeiranPostLinkCard>,
     /// brid.gy ブリッジポストの元 AP 投稿 URL。
     pub bridged_original_url: Option<String>,
+    pub edited_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// `seiranPost` を持つ投稿か。編集済みでも `text` は編集前の本文（`apply_bsky_edit`）。
+    pub from_seiran: bool,
+    /// 添付すべてに効く閲覧注意のラベルが付いているか。
+    pub has_media_label: bool,
 }
 
 /// 投稿の at URI をローカルの post_id へ解決する（未取得なら`None`、検索失敗はログのみ）。
@@ -252,6 +262,9 @@ pub async fn prepare_bsky_post(
     }
     // seiranPostがあれば本文・絵文字マップ等を上書きする（Single Source of Truth）。
     let sp = parsed.seiran_post_ext;
+    // seiranPost は NSFW を添付ごとに持つので、投稿単位のラベルを全添付に当てない。
+    let has_media_label = parsed.attachments_sensitive && sp.is_none();
+    let from_seiran = sp.is_some();
     let (text, emoji_map) = match &sp {
         Some(sp) => (sp.body.clone(), sp.emoji_map.clone()),
         None => (body_text, emoji_map),
@@ -286,7 +299,70 @@ pub async fn prepare_bsky_post(
         poll: sp.as_ref().and_then(|sp| sp.poll.clone()),
         seiran_link_cards: sp.map(|sp| sp.link_cards).unwrap_or_default(),
         bridged_original_url: parsed.bridged_original_url,
+        edited_at: parsed.edited_at,
+        from_seiran,
+        has_media_label,
     })
+}
+
+/// 保存済みの Bsky 投稿 `post_id` に、AppView が採用した編集 `post` を反映する。
+/// AppView から取得した投稿（`edited_at` あり）だけを渡すこと。リポジトリ上の変更（Jetstream の
+/// `update`）は AppView が却下することがあり、そのまま反映すると Bluesky 上の表示とずれる。
+///
+/// 他 seiran の投稿は `at_cid` だけを進める。レコードの `text` は Bluesky 向けに書き換えた本文
+/// （CW 付きなら警告文）で、`seiranPost` は編集前のまま（変えると AppView が編集を却下する）なので、
+/// 編集後の本文はどちらからも得られない。`Job::SeiranPostEditFetch` が元サーバーから取る。
+pub async fn apply_bsky_edit(
+    pool: &PgPool,
+    post_id: i64,
+    post: &IncomingBskyPost,
+) -> Result<PostEditOutcome, sqlx::Error> {
+    let Some(edited_at) = post.edited_at else {
+        return Ok(PostEditOutcome::Ignored);
+    };
+    if post.from_seiran {
+        return Ok(
+            if post_edit::advance_at_cid(pool, post_id, &post.at_cid).await? {
+                PostEditOutcome::CidAdvanced
+            } else {
+                PostEditOutcome::Unchanged
+            },
+        );
+    }
+    post_edit::apply_post_edit(
+        pool,
+        post_id,
+        &PostEdit {
+            edited_at,
+            text: EditedText {
+                body: &post.text,
+                content_html: None,
+                emoji_map: &post.emoji_map,
+                mention_facets: Some(&post.mention_facets),
+            },
+            scope: EditScope::Bsky {
+                at_cid: &post.at_cid,
+                mark_sensitive: post.has_media_label,
+            },
+        },
+    )
+    .await
+}
+
+/// 他 seiran の投稿の編集を、元サーバーへ取りに行くジョブを積む。
+pub async fn queue_seiran_edit_fetch(
+    job_queue: &Arc<dyn JobQueue>,
+    at_uri: &str,
+) -> Result<(), String> {
+    job_queue
+        .enqueue(
+            Job::SeiranPostEditFetch {
+                at_uri: at_uri.to_string(),
+            },
+            priority::NORMAL,
+        )
+        .await
+        .map_err(|e| format!("SeiranPostEditFetch enqueue失敗: {}", e))
 }
 
 /// 返信許可・引用可否をいつ取得するか。
@@ -393,12 +469,23 @@ pub async fn save_bsky_post(
         claimed_ap_object_id: post.claimed_ap_object_id.as_deref(),
         bridge_of_post_id,
         bridged_original_uri: post.bridged_original_url.as_deref(),
+        // 他 seiran の投稿は編集前の本文で保存し、編集は下のジョブが反映する。
+        edited_at: post.edited_at.filter(|_| !post.from_seiran),
         extras: Some(&extras),
     };
     let outcome = crate::unique_retry::retry_on_unique_violation(|| {
         bsky_ingest::insert_or_merge_bsky_post(pool, &row)
     })
     .await?;
+
+    if post.from_seiran
+        && post.edited_at.is_some()
+        && !matches!(outcome, InsertOrMergeOutcome::DuplicateSkipped)
+    {
+        if let Err(e) = queue_seiran_edit_fetch(job_queue, &post.at_uri).await {
+            tracing::warn!("[BskyIngest] {}", e);
+        }
+    }
 
     match outcome {
         InsertOrMergeOutcome::Merged {
