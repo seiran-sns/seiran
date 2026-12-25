@@ -61,6 +61,13 @@
     "showContent": "Show",
     "hideContent": "Hide",
     "showAllContent": "Show all",
+    "editButton": "Edit",
+    "editModal": {
+      "title": "Edit post",
+      "guide": "You can edit a post only once, within 5 minutes of posting, and only its text. Links, mentions and hashtags cannot be changed.",
+      "textOnly": "Only the text of the post can be edited.",
+      "saveButton": "Save"
+    },
     "edited": "Edited",
     "editedAt": "Edited ({{date}})",
     "editHistoryTitle": "Edit history",

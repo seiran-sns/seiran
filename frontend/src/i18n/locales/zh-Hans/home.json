@@ -61,6 +61,13 @@
     "showContent": "显示",
     "hideContent": "隐藏",
     "showAllContent": "显示全部",
+    "editButton": "编辑",
+    "editModal": {
+      "title": "编辑帖子",
+      "guide": "只能在发布后5分钟内编辑一次，且只能修改正文文字。链接、提及和话题标签无法更改。",
+      "textOnly": "只能编辑正文文字。",
+      "saveButton": "保存"
+    },
     "edited": "已编辑",
     "editedAt": "已编辑（{{date}}）",
     "editHistoryTitle": "编辑记录",

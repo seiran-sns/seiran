@@ -61,6 +61,13 @@
     "showContent": "顯示",
     "hideContent": "隱藏",
     "showAllContent": "顯示全部",
+    "editButton": "編輯",
+    "editModal": {
+      "title": "編輯貼文",
+      "guide": "只能在發佈後5分鐘內編輯一次，且只能修改內文文字。連結、提及和主題標籤無法更改。",
+      "textOnly": "只能編輯內文文字。",
+      "saveButton": "儲存"
+    },
     "edited": "已編輯",
     "editedAt": "已編輯（{{date}}）",
     "editHistoryTitle": "編輯紀錄",

@@ -61,6 +61,13 @@
     "showContent": "表示",
     "hideContent": "隠す",
     "showAllContent": "全部表示",
+    "editButton": "編集",
+    "editModal": {
+      "title": "投稿を編集",
+      "guide": "編集できるのは投稿から5分以内に1回だけ、本文のテキストだけです。リンク・メンション・ハッシュタグは変えられません。",
+      "textOnly": "編集できるのは本文のテキストだけです。",
+      "saveButton": "保存"
+    },
     "edited": "編集済み",
     "editedAt": "編集済み（{{date}}）",
     "editHistoryTitle": "編集履歴",

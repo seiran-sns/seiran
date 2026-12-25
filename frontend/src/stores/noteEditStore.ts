@@ -33,6 +33,13 @@ export function markNoteEdited(noteId: string): void {
   if (listeners.has(noteId)) void refresh(noteId);
 }
 
+/** 自分で編集した結果を、WS の知らせを待たずに表示中のノートへ反映する。 */
+export function applyNoteEdit(note: Note): void {
+  stale.delete(note.id);
+  edited.set(note.id, note);
+  listeners.get(note.id)?.forEach((listener) => listener());
+}
+
 function subscribe(noteId: string, listener: () => void): () => void {
   let set = listeners.get(noteId);
   if (!set) {

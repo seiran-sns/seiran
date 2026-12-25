@@ -20,6 +20,8 @@ use crate::atp::migration_client::{
 };
 use crate::atp::migration_session::{call_with_refresh, source_session};
 use crate::atp::mst_walk::decode_repo_records;
+use crate::jobs::inbound_activity_process::update::apply_seiran_note_edit;
+use crate::jobs::seiran_post_edit_fetch::fetch_edited_note;
 use crate::queue::worker::JobContext;
 use crate::repository::{AtMigrationRepository, PgAtMigrationRepository, StagedRecord};
 use crate::traits::JobError;
@@ -462,6 +464,7 @@ async fn process_import(
         actor_id,
         follow_exec,
         encryption_key: ctx.encryption_key.clone(),
+        ctx,
         now,
     };
 
@@ -736,6 +739,7 @@ struct ImportContext<'a> {
     follow_exec: &'a crate::queue::worker::FollowExecConfig,
     /// blob の保存先ストレージプロバイダーの選択に使う（`JobContext::encryption_key`）。
     encryption_key: Option<Vec<u8>>,
+    ctx: &'a JobContext,
     now: chrono::DateTime<chrono::Utc>,
 }
 
@@ -1036,6 +1040,7 @@ async fn materialize_migrated_post(
         })?;
 
     if let Some(sp) = &seiran_post_ext {
+        apply_edit_made_at_source(ic.ctx, value, sp, &at_uri, post_id).await;
         if !sp.link_cards.is_empty() {
             crate::seiran_post::insert_seiran_post_link_cards(ic.pool, post_id, &sp.link_cards)
                 .await;
@@ -1070,6 +1075,39 @@ async fn materialize_migrated_post(
     }
 
     Ok(post_id)
+}
+
+/// 転入元の seiran で編集されていた投稿に、編集後の本文と履歴を反映する。レコードの`seiranPost`は
+/// 投稿時のまま残っているので、編集後の内容は転入元の Note から取る。取れなければ投稿時の本文の
+/// ままにして、取り込みは続ける。
+async fn apply_edit_made_at_source(
+    ctx: &JobContext,
+    record: &serde_json::Value,
+    seiran_post: &crate::seiran_post::SeiranPost,
+    at_uri: &str,
+    post_id: i64,
+) {
+    let (Some(inbox), Some(ap_uri)) = (&ctx.inbox, seiran_post.counterpart_post_id.as_deref())
+    else {
+        return;
+    };
+    if !crate::post_edit_text::record_looks_edited(
+        record,
+        &seiran_post.body,
+        seiran_post.content_warning.is_some(),
+    ) {
+        return;
+    }
+    let applied = match fetch_edited_note(ctx, inbox, ap_uri, at_uri).await {
+        Ok(Some((note, edited))) => apply_seiran_note_edit(&note, &edited, post_id, inbox).await,
+        Ok(None) => Ok(()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = applied {
+        tracing::warn!(
+            "[MigrationImportProcess] 編集後の本文を取得できませんでした: at_uri={at_uri}: {e}"
+        );
+    }
 }
 
 /// 転入元PDSから blob を1件取得する。

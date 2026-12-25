@@ -8,6 +8,7 @@
 //! - `timelines`: home/local/social/global タイムライン取得
 //! - `retrieval`: 単一ノート・スレッド文脈・返信一覧の取得（AP直接取得含む）
 //! - `deletion`: 投稿・リポストの削除
+//! - `edit`: 自分の投稿の編集
 //! - `reactions`: リアクション（作成・削除・集計）とリポスト一覧
 //! - `pins`: プロフィールへのピン留め
 //! - `poll`: アンケート投票
@@ -20,6 +21,7 @@ pub mod creation;
 pub mod deletion;
 pub mod delivery;
 pub mod dto;
+pub mod edit;
 pub mod frequent_ranking;
 pub mod pins;
 pub mod poll;
@@ -35,6 +37,7 @@ pub use deletion::{delete_note, delete_repost};
 pub use dto::to_note_response;
 pub use dto::{to_reaction_event_response, ProfileFeedItem, ReactionEventResponse};
 pub use dto::{AttachmentResponse, LinkCardResponse, NoteResponse, ReactRequest, ReactionSummary};
+pub use edit::{edit_note, edit_source};
 pub use pins::{pin_note, unpin_note};
 pub use poll::vote_poll;
 pub use profile_material::resolve_bsky_pinned_post;

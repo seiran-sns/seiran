@@ -20,6 +20,7 @@ import { seedRelationshipIfAbsent } from "../../stores/userRelationshipStore";
 import { setPollState, usePollState } from "../../stores/pollVoteStore";
 import { useLinkCards } from "../../stores/linkCardStore";
 import { useEditedNote } from "../../stores/noteEditStore";
+import { canEditNote } from "../../lib/noteEdit";
 import ReplyIndicator from "./ReplyIndicator";
 import PendingReferenceIndicator from "./PendingReferenceIndicator";
 import HiddenPostGate from "./HiddenPostGate";
@@ -782,6 +783,14 @@ function PostContent({
                 pollVoters: note.poll?.votersCount ?? 0,
                 overwritesDraft: redraftOverwritesDraft,
                 onRedraft: handleRedraft,
+              }
+            : undefined
+        }
+        edit={
+          isSelf
+            ? {
+                canEdit: (now) => canEditNote(note, now),
+                federateToBsky: note.deliverBsky && !note.contentWarning,
               }
             : undefined
         }

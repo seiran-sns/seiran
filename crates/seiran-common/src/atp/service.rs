@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::event_bus::EventBus;
+use crate::repository::post_edit::{self, PostEdit, PostEditOutcome};
 use crate::repository::{ActorRepository, PgActorRepository};
 
 use crate::atp::plc::{signing_key_from_pem, PlcError};
@@ -29,6 +30,8 @@ pub enum AtpCommitError {
     Plc(#[from] PlcError),
     #[error("アクター設定不備: {0}")]
     ActorConfig(&'static str),
+    #[error("投稿は既に編集されたか削除されています")]
+    PostEditRejected,
 }
 
 /// subscribeRepos WebSocket にブロードキャストするイベント
@@ -294,6 +297,24 @@ async fn build_seiran_post_for_atp_commit(
     })
 }
 
+/// コミットと同じトランザクションで更新する`posts`の行。
+#[derive(Clone, Copy)]
+struct PostLink<'a> {
+    /// ATP の列（`at_uri`/`at_cid`/`at_rkey`）を更新する投稿。
+    post_id: Option<i64>,
+    /// 投稿の編集なら、その内容。
+    edit: Option<&'a PostEdit<'a>>,
+}
+
+impl From<Option<i64>> for PostLink<'_> {
+    fn from(post_id: Option<i64>) -> Self {
+        Self {
+            post_id,
+            edit: None,
+        }
+    }
+}
+
 pub struct AtpCommitService {
     pool: PgPool,
     events: Arc<EventBus<AtpCommitEvent>>,
@@ -463,7 +484,7 @@ impl AtpCommitService {
             actor_id,
             &RepoWrite::Put(record),
             now,
-            post_id,
+            PostLink::from(post_id),
             Announce::Firehose,
         )
         .await
@@ -478,13 +499,13 @@ impl AtpCommitService {
         actor_id: i64,
         write: &RepoWrite,
         now: DateTime<Utc>,
-        post_id: Option<i64>,
+        post: PostLink<'_>,
         announce: Announce,
     ) -> Result<CommitResult, AtpCommitError> {
         let mut attempt = 1;
         loop {
             match self
-                .try_apply_write(actor_id, write, now, post_id, announce)
+                .try_apply_write(actor_id, write, now, post, announce)
                 .await
             {
                 Ok(WriteOutcome::Committed(result, frame)) => {
@@ -523,9 +544,10 @@ impl AtpCommitService {
         actor_id: i64,
         write: &RepoWrite,
         now: DateTime<Utc>,
-        post_id: Option<i64>,
+        post: PostLink<'_>,
         announce: Announce,
     ) -> Result<WriteOutcome, AtpCommitError> {
+        let PostLink { post_id, edit } = post;
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             .execute(&mut *tx)
@@ -545,6 +567,16 @@ impl AtpCommitService {
             .try_get::<Option<String>, _>("at_did")?
             .ok_or(AtpCommitError::ActorConfig("at_did が未設定"))?;
         let activation_pending: bool = actor_row.try_get("atp_activation_pending")?;
+        if let (Some(post_id), Some(edit)) = (post_id, edit) {
+            // 積んでおくと、流す頃には Bluesky が編集を受け付ける期限（投稿から5分）を過ぎる。
+            if activation_pending {
+                return Err(AtpCommitError::ActorConfig("転入の有効化前は編集できない"));
+            }
+            let outcome = post_edit::apply_post_edit_in(&mut tx, post_id, edit).await?;
+            if !matches!(outcome, PostEditOutcome::Applied { .. }) {
+                return Err(AtpCommitError::PostEditRejected);
+            }
+        }
         if announce == Announce::Firehose && activation_pending {
             Self::defer_write(&mut tx, actor_id, write, post_id).await?;
             tx.commit().await?;
@@ -910,6 +942,39 @@ impl AtpCommitService {
         Ok((result, cid))
     }
 
+    /// 自分の投稿の編集を、`posts`への反映と同じトランザクションでコミットする。片方だけが残ると、
+    /// 編集は1回しかできないので、手元と Bluesky の本文が食い違ったまま直せなくなる。
+    /// 既に編集・削除されていれば `PostEditRejected`。
+    pub async fn commit_post_edit(
+        &self,
+        actor_id: i64,
+        post_id: i64,
+        rkey: &str,
+        record: &serde_json::Value,
+        edit: &PostEdit<'_>,
+    ) -> Result<Cid, AtpCommitError> {
+        let record = CommitRecord::from_json(
+            "app.bsky.feed.post".to_string(),
+            rkey.to_string(),
+            record,
+            "update",
+        )?;
+        let cid = record.cid;
+        self.apply_write(
+            actor_id,
+            &RepoWrite::Put(record),
+            edit.edited_at,
+            PostLink {
+                post_id: Some(post_id),
+                edit: Some(edit),
+            },
+            Announce::Firehose,
+        )
+        .await?;
+        self.spawn_request_crawl();
+        Ok(cid)
+    }
+
     /// DID 転入で取り込むレコードを、firehose に流さずにリポジトリへ入れる（`Announce::Silent`）。
     /// `post_id` を渡すと `commit_post_record` と同じく `posts` の ATP 列も更新する。
     /// 取り込み後の状態は `activate_migrated_account` で知らせる。
@@ -927,7 +992,7 @@ impl AtpCommitService {
             actor_id,
             &RepoWrite::Put(record),
             now,
-            post_id,
+            PostLink::from(post_id),
             Announce::Silent,
         )
         .await
@@ -1339,8 +1404,14 @@ impl AtpCommitService {
             collection: collection.to_string(),
             rkey: rkey.to_string(),
         };
-        self.apply_write(actor_id, &write, now, None, Announce::Firehose)
-            .await?;
+        self.apply_write(
+            actor_id,
+            &write,
+            now,
+            PostLink::from(None),
+            Announce::Firehose,
+        )
+        .await?;
 
         tracing::info!(
             "[atp] {} delete commit 完了: actor_id={}, rkey={}",
@@ -1818,8 +1889,14 @@ impl AtpCommitService {
                 }
                 None => RepoWrite::Delete { collection, rkey },
             };
-            self.apply_write(actor_id, &write, now, post_id, Announce::Drain(deferred_id))
-                .await?;
+            self.apply_write(
+                actor_id,
+                &write,
+                now,
+                PostLink::from(post_id),
+                Announce::Drain(deferred_id),
+            )
+            .await?;
             drained += 1;
         }
         self.spawn_request_crawl();

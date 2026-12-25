@@ -61,6 +61,13 @@
     "showContent": "Espectáculo",
     "hideContent": "Esconder",
     "showAllContent": "Mostrar todo",
+    "editButton": "Editar",
+    "editModal": {
+      "title": "Editar publicación",
+      "guide": "Solo puedes editar una publicación una vez, en los 5 minutos posteriores a publicarla, y solo su texto. No se pueden cambiar los enlaces, las menciones ni los hashtags.",
+      "textOnly": "Solo se puede editar el texto de la publicación.",
+      "saveButton": "Guardar"
+    },
     "edited": "Editado",
     "editedAt": "Editado ({{date}})",
     "editHistoryTitle": "Historial de ediciones",

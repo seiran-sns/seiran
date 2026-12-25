@@ -42,6 +42,8 @@ pub enum EditScope<'a> {
     /// 他 seiran の投稿（`seiranPost`）は本文だけ。過去の版は、元サーバーが示した `history` で
     /// 丸ごと置き換える（途中の版を受け取り損ねていても揃う）。
     Seiran { history: &'a [SeiranPostVersion] },
+    /// 自分の投稿は本文だけ、1回だけ（2回目は `Ignored`）。
+    Own,
 }
 
 pub struct FediEdit<'a> {
@@ -157,6 +159,57 @@ pub async fn apply_post_edit(
     edit: &PostEdit<'_>,
 ) -> Result<PostEditOutcome, sqlx::Error> {
     let mut tx = pool.begin().await?;
+    let outcome = apply_post_edit_in(&mut tx, post_id, edit).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// 自分の投稿を編集するときに要る情報。
+#[derive(Debug, sqlx::FromRow)]
+pub struct OwnPostForEdit {
+    pub actor_id: i64,
+    pub body: String,
+    pub content_warning: Option<String>,
+    pub mention_facets: Option<serde_json::Value>,
+    pub poll: Option<serde_json::Value>,
+    pub visibility: String,
+    pub is_repost: bool,
+    pub deliver_fedi: bool,
+    pub created_at: DateTime<Utc>,
+    pub edited_at: Option<DateTime<Utc>>,
+    pub at_rkey: Option<String>,
+    pub at_cid: Option<String>,
+    /// Bluesky へ流す投稿なのに、まだレコードをコミットしていない（動画の変換待ちなど）。
+    pub bsky_commit_pending: bool,
+}
+
+/// ローカルの投稿だけを返す（リモート・削除済みは `None`）。
+pub async fn own_post_for_edit(
+    pool: &PgPool,
+    post_id: i64,
+) -> Result<Option<OwnPostForEdit>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.actor_id, p.body, p.content_warning, p.mention_facets, p.poll,
+                p.visibility::text AS visibility,
+                (p.repost_of_post_id IS NOT NULL OR p.repost_of_ap_uri IS NOT NULL) AS is_repost,
+                p.deliver_fedi, p.created_at, p.edited_at, p.at_rkey, p.at_cid,
+                (a.at_did IS NOT NULL
+                 AND ((p.deliver_bsky AND p.at_uri IS NULL)
+                      OR (p.at_uri IS NOT NULL AND a.atp_activation_pending))) AS bsky_commit_pending
+         FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.id = $1 AND p.deleted_at IS NULL AND a.actor_type = 'local'",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// [`apply_post_edit`] を、呼び出し元のトランザクションの中で行う。
+pub(crate) async fn apply_post_edit_in(
+    tx: &mut PgConnection,
+    post_id: i64,
+    edit: &PostEdit<'_>,
+) -> Result<PostEditOutcome, sqlx::Error> {
     let Some(current): Option<CurrentPost> = sqlx::query_as(
         "SELECT body, content_html, content_warning, emoji_map, mention_facets, poll,
                 quote_of_post_id, quote_of_ap_uri,
@@ -183,19 +236,22 @@ pub async fn apply_post_edit(
             .execute(&mut *tx)
             .await?;
     }
-    if current.edited_at.is_some_and(|at| at >= edit.edited_at) {
+    let own = matches!(edit.scope, EditScope::Own);
+    if current
+        .edited_at
+        .is_some_and(|at| own || at >= edit.edited_at)
+    {
         // 初めて取り込んだ時点で編集済みだった投稿は、本文が最新でも過去の版がまだ無い。
         if let EditScope::Seiran { history } = &edit.scope {
             if current.edited_at == Some(edit.edited_at) && !history.is_empty() {
-                let attachments = current_attachments(&mut tx, post_id).await?;
-                replace_versions(&mut tx, post_id, &current, &attachments, edit, history).await?;
+                let attachments = current_attachments(tx, post_id).await?;
+                replace_versions(tx, post_id, &current, &attachments, edit, history).await?;
             }
         }
-        tx.commit().await?;
         return Ok(PostEditOutcome::Ignored);
     }
 
-    let attachments = current_attachments(&mut tx, post_id).await?;
+    let attachments = current_attachments(tx, post_id).await?;
     let new_attachments: Option<Vec<StoredAttachment>> = match &edit.scope {
         EditScope::Fedi(fedi) => Some(fedi.attachments.iter().map(Into::into).collect()),
         EditScope::Bsky { mark_sensitive, .. } => mark_sensitive.then(|| {
@@ -207,7 +263,7 @@ pub async fn apply_post_edit(
                 })
                 .collect()
         }),
-        EditScope::Seiran { .. } => None,
+        EditScope::Seiran { .. } | EditScope::Own => None,
     };
     let attachments_changed = new_attachments.as_ref().is_some_and(|n| *n != attachments);
     let body_changed = edit.text.body != current.body;
@@ -216,9 +272,9 @@ pub async fn apply_post_edit(
         EditScope::Fedi(fedi) => (
             fedi.content_warning != current.content_warning.as_deref(),
             poll_choices(fedi.poll) != poll_choices(current.poll.as_ref()),
-            quote_differs(&mut tx, &current, fedi).await?,
+            quote_differs(tx, &current, fedi).await?,
         ),
-        EditScope::Bsky { .. } | EditScope::Seiran { .. } => (false, false, false),
+        EditScope::Bsky { .. } | EditScope::Seiran { .. } | EditScope::Own => (false, false, false),
     };
     if !(body_changed
         || html_changed
@@ -227,15 +283,14 @@ pub async fn apply_post_edit(
         || poll_changed
         || quote_changed)
     {
-        tx.commit().await?;
         return Ok(PostEditOutcome::Unchanged);
     }
 
     match &edit.scope {
         EditScope::Seiran { history } if !history.is_empty() => {
-            replace_versions(&mut tx, post_id, &current, &attachments, edit, history).await?
+            replace_versions(tx, post_id, &current, &attachments, edit, history).await?
         }
-        _ => store_version(&mut tx, post_id, &current, &attachments).await?,
+        _ => store_version(tx, post_id, &current, &attachments).await?,
     }
 
     sqlx::query("UPDATE posts SET edited_at = $2 WHERE id = $1")
@@ -272,10 +327,10 @@ pub async fn apply_post_edit(
                 .execute(&mut *tx)
                 .await?;
             if poll_changed {
-                replace_poll(&mut tx, post_id, fedi.poll).await?;
+                replace_poll(tx, post_id, fedi.poll).await?;
             }
             if quote_changed {
-                replace_quote(&mut tx, post_id, current.quote_of_post_id, fedi).await?;
+                replace_quote(tx, post_id, current.quote_of_post_id, fedi).await?;
             }
             if attachments_changed {
                 sqlx::query("DELETE FROM post_attachments WHERE post_id = $1")
@@ -300,10 +355,9 @@ pub async fn apply_post_edit(
                     .await?;
             }
         }
-        EditScope::Seiran { .. } => {}
+        EditScope::Seiran { .. } | EditScope::Own => {}
     }
-    apply_post_extras(&mut tx, post_id, &extras).await?;
-    tx.commit().await?;
+    apply_post_extras(tx, post_id, &extras).await?;
     Ok(PostEditOutcome::Applied { body_changed })
 }
 

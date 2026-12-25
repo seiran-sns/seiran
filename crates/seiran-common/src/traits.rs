@@ -142,6 +142,8 @@ pub enum ApDeliveryKind {
     /// ATPコミットが`Job::BskyPostCommitDeferred`で非同期に確定した場合のみenqueueされる
     /// （同期コミットの場合はCreate(Note)自体が既に`counterpartPostId`を持てているため不要）。
     SeiranPostUpdate { post_id: i64 },
+    /// 自分の投稿の編集を`Update(Note)`で配送する。Note は配送時に DB から組み立てる。
+    NoteEdit { post_id: i64 },
     /// Delete(Actor)（退会）を配送する。
     DeleteActor,
     /// 受信 Follow への Accept / Reject を相手の inbox へ送る（`ap::enqueue_follow_response`）。
