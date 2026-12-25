@@ -144,6 +144,7 @@ Jetstream はフォロー中・リストメンバーの DID だけを購読す�
 ローカル・リモート共通の凍結状態。`withdrawn_at` と同じく actors 側に持つことで、enforcement を1本の列・クエリ経路に揃える。
 
 - **API**: `extract_auth` が凍結中のローカルユーザーの全 API を `ACCOUNT_SUSPENDED` で拒否する。例外は `GET /api/auth/me`（`extract_auth_allow_suspended`）で、フロントが凍結専用画面（ユーザー名とログアウトボタンだけ）に切り替える入口。ログイン自体は成功する。
+- **フォローリクエスト**: 凍結中のフォロワーからの `pending` フォローは、リクエスト一覧・件数・一括承認の対象から除く（行は残るので、凍結解除後にまた現れる）。
 - **表示**: `actor_is_hidden_for_viewer`（SQL 関数）が無条件に凍結を判定するので、タイムライン・通知・リアクション一覧・ハッシュタグ・フォロー一覧・ピン留めから除かれる。単体取得（`find_by_id`/`find_by_id_for_viewer`）はこの関数を通らないので、パーマリンクやスレッドの遡りでは実データを返す。
 - **参照の埋め込み**: 引用・リポスト・返信先の `NoteResponse.author_suspended` を立て、フロント（`NoteCard` の `isMainSubject`）が埋め込み表示のときだけ本文を「凍結されたユーザーのポストです」に差し替える。
 - **AP 受信**: inbox が署名者の凍結で 403、ジョブが `activity.actor` の凍結で Follow/Create/Like/EmojiReact/Announce を破棄する（Undo/Delete/Update は対象外）。
