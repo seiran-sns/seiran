@@ -61,6 +61,13 @@
     "showContent": "Montrer",
     "hideContent": "Cacher",
     "showAllContent": "Tout afficher",
+    "editButton": "Modifier",
+    "editModal": {
+      "title": "Modifier la publication",
+      "guide": "Une publication ne peut être modifiée qu'une seule fois, dans les 5 minutes suivant sa publication, et uniquement son texte. Les liens, mentions et hashtags ne peuvent pas être modifiés.",
+      "textOnly": "Seul le texte de la publication peut être modifié.",
+      "saveButton": "Enregistrer"
+    },
     "edited": "Modifié",
     "editedAt": "Modifié ({{date}})",
     "editHistoryTitle": "Historique des modifications",

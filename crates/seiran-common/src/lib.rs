@@ -30,6 +30,7 @@ pub mod mention;
 pub mod messaging;
 pub mod net;
 pub mod oembed_whitelist;
+pub mod post_edit_text;
 pub mod queue;
 pub mod rate_limit;
 pub mod remote_inbound;

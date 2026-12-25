@@ -5,7 +5,7 @@
 //! - Bsky の編集は `at_cid` を進める。他 seiran の投稿（`seiranPost` 付き）では本文を変えない。
 //! - 他 seiran の編集は、元サーバーの Note の本文と履歴で置き換える。
 //! - 編集履歴は投稿自体と同じ公開範囲で読める。
-//! - `putRecord` で既存の投稿を更新しようとしても、何も保存しない。
+//! - 自分の投稿は5分以内・1回・本文だけ編集でき、Bluesky のレコードは本文だけが変わる。
 //!
 //! ```sh
 //! POSTGRES_USER=seiran_e2e POSTGRES_PASSWORD=seiran_e2e POSTGRES_DB=seiran_e2e DB_PORT=5433 \
@@ -456,46 +456,121 @@ async fn seiran_edit_replaces_body_and_history_only() {
     assert_eq!(bodies().await, vec!["編集前 :a:"]);
 }
 
-#[tokio::test]
-#[ignore = "実DBが必要"]
-async fn put_record_on_existing_post_saves_nothing() {
-    let pool = test_db_pool().await;
-    let app = test_router().await;
-    let username = "seiran9";
-    login_test_user(&app, username).await;
-    let did = format!("did:plc:put{}", unique_suffix());
-    let actor_id: i64 = sqlx::query_scalar(
-        "UPDATE actors SET at_did = $1 WHERE username = $2 AND actor_type = 'local' RETURNING id",
-    )
-    .bind(&did)
-    .bind(username)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let post_id = create_fixture_post(
-        &pool,
-        actor_id,
-        FixturePost {
-            body: "元の本文",
-            ..Default::default()
-        },
-    )
-    .await;
-    sqlx::query("UPDATE posts SET at_uri = $1, at_cid = 'cid1' WHERE id = $2")
-        .bind(format!("at://{did}/app.bsky.feed.post/3kedit"))
-        .bind(post_id)
-        .execute(&pool)
+async fn request(
+    app: &axum::Router,
+    token: &str,
+    method: &str,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let res = app
+        .clone()
+        .oneshot(authed_json_request(method, uri, token, body))
         .await
         .unwrap();
-    let count = || async {
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM posts WHERE actor_id = $1")
-            .bind(actor_id)
+    (res.status(), body_json(res).await)
+}
+
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn own_post_is_edited_once_within_five_minutes() {
+    let pool = test_db_pool().await;
+    let app = test_router().await;
+    let username = "seiran8";
+    let token = login_test_user(&app, username).await;
+    let actor_id: i64 =
+        sqlx::query_scalar("SELECT id FROM actors WHERE username = $1 AND actor_type = 'local'")
+            .bind(username)
             .fetch_one(&pool)
             .await
-            .unwrap()
+            .unwrap();
+    let post = |body, visibility, minutes_ago| FixturePost {
+        body,
+        visibility: Some(visibility),
+        created_at: Some(Utc::now() - Duration::minutes(minutes_ago)),
+        ..Default::default()
     };
-    let before = count().await;
+    let edit = |id: i64, text: &'static str| {
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let uri = format!("/api/notes/{id}");
+            let body = serde_json::json!({ "text": text });
+            request(&app, &token, "PATCH", &uri, body).await
+        }
+    };
+    let error = |code: &str| serde_json::json!(code);
 
+    let id = create_fixture_post(&pool, actor_id, post("元の本文 #tag", "followers_only", 0)).await;
+    let (status, source) = request(
+        &app,
+        &token,
+        "GET",
+        &format!("/api/notes/{id}/edit"),
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(
+        (status, &source["text"]),
+        (StatusCode::OK, &"元の本文 #tag".into())
+    );
+
+    for (text, code) in [
+        ("元の本文 #tag", "EDIT_NOT_CHANGED"),
+        ("元の本文 #tag #more", "EDIT_ELEMENTS_CHANGED"),
+        ("元の本文", "EDIT_ELEMENTS_CHANGED"),
+    ] {
+        let (status, body) = edit(id, text).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(body["code"], error(code), "{text}");
+    }
+
+    let (status, body) = edit(id, "新しい本文 #tag").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["text"], "新しい本文 #tag");
+    assert!(body["editedAt"].is_string());
+    let versions = past_versions(&pool, id).await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].body, "元の本文 #tag");
+
+    let (status, body) = edit(id, "もう一度 #tag").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], error("ALREADY_EDITED"));
+
+    let old = create_fixture_post(&pool, actor_id, post("古い", "public", 6)).await;
+    let (status, body) = edit(old, "変更").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], error("EDIT_WINDOW_CLOSED"));
+
+    let other = create_fixture_local_actor(&pool, "editother").await;
+    let others = create_fixture_post(&pool, other, post("他人", "public", 0)).await;
+    assert_eq!(edit(others, "変更").await.0, StatusCode::FORBIDDEN);
+}
+
+/// ATP の鍵と DID を持たせたテストユーザーの、画面用トークンと ATP クライアント用トークン。
+async fn atp_user(
+    pool: &sqlx::PgPool,
+    app: &axum::Router,
+    username: &str,
+) -> (String, String, String) {
+    // requestCrawl を本物のリレーへ送らない（接続拒否で即座に失敗する宛先）。
+    std::env::set_var("ATP_RELAY_URL", "http://127.0.0.1:9");
+    let token = login_test_user(app, username).await;
+    let did = format!("did:plc:own{}", unique_suffix());
+    let (_, pem) = seiran_common::atp::plc::generate_new_signing_key().unwrap();
+    // 前回の実行で作った投稿は別の DID のものなので、リポジトリの先頭ごと作り直す。
+    sqlx::query(
+        "WITH a AS (
+             UPDATE actors SET at_did = $1, at_signing_key_pem = $2, at_repo_cid = NULL,
+                    at_repo_rev = NULL, at_repo_data_cid = NULL
+             WHERE username = $3 AND actor_type = 'local' RETURNING id)
+         UPDATE posts SET deleted_at = now() WHERE EXISTS (SELECT 1 FROM a WHERE a.id = actor_id)",
+    )
+    .bind(&did)
+    .bind(&pem)
+    .bind(username)
+    .execute(pool)
+    .await
+    .unwrap();
     let res = app
         .clone()
         .oneshot(
@@ -511,38 +586,133 @@ async fn put_record_on_existing_post_saves_nothing() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    let token = body_json(res).await["accessJwt"]
+    let atp_token = body_json(res).await["accessJwt"]
         .as_str()
         .unwrap()
         .to_string();
-    let record = serde_json::json!({
-        "$type": "app.bsky.feed.post", "text": "編集後", "createdAt": "2026-12-20T00:00:00.000Z",
-    });
-    for (method, body) in [
-        (
-            "putRecord",
-            serde_json::json!({
-                "repo": did, "collection": "app.bsky.feed.post", "rkey": "3kedit", "record": record,
-            }),
-        ),
-        (
-            "applyWrites",
-            serde_json::json!({
-                "repo": did,
-                "writes": [{
-                    "$type": "com.atproto.repo.applyWrites#update",
-                    "collection": "app.bsky.feed.post", "rkey": "3kedit", "value": record,
-                }],
-            }),
-        ),
-    ] {
-        let uri = format!("/xrpc/com.atproto.repo.{method}");
-        let res = app
-            .clone()
-            .oneshot(authed_json_request("POST", &uri, &token, body))
+    (did, token, atp_token)
+}
+
+/// 投稿の現在のレコード（`rkey`, 内容）。
+async fn bsky_record(pool: &sqlx::PgPool, post_id: i64) -> (String, serde_json::Value) {
+    let (rkey, bytes): (String, Vec<u8>) = sqlx::query_as(
+        "SELECT p.at_rkey, b.bytes FROM posts p
+         JOIN atp_blocks b ON b.cid = p.at_cid AND b.actor_id = p.actor_id WHERE p.id = $1",
+    )
+    .bind(post_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (
+        rkey,
+        seiran_common::atp::decode_dagcbor_to_json(&bytes).unwrap(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn own_edit_updates_only_the_text_of_the_bsky_record() {
+    let pool = test_db_pool().await;
+    let app = test_router().await;
+    let (did, token, atp_token) = atp_user(&pool, &app, "seiran9").await;
+    let create = |body: serde_json::Value| {
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let (status, note) = request(&app, &token, "POST", "/api/notes/create", body).await;
+            assert_eq!(status, StatusCode::OK, "{note}");
+            note["id"].as_str().unwrap().parse::<i64>().unwrap()
+        }
+    };
+    let edit = |id: i64, text: &'static str| {
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let uri = format!("/api/notes/{id}");
+            let body = serde_json::json!({ "text": text });
+            request(&app, &token, "PATCH", &uri, body).await
+        }
+    };
+
+    let id = create(serde_json::json!({"text": "元 #tag", "deliver_to_fedi": false})).await;
+    let (_, before) = bsky_record(&pool, id).await;
+    let (status, body) = edit(id, "編集後 #tag です").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, after) = bsky_record(&pool, id).await;
+    let mut expected = before.clone();
+    expected["text"] = "編集後 #tag です".into();
+    expected["facets"][0]["index"] = serde_json::json!({"byteStart": 10, "byteEnd": 14});
+    assert_eq!(after, expected, "本文と facet の位置だけが変わる");
+    let action: String = sqlx::query_scalar(
+        "SELECT ops_json->0->>'action' FROM atp_repo_events WHERE did = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(&did)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(action, "update");
+
+    // Note は編集した日時と、編集前の本文を持つ。
+    let res = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/notes/{id}"))
+                .header("accept", "application/activity+json")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let note = body_json(res).await;
+    assert!(note["updated"].is_string(), "{note}");
+    assert_eq!(note["seiranPost"]["body"], "編集後 #tag です");
+    assert_eq!(note["seiranPost"]["history"][0]["body"], "元 #tag");
+
+    // CW 付きは警告文だけが Bluesky に流れるので、不可視文字を足して編集を知らせる。
+    let cw = create(serde_json::json!({
+        "text": "元", "content_warning": "注意", "deliver_to_fedi": false,
+    }))
+    .await;
+    let (status, body) = edit(cw, "編集後").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(bsky_record(&pool, cw).await.1["text"], "注意\u{200B}");
+
+    // 外部の ATP クライアントからの編集も同じ条件で受け付ける。
+    let external = create(serde_json::json!({"text": "外部", "deliver_to_fedi": false})).await;
+    let (rkey, record) = bsky_record(&pool, external).await;
+    let put = |record: serde_json::Value| {
+        let (app, token) = (app.clone(), atp_token.clone());
+        let body = serde_json::json!({
+            "repo": did, "collection": "app.bsky.feed.post", "rkey": rkey, "record": record,
+        });
+        async move {
+            request(
+                &app,
+                &token,
+                "POST",
+                "/xrpc/com.atproto.repo.putRecord",
+                body,
+            )
             .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::CONFLICT, "{method}");
-    }
-    assert_eq!(count().await, before);
+        }
+    };
+    let mut moved = record.clone();
+    moved["createdAt"] = "2026-01-01T00:00:00.000Z".into();
+    moved["text"] = "編集後".into();
+    assert_eq!(
+        put(moved).await.0,
+        StatusCode::BAD_REQUEST,
+        "本文以外の変更"
+    );
+    let mut edited = record.clone();
+    edited["text"] = "外部から編集".into();
+    let (status, body) = put(edited.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(bsky_record(&pool, external).await.1, edited);
+    let stored: String = sqlx::query_scalar("SELECT body FROM posts WHERE id = $1")
+        .bind(external)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, "外部から編集");
+    assert_eq!(put(edited).await.0, StatusCode::CONFLICT, "2回目の編集");
 }

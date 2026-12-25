@@ -479,7 +479,7 @@ pub fn extract_remote_mention_handles(text: &str, local_domain: &str) -> Vec<Rem
 }
 
 /// 本文中の `@` で始まるメンション表記1件。`domain` は `@user@domain` 形式のときだけ持つ。
-struct MentionToken {
+pub(crate) struct MentionToken {
     username: String,
     domain: Option<String>,
 }
@@ -488,6 +488,35 @@ struct MentionToken {
 fn is_atproto_handle_like(username: &str) -> bool {
     let parts: Vec<&str> = username.split('.').collect();
     parts.len() >= 2 && parts.last().map(|t| t.len() >= 2).unwrap_or(false)
+}
+
+/// `text_chars[start]` が `@` である前提で、メンション表記を読む。表記と終端インデックス（exclusive）を
+/// 返す。直前が英数字・アンダースコアの `@`（メールアドレス）と、後ろに識別子の無い `@` は `None`。
+pub(crate) fn scan_mention(text_chars: &[char], start: usize) -> Option<(MentionToken, usize)> {
+    if start > 0 {
+        let prev = text_chars[start - 1];
+        if prev.is_ascii_alphanumeric() || prev == '_' {
+            return None;
+        }
+    }
+    let read = |from: usize, extra: &[char]| {
+        text_chars[from..]
+            .iter()
+            .position(|c| !c.is_alphanumeric() && !extra.contains(c))
+            .map_or(text_chars.len(), |len| from + len)
+    };
+    let username_start = start + 1;
+    let mut end = read(username_start, &['_', '-', '.']);
+    if end == username_start {
+        return None;
+    }
+    let username: String = text_chars[username_start..end].iter().collect();
+    let domain = (text_chars.get(end) == Some(&'@')).then(|| {
+        let domain_start = end + 1;
+        end = read(domain_start, &['.', '-']);
+        text_chars[domain_start..end].iter().collect()
+    });
+    Some((MentionToken { username, domain }, end))
 }
 
 /// 本文からメンション表記を順に取り出す。URL・ハッシュタグの中の `@` と、直前が英数字・
@@ -519,45 +548,13 @@ fn scan_mention_tokens(text: &str) -> Vec<MentionToken> {
             continue;
         }
 
-        if i > 0 {
-            let prev = text_chars[i - 1];
-            if prev.is_ascii_alphanumeric() || prev == '_' {
-                i += 1;
-                continue;
+        match scan_mention(&text_chars, i) {
+            Some((token, end)) => {
+                tokens.push(token);
+                i = end;
             }
+            None => i += 1,
         }
-
-        i += 1; // skip '@'
-
-        let username_start = i;
-        while i < text_chars.len()
-            && (text_chars[i].is_alphanumeric()
-                || text_chars[i] == '_'
-                || text_chars[i] == '-'
-                || text_chars[i] == '.')
-        {
-            i += 1;
-        }
-
-        if i == username_start {
-            continue;
-        }
-
-        let username: String = text_chars[username_start..i].iter().collect();
-
-        let domain = if i < text_chars.len() && text_chars[i] == '@' {
-            i += 1;
-            let domain_start = i;
-            while i < text_chars.len()
-                && (text_chars[i].is_alphanumeric() || text_chars[i] == '.' || text_chars[i] == '-')
-            {
-                i += 1;
-            }
-            Some(text_chars[domain_start..i].iter().collect())
-        } else {
-            None
-        };
-        tokens.push(MentionToken { username, domain });
     }
 
     tokens

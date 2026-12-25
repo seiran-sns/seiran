@@ -8,7 +8,7 @@
 
 use super::activity::{
     append_emoji_tags, build_note_object, build_seiran_post_for_basis, fetch_post_activity_basis,
-    html_and_tags_for_body, NoteActivityParams,
+    html_and_tags_for_body, NoteActivityParams, PastVersions,
 };
 use super::infra::{fetch_post_reference_ids, local_actor_address};
 use super::text::{
@@ -274,7 +274,15 @@ pub async fn build_local_note(
             let seiran_post = if is_direct {
                 None
             } else {
-                build_seiran_post_for_basis(db, post_id, &basis, &converted_body).await?
+                // Fedi 向けに本文の末尾へ足した URL は、過去の版にも同じように足す。
+                let suffix = body.strip_prefix(&basis.body).unwrap_or_default();
+                let past = match basis.edited_at {
+                    Some(_) => {
+                        fetch_past_versions(db, ap_client, local_domain, post_id, suffix).await?
+                    }
+                    None => PastVersions::default(),
+                };
+                build_seiran_post_for_basis(db, post_id, &basis, &converted_body, past).await?
             };
             (content_html, tag, mention_uris, seiran_post, quote_url)
         }
@@ -297,6 +305,7 @@ pub async fn build_local_note(
             post_id,
             content_html: &content_html,
             published: &basis.created_at.to_rfc3339(),
+            updated: basis.edited_at.map(|at| at.to_rfc3339()).as_deref(),
             attachments: basis.attachments,
             quote_url: quote_url.as_deref(),
             in_reply_to: in_reply_to.as_deref(),
@@ -323,6 +332,36 @@ pub async fn build_local_note(
         mention_uris,
         has_counterpart,
     }))
+}
+
+async fn fetch_past_versions(
+    db: &PgPool,
+    ap_client: &ApClient,
+    local_domain: &str,
+    post_id: i64,
+    suffix: &str,
+) -> Result<PastVersions, ApError> {
+    let versions = crate::repository::post_edit::past_versions(db, post_id)
+        .await
+        .map_err(|e| ApError::Other(format!("編集履歴取得エラー: {}", e)))?;
+    let mut past = PastVersions::default();
+    for version in versions.into_iter().rev() {
+        let (body, _) = crate::mention::convert_mentions_for_ap(
+            &format!("{}{suffix}", version.body),
+            local_domain,
+            db,
+            &ap_client.http,
+        )
+        .await;
+        past.history.push(crate::seiran_post::SeiranPostVersion {
+            body,
+            written_at: version.written_at,
+        });
+        if let Some(serde_json::Value::Object(emojis)) = version.emoji_map {
+            past.emojis.extend(emojis);
+        }
+    }
+    Ok(past)
 }
 
 /// `build_local_note`の Note を包む Create アクティビティ（配送と outbox で同じ形）。

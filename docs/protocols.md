@@ -81,7 +81,7 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
 | `Move` | 下記「アカウント引っ越し（Move）の受信」 |
 
 ### 投稿の編集の受信
-リモートの投稿の編集を反映し、編集前の内容を `post_versions` に残す（`repository::post_edit::apply_post_edit`、AP・ATP 共通）。対象行をロックし、`posts.edited_at` より新しい編集だけを反映するので、前後して届いた古い編集が新しい内容を上書きしない。表示内容が変わらない編集（両プロトコルから同じ編集が届いた場合など）は版を増やさない。反映したら `noteEdited`（8節）を送る。自分の投稿の編集（送信）には対応していない。
+リモートの投稿の編集を反映し、編集前の内容を `post_versions` に残す（`repository::post_edit::apply_post_edit`、AP・ATP 共通）。対象行をロックし、`posts.edited_at` より新しい編集だけを反映するので、前後して届いた古い編集が新しい内容を上書きしない。表示内容が変わらない編集（両プロトコルから同じ編集が届いた場合など）は版を増やさない。反映したら `noteEdited`（8節）を送る。自分の投稿の編集は、下記「自分の投稿の編集」。
 
 - **AP（`Update`）**: `object.updated` が、こちらの持つ版（未編集なら投稿日時）より新しいものだけを編集とみなす（票数の更新は、最後に編集したときの `updated` をそのまま載せてくるか、載せない）。送信側の時計が進んでいると以後の編集を取りこぼすので、`updated` は現在時刻で頭打ちにする。本文・絵文字・引用元の解決は新規受信と同じ `resolve_note_content` を通す。本文・CW・添付・アンケート・引用を差し替え、公開範囲・返信先・宛先は変えない。選択肢が変わったら、票の対応が失われるのでこのサーバーで記録した票も消す。本文が変わったら URL カードを作り直す。凍結中のアクターの編集は反映しない。新しくメンションされた人への通知はしない。
 - **ATP（Jetstream の `update`）**: PDS は投稿レコードの更新を何でも受理するが、Bluesky の AppView は、投稿から5分以内・1回だけ・本文と言語と facet の位置と alt の変更と閲覧注意ラベルの追加だけ、という条件を満たす編集しか採用しない。条件をこちらに複製すると本家の変更でずれるので、`Job::BskyPostEditApply` が AppView に問い合わせ、`PostView.editedAt` の付いた版だけを反映する（インデックスの遅れはリトライで待ち、現れなければ却下とみなす）。`at_cid` も新しい版へ進める（進めないと、以後こちらから付ける引用・返信・いいねが編集前の版を指す）。
@@ -93,6 +93,15 @@ AP には embed 概念が無いため、`save_ap_note_core` が本文（Markdown
   - 変えるのは本文・絵文字と過去の版だけ（seiran の編集で変わるのは本文だけ）。過去の版は `history` で丸ごと置き換えるので、AP と ATP のどちらが先に届いても、両方届いても同じ結果になる。
   - AppView から初めて取り込む投稿が編集済みなら、編集前の内容（レコードの `seiranPost`）で保存してから同じジョブを積む。AP で初めて取り込む投稿が編集済みなら、過去の版も保存する。
 - **履歴**: `GET /api/notes/:id/versions`（新しい順、公開範囲は投稿と同じ）と Mastodon 互換の `GET /api/v1/statuses/:id/history`（古い順）。引用元は版ごとに残し、閲覧者に見えるものだけを埋め込む（引用カードの中身は引用元の現在の内容）。URL カードは過去の版に残さない。
+
+### 自分の投稿の編集
+`PATCH /api/notes/:id`（`handlers::notes::edit`）。Bluesky の AppView が採用する編集の条件に合わせ、Fedi だけに流す投稿も含めてすべての投稿で「投稿から5分以内・1回だけ・本文だけ」とする。リンク・メンション・ハッシュタグの追加・削除・変更・並べ替えはできない（`post_edit_text::has_same_elements`）。DM とリポストは編集できない。編集画面は、表示用に書き換える前の本文を `GET /api/notes/:id/edit` で取る。
+
+- **保存とコミット**: `posts`・`post_versions` への反映と ATP の `update` のコミットは1つのトランザクションで行う（`AtpCommitService::commit_post_edit`）。編集は1回しかできないので、片方だけが残ると食い違いを直せない。Bluesky へ流す投稿のコミットがまだ済んでいない間（動画の変換待ち・DID 転入の有効化前）は `EDIT_BSKY_COMMIT_PENDING` で断る。
+- **ATP のレコード**: 投稿時のレコードの `text` と facet の位置だけを書き換える（`post_edit_text::edited_record`）。facet の中身・並び順や `seiranPost` が変わると AppView が編集ごと却下し、却下された版がリポジトリに残ってしまう。メンションは解決し直さない（解決の成否が投稿時と違うだけで facet が変わるため）。
+- **CW 付きの投稿**: Bluesky の `text` は警告文なので、本文を編集しても変わらない。レコードが同一だと CID が変わらず `update` も流れないため、警告文の末尾に U+200B を足して、他 seiran に編集を知らせる。
+- **AP**: `updated` を付けた Note を `Update(Note)` で、投稿時と同じ宛先へ配送する（`ApDeliveryKind::NoteEdit`）。`seiranPost.history` に編集前の本文を入れる。
+- **外部の ATP クライアント**: 既存の投稿への `putRecord`/`applyWrites#update` も同じ条件の編集として扱う。本文・facet 以外が違えば `EDIT_TEXT_ONLY` で断る。言語と `seiranPost` の違いは無視して手元の値を使う（クライアントが知らない拡張フィールドを落とすことがあるため）。CW 付きの投稿は、レコードから本文が分からないので編集できない。
 
 ### フォロー承認制（`actors.is_locked`）
 Mastodon/Misskey 準拠の `manuallyApprovesFollowers`。Actor 文書に同名フィールドで出す。投稿の公開範囲には影響せず、フォローの成立に本人の承認を要求するだけ。
@@ -353,7 +362,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
   - `facets` は `atp::facets::apply_bsky_facets` で解析する（`#link` は本文の Markdown リンクへ、`#mention` は `mention_facets` へ）。
   - `embed` の blob は `resolve_blob_media_id` が CID の multihash から `sha256` を求めて `media_files` と突き合わせる。見つからない blob（他 PDS 由来等）はその添付だけ欠落させる。
   - 引用（`embed.record`/`recordWithMedia`）と `reply.parent.uri` はローカルDBの投稿に解決する（未取得なら通常投稿として保存）。ブロック関係にある相手への引用・返信は拒否する。
-  - `putRecord`/`applyWrites#update` も新規作成だけに対応する。既存の投稿の rkey を指定した更新（Bluesky の投稿編集）は、何も保存せずに `POST_ALREADY_EXISTS`（409）で断る。
+  - 既存の投稿の rkey を指定した `putRecord`/`applyWrites#update`（Bluesky の投稿編集）は、投稿の編集として扱う（1節「自分の投稿の編集」）。`createRecord` では `POST_ALREADY_EXISTS`（409）で断る。
 - `deleteRecord`/`applyWrites#delete` の `app.bsky.feed.post` は `post_from_record::delete_post_by_rkey` が `DELETE /api/notes/:id` と同じ処理をする（本人以外は `NOT_YOUR_POST`、論理削除、Fedi 配送済みなら `DeleteNote`、最後に ATP から削除）。
 - その他のコレクションは `commit_generic_record`/`delete_atp_record_generic` が汎用に扱う（`json_to_ipld` で DAG-CBOR 化。blob 参照は `collect_blob_cids` が再帰的に集めて `subscribeRepos` の `blobs` に載せる）。
 - `applyWrites` は要素ごとに別 commit で順に処理する（仕様と異なる簡易実装。途中で失敗すると前の要素はコミット済みのまま残る）。
@@ -864,7 +873,7 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **ストリーミング（`GET /api/v1/streaming`、WebSocket）**: トークンはクエリ `access_token`・`Authorization`・`Sec-WebSocket-Protocol`（その場合は同じ値をプロトコルとして応答する）の順に探す。ストリームは `stream` クエリか `{"type":"subscribe"|"unsubscribe","stream":...,"tag":...,"list":...}` で指定し、`user`（ホーム＋通知）・`user:notification`・`public`/`public:remote`（グローバル）・`public:local`・`hashtag`（`tag`）・`list`（`list`、所有者か公開リストのみ）に対応する。配信元は SPA と同じ `StreamHub` で、タイムライン新着はチャンネル方式の `ChannelScope::matches` で当てはめ、投稿 ID から閲覧者視点の `Status` を組み直して `{"stream":[...],"event":"update","payload":"<Status の JSON 文字列>"}` で送る（見えない投稿は `find_status` が弾く）。通知は、`StreamHub` の配信が通知 ID を持たず通知の INSERT より先に届く経路もあるため、自分宛てのイベントを合図に0.8秒待ってから通知テーブルの新着を読み `notification` で送る（接続時点の最新を基準にし、合図を取りこぼした分は30秒ごとの確認で拾う）。`user` には Fedibird 互換の `emoji_reaction`（payload は `status_id`・`name`・`count`・`account_ids` と、カスタム絵文字なら `url`・`static_url`・`domain`）も送る。元は自分宛ての `noteUpdated`（配信先は投稿者とそのフォロワー、DM は当事者。Mastodon のストリーミングにはノート単位の購読が無いので、ノート購読方式の分は届かない）で、いま付いている絵文字（`❤️` を除き `name` でまとめる）すべてと、切り替え・取り消しで消えた絵文字（`noteUpdated` の `reactorPreviousEmoji`、件数0）を送る。`account_ids` は受け手本人が付けていればその ID だけ（クライアントは自分が付けたかをこれで決める。seiran の集計は付けた人を持たない）。インスタンス情報の `urls.streaming_api`（v1）・`configuration.urls.streaming`（v2）は `wss://{local_domain}`。nginx は `/api/v1/streaming` に Upgrade ヘッダーを通す。
 
-**既知の非互換**: 投稿の編集（`PUT /api/v1/statuses/:id`）は対応しない（リモートで行われた編集の `edited_at` と `GET /api/v1/statuses/:id/history` は返す）。ストリーミングは削除（`delete`）・DM（`direct`）・編集のイベントを送らず、SSE 版（`/api/v1/streaming/user` 等）は無い。
+**既知の非互換**: 投稿の編集（`PUT /api/v1/statuses/:id`）は対応しない（編集された投稿の `edited_at` と `GET /api/v1/statuses/:id/history` は返す）。ストリーミングは削除（`delete`）・DM（`direct`）・編集のイベントを送らず、SSE 版（`/api/v1/streaming/user` 等）は無い。
 
 ## 8. 通知・リアルタイム配信
 

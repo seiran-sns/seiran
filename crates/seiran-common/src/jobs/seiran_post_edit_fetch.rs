@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::jobs::inbound_activity_process::deny::passive_reference_allowed;
 use crate::jobs::inbound_activity_process::reference::system_signing_key;
 use crate::jobs::inbound_activity_process::update::apply_seiran_note_edit;
-use crate::queue::worker::JobContext;
+use crate::queue::worker::{InboxContext, JobContext};
 use crate::repository::bsky_ingest;
 use crate::seiran_post::SeiranPost;
 
@@ -24,14 +24,30 @@ pub async fn handle(at_uri: String, ctx: Arc<JobContext>) -> Result<(), String> 
     else {
         return Ok(());
     };
-    if !passive_reference_allowed(&origin.ap_uri, inbox).await? {
-        return Ok(());
+    match fetch_edited_note(&ctx, inbox, &origin.ap_uri, &at_uri).await? {
+        Some((note, seiran_post)) => {
+            apply_seiran_note_edit(&note, &seiran_post, origin.post_id, inbox).await
+        }
+        None => Ok(()),
+    }
+}
+
+/// 他 seiran の投稿`at_uri`の、編集後の Note と`seiranPost`を元サーバーから取る。消失・受信拒否・
+/// 相互に対応していない場合は`None`。取得の失敗と、まだ編集が現れていない場合は`Err`。
+pub(crate) async fn fetch_edited_note(
+    ctx: &JobContext,
+    inbox: &InboxContext,
+    ap_uri: &str,
+    at_uri: &str,
+) -> Result<Option<(serde_json::Value, SeiranPost)>, String> {
+    if !passive_reference_allowed(ap_uri, inbox).await? {
+        return Ok(None);
     }
 
     let signing_key = system_signing_key(inbox);
     let note = match ctx
         .ap_client
-        .fetch_object(&origin.ap_uri, (&signing_key.0, &signing_key.1))
+        .fetch_object(ap_uri, (&signing_key.0, &signing_key.1))
         .await
     {
         Ok(note) => note,
@@ -39,21 +55,20 @@ pub async fn handle(at_uri: String, ctx: Arc<JobContext>) -> Result<(), String> 
             tracing::info!(
                 "[SeiranPostEditFetch] 元投稿が消失（諦めます） at_uri={at_uri}: {detail}"
             );
-            return Ok(());
+            return Ok(None);
         }
         Err(e) => return Err(format!("元投稿の取得失敗: {e}")),
     };
-    let Some(seiran_post) = verified_seiran_post(&note, &origin.ap_uri, &at_uri) else {
+    let Some(seiran_post) = verified_seiran_post(&note, ap_uri, at_uri) else {
         tracing::warn!(
-            "[SeiranPostEditFetch] 元投稿と相互に対応していないため無視: at_uri={at_uri} ap_uri={}",
-            origin.ap_uri
+            "[SeiranPostEditFetch] 元投稿と相互に対応していないため無視: at_uri={at_uri} ap_uri={ap_uri}"
         );
-        return Ok(());
+        return Ok(None);
     };
     if note["updated"].as_str().is_none() {
         return Err(format!("元投稿にまだ編集が現れていません: {at_uri}"));
     }
-    apply_seiran_note_edit(&note, &seiran_post, origin.post_id, inbox).await
+    Ok(Some((note, seiran_post)))
 }
 
 /// `note`が`ap_uri`の Note で、`at_uri`の投稿（とその投稿者の DID）を自分の相手と申告していれば、

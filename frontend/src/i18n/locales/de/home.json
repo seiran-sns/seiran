@@ -61,6 +61,13 @@
     "showContent": "Zeigen",
     "hideContent": "Verstecken",
     "showAllContent": "Alles anzeigen",
+    "editButton": "Bearbeiten",
+    "editModal": {
+      "title": "Beitrag bearbeiten",
+      "guide": "Ein Beitrag kann nur einmal, innerhalb von 5 Minuten nach dem Veröffentlichen, und nur im Text bearbeitet werden. Links, Erwähnungen und Hashtags können nicht geändert werden.",
+      "textOnly": "Nur der Text des Beitrags kann bearbeitet werden.",
+      "saveButton": "Speichern"
+    },
     "edited": "Bearbeitet",
     "editedAt": "Bearbeitet ({{date}})",
     "editHistoryTitle": "Bearbeitungsverlauf",

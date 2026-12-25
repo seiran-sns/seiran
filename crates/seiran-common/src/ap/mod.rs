@@ -13,9 +13,10 @@ pub use collection::fetch_ap_collection_uris;
 pub use deliver::{
     deliver_ap_announce, deliver_ap_poll_vote, deliver_ap_reaction, deliver_ap_undo_reaction,
     deliver_delete_actor, deliver_delete_note, deliver_direct_message_to_ap,
-    deliver_follow_response, deliver_post_to_ap_followers, deliver_seiranpost_update,
-    deliver_undo_announce, deliver_update_actor, enqueue_follow_response, plain_to_html,
-    plain_to_html_with_mentions, FollowResponse, FollowResponseKind,
+    deliver_follow_response, deliver_note_edit, deliver_post_to_ap_followers,
+    deliver_seiranpost_update, deliver_undo_announce, deliver_update_actor,
+    enqueue_follow_response, plain_to_html, plain_to_html_with_mentions, FollowResponse,
+    FollowResponseKind,
 };
 pub use outbox::{fetch_ap_featured, fetch_ap_history_raw};
 pub use webfinger::{WebFingerLink, WebFingerResponse};

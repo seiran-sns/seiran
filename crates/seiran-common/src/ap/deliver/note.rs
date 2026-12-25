@@ -14,6 +14,25 @@ pub async fn deliver_post_to_ap_followers(
     sender: &ApSender<'_>,
     post_id: i64,
 ) -> Result<(), ApError> {
+    deliver_note(sender, post_id, NoteEvent::Created).await
+}
+
+/// 投稿の編集（`Update(Note)`）を、投稿したときと同じ宛先へ配送する。
+pub async fn deliver_note_edit(sender: &ApSender<'_>, post_id: i64) -> Result<(), ApError> {
+    deliver_note(sender, post_id, NoteEvent::Edited).await
+}
+
+#[derive(Clone, Copy, Debug)]
+enum NoteEvent {
+    Created,
+    Edited,
+}
+
+async fn deliver_note(
+    sender: &ApSender<'_>,
+    post_id: i64,
+    event: NoteEvent,
+) -> Result<(), ApError> {
     let ApSender {
         ap_client,
         db,
@@ -23,7 +42,7 @@ pub async fn deliver_post_to_ap_followers(
     } = *sender;
     let Some(note) = build_local_note(ap_client, db, local_domain, post_id, actor_id).await? else {
         tracing::warn!(
-            "[deliver_post_to_ap_followers] Note として配送できない投稿のためスキップ（post_id={}）",
+            "[deliver_note] Note として配送できない投稿のためスキップ（post_id={}）",
             post_id
         );
         return Ok(());
@@ -32,7 +51,10 @@ pub async fn deliver_post_to_ap_followers(
     // DM（direct）はこの関数（フォロワー全体へのファンアウト）では扱わない。
     // `deliver_direct_message_to_ap` を使うこと（呼び出し元の実装ミスに対する最終ガード）。
     if note.visibility == "direct" {
-        tracing::warn!("[deliver_post_to_ap_followers] visibility=direct のポストが渡されたためスキップ（post_id={}）", post_id);
+        tracing::warn!(
+            "[deliver_note] visibility=direct のポストが渡されたためスキップ（post_id={}）",
+            post_id
+        );
         return Ok(());
     }
 
@@ -78,7 +100,12 @@ pub async fn deliver_post_to_ap_followers(
     }
 
     let addr = local_actor_address(local_domain, &note.username);
-    let activity = build_create_note_activity(&addr, local_domain, post_id, &note.object);
+    let activity = match event {
+        NoteEvent::Created => {
+            build_create_note_activity(&addr, local_domain, post_id, &note.object)
+        }
+        NoteEvent::Edited => build_edit_note_activity(&addr, local_domain, post_id, &note.object),
+    };
 
     fan_out_activity(
         ap_client,
@@ -87,8 +114,8 @@ pub async fn deliver_post_to_ap_followers(
         &addr.key_id,
         ap_private_key_pem,
         &format!(
-            "Create(Note) post_id={} username={}",
-            post_id, note.username
+            "Note {:?} post_id={} username={}",
+            event, post_id, note.username
         ),
     )
     .await
