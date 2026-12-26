@@ -142,7 +142,10 @@
       "confirmReplyButton": "Répondre quand même",
       "confirmReactButton": "Réagir quand même",
       "viewOriginalButton": "Voir le post original"
-    }
+    },
+    "copyPermalink": "Copier le lien",
+    "permalinkCopied": "Lien copié",
+    "permalinkCopyFailed": "Impossible de copier le lien"
   },
   "noteList": {
     "emptyDefault": "Aucun message.",

@@ -142,7 +142,10 @@
       "confirmReplyButton": "Trotzdem antworten",
       "confirmReactButton": "Trotzdem reagieren",
       "viewOriginalButton": "Original-Beitrag ansehen"
-    }
+    },
+    "copyPermalink": "Link kopieren",
+    "permalinkCopied": "Link kopiert",
+    "permalinkCopyFailed": "Link konnte nicht kopiert werden"
   },
   "noteList": {
     "emptyDefault": "Keine Beiträge.",

@@ -10,7 +10,6 @@ interface ProfileFeedListProps {
   items: ProfileFeedItem[];
   loading?: boolean;
   emptyMessage?: string;
-  linkToDetail?: boolean;
   onLoadMore?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -25,7 +24,6 @@ export default function ProfileFeedList({
   items,
   loading,
   emptyMessage,
-  linkToDetail = true,
   onLoadMore,
   hasMore,
   loadingMore,
@@ -41,7 +39,7 @@ export default function ProfileFeedList({
       {items.map((item) =>
         item.kind === "note" ? (
           <div key={`note:${item.note.id}`}>
-            <NoteCard note={item.note} linkToDetail={linkToDetail} />
+            <NoteCard note={item.note} />
           </div>
         ) : (
           <div key={`reaction:${item.event.id}`}>

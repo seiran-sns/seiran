@@ -142,7 +142,10 @@
       "confirmReplyButton": "仍然回复",
       "confirmReactButton": "仍然表态",
       "viewOriginalButton": "查看原始帖子"
-    }
+    },
+    "copyPermalink": "复制链接",
+    "permalinkCopied": "已复制链接",
+    "permalinkCopyFailed": "无法复制链接"
   },
   "noteList": {
     "emptyDefault": "没有帖子。",

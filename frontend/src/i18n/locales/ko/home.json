@@ -142,7 +142,10 @@
       "confirmReplyButton": "그대로 답글 남기기",
       "confirmReactButton": "그대로 리액션하기",
       "viewOriginalButton": "원본 게시물 보기"
-    }
+    },
+    "copyPermalink": "링크 복사",
+    "permalinkCopied": "링크를 복사했습니다",
+    "permalinkCopyFailed": "링크를 복사하지 못했습니다"
   },
   "noteList": {
     "emptyDefault": "게시물이 없습니다.",
