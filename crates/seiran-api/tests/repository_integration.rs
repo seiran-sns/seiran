@@ -1369,6 +1369,19 @@ async fn remote_emoji_lists_page_without_gaps() {
     assert!(all.iter().all(|r| r.shortcode != decoy));
     let expected: Vec<i64> = all.iter().map(|r| r.id).collect();
 
+    // 空白（全角スペースを含む）区切りの単語は AND。単語ごとに shortcode・タグのどちらに
+    // 一致してもよい。
+    for (query, want) in [
+        (format!("one {keyword}"), vec![format!("one{keyword}")]),
+        (format!("{keyword}　TWO"), vec![format!("two{keyword}")]),
+        (format!("tagged {keyword}"), vec!["tagged".to_owned()]),
+        (format!("one two {keyword}"), vec![]),
+    ] {
+        let rows = repo.list_recent(Some(&query), None, 100).await.unwrap();
+        let found: Vec<_> = rows.into_iter().map(|r| r.shortcode).collect();
+        assert_eq!(found, want, "query={query}");
+    }
+
     let mut paged = Vec::new();
     let mut until = None;
     loop {

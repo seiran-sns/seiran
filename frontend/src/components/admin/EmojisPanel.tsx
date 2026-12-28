@@ -159,9 +159,10 @@ export default function EmojisPanel() {
   }, [tab, appliedKeyword, setRemoteEmojis, setRemoteHasMore]);
 
   const filteredEmojis = emojis.filter((em) => {
-    const kw = keyword.trim().toLowerCase();
-    if (!kw) return true;
-    return em.shortcode.toLowerCase().includes(kw) || em.tags.some((tag) => tag.toLowerCase().includes(kw));
+    // `\s` は全角スペースも含む。空白区切りの単語すべてに一致するものだけ残す。
+    const words = keyword.toLowerCase().split(/\s+/).filter(Boolean);
+    const targets = [em.shortcode, ...em.tags].map((s) => s.toLowerCase());
+    return words.every((word) => targets.some((s) => s.includes(word)));
   });
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {

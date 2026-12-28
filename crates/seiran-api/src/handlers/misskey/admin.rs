@@ -85,15 +85,14 @@ fn emoji_detailed(
     })
 }
 
+/// 空白区切りの単語すべてが、それぞれ名前かエイリアスのどれかに部分一致するか。
 fn matches_query(query: &Option<String>, name: &str, aliases: &[String]) -> bool {
-    match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-        None => true,
-        Some(q) => {
-            let q = q.to_lowercase();
-            name.to_lowercase().contains(&q)
-                || aliases.iter().any(|a| a.to_lowercase().contains(&q))
-        }
-    }
+    let query = query.as_deref().unwrap_or_default().to_lowercase();
+    let name = name.to_lowercase();
+    let aliases: Vec<String> = aliases.iter().map(|a| a.to_lowercase()).collect();
+    query
+        .split_whitespace()
+        .all(|word| name.contains(word) || aliases.iter().any(|a| a.contains(word)))
 }
 
 // ─── admin/show-users ────────────────────────────────────────────────────────

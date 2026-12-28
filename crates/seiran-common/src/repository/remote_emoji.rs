@@ -25,7 +25,7 @@ pub struct RemoteEmojiRow {
 /// [`RemoteEmojiRepository::list_by_id`] の条件（Misskey の `sinceId`/`untilId`/`limit` 規約）。
 #[derive(Debug, Clone, Default)]
 pub struct RemoteEmojiIdPage<'a> {
-    /// `shortcode`・タグの部分一致。
+    /// `shortcode`・タグの部分一致（空白区切りの単語は AND）。
     pub keyword: Option<&'a str>,
     /// ドメインの完全一致（大文字小文字は区別しない）。
     pub host: Option<&'a str>,
@@ -34,15 +34,20 @@ pub struct RemoteEmojiIdPage<'a> {
     pub limit: i64,
 }
 
-/// `keyword` を部分一致の `ILIKE` パターンにする。shortcode には `_` が多いので、
+/// `keyword` を空白（全角スペースを含む）で単語に分け、それぞれを部分一致の `ILIKE` パターンに
+/// する。すべての単語に一致する行だけを返すために使い、空配列なら絞り込まない。shortcode には `_` が多いので、
 /// ワイルドカードとして働かないようエスケープする。
-fn contains_pattern(keyword: Option<&str>) -> Option<String> {
-    keyword.map(|k| format!("%{}%", escape_like(k)))
+fn word_patterns(keyword: Option<&str>) -> Vec<String> {
+    keyword
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|word| format!("%{}%", escape_like(word)))
+        .collect()
 }
 
 #[async_trait]
 pub trait RemoteEmojiRepository: Send + Sync {
-    /// `shortcode`・タグの部分一致で絞り込み（`None` なら絞らない）、直近に見つかったもの順
+    /// `shortcode`・タグの部分一致（空白区切りの単語は AND）で絞り込み（`None` なら絞らない）、直近に見つかったもの順
     /// （`last_seen_at`・`id` 降順）に最大 `limit` 件返す。`until` は前ページ末尾の
     /// `(last_seen_at, id)`。カタログは数万件になるので全件は返さない。
     async fn list_recent(
@@ -102,14 +107,16 @@ impl RemoteEmojiRepository for PgRemoteEmojiRepository {
         sqlx::query_as::<_, RemoteEmojiRow>(
             "SELECT id, shortcode, domain, image_url, tags, license, first_seen_at, last_seen_at
              FROM remote_emojis
-             WHERE ($1::text IS NULL
-                    OR shortcode ILIKE $1
-                    OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE $1))
+             WHERE NOT EXISTS (
+                       SELECT 1 FROM unnest($1::text[]) AS word(pattern)
+                       WHERE NOT (shortcode ILIKE word.pattern
+                                  OR EXISTS (SELECT 1 FROM unnest(tags) AS tag
+                                             WHERE tag ILIKE word.pattern)))
                AND ($2::timestamptz IS NULL OR (last_seen_at, id) < ($2, $3::bigint))
              ORDER BY last_seen_at DESC, id DESC
              LIMIT $4",
         )
-        .bind(contains_pattern(keyword))
+        .bind(word_patterns(keyword))
         .bind(until.map(|(at, _)| at))
         .bind(until.map(|(_, id)| id))
         .bind(limit)
@@ -125,16 +132,18 @@ impl RemoteEmojiRepository for PgRemoteEmojiRepository {
         sqlx::query_as::<_, RemoteEmojiRow>(
             "SELECT id, shortcode, domain, image_url, tags, license, first_seen_at, last_seen_at
              FROM remote_emojis
-             WHERE ($1::text IS NULL
-                    OR shortcode ILIKE $1
-                    OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE $1))
+             WHERE NOT EXISTS (
+                       SELECT 1 FROM unnest($1::text[]) AS word(pattern)
+                       WHERE NOT (shortcode ILIKE word.pattern
+                                  OR EXISTS (SELECT 1 FROM unnest(tags) AS tag
+                                             WHERE tag ILIKE word.pattern)))
                AND ($2::text IS NULL OR LOWER(domain) = LOWER($2))
                AND id > COALESCE($3::bigint, 0)
                AND id < COALESCE($4::bigint, 9223372036854775807)
              ORDER BY CASE WHEN $5 THEN id END ASC, id DESC
              LIMIT $6",
         )
-        .bind(contains_pattern(page.keyword))
+        .bind(word_patterns(page.keyword))
         .bind(page.host)
         .bind(page.since_id)
         .bind(page.until_id)
