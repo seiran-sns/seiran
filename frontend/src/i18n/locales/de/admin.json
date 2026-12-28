@@ -33,7 +33,6 @@
     "localTab": "Lokal",
     "remoteTab": "Fernbedienung",
     "searchPlaceholder": "Suche nach Shortcode oder Tag",
-    "remoteSearchPlaceholder": "Suche nach Shortcode oder Domain",
     "remoteEmptyMessage": "Es wurden noch keine Remote-Emojis erkannt.",
     "remoteLoadError": "Remote-Emojis konnten nicht geladen werden.",
     "remoteImportButton": "Import",

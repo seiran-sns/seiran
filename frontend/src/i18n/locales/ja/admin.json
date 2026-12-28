@@ -50,7 +50,6 @@
     "localTab": "ローカル",
     "remoteTab": "リモート",
     "searchPlaceholder": "ショートコード・タグで検索",
-    "remoteSearchPlaceholder": "ショートコード・ドメインで検索",
     "remoteEmptyMessage": "現時点で認識できているリモート絵文字がありません。",
     "remoteLoadError": "リモート絵文字の取得に失敗しました。",
     "remoteImportButton": "インポート",

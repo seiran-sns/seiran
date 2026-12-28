@@ -33,7 +33,6 @@
     "localTab": "Local",
     "remoteTab": "Remoto",
     "searchPlaceholder": "Buscar por código corto o etiqueta",
-    "remoteSearchPlaceholder": "Buscar por shortcode o dominio",
     "remoteEmptyMessage": "Aún no se reconocen emojis remotos.",
     "remoteLoadError": "No se pudieron cargar emojis remotos.",
     "remoteImportButton": "Importar",

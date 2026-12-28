@@ -33,7 +33,6 @@
     "localTab": "현지의",
     "remoteTab": "원격",
     "searchPlaceholder": "단축 코드 또는 태그로 검색",
-    "remoteSearchPlaceholder": "단축 코드 또는 도메인으로 검색",
     "remoteEmptyMessage": "아직 인식된 원격 이모티콘이 없습니다.",
     "remoteLoadError": "원격 이모티콘을 로드하지 못했습니다.",
     "remoteImportButton": "수입",

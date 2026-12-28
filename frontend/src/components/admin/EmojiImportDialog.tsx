@@ -12,6 +12,7 @@ interface EmojiImportDialogProps {
   imageUrl: string;
   /** 取り込み元の表示用ラベル（管理画面ではドメイン、NoteCard上では投稿へのリンク等）。 */
   sourceLabel?: string;
+  initialTags?: string[];
   initialLicense?: string | null;
   onImported: (emoji: CustomEmoji) => void;
 }
@@ -28,19 +29,20 @@ export default function EmojiImportDialog({
   shortcode,
   imageUrl,
   sourceLabel,
+  initialTags,
   initialLicense,
   onImported,
 }: EmojiImportDialogProps) {
   const { t } = useTranslation();
   const [category, setCategory] = useState("");
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState(initialTags?.join(" ") ?? "");
   const [license, setLicense] = useState(initialLicense ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   function reset() {
     setCategory("");
-    setTags("");
+    setTags(initialTags?.join(" ") ?? "");
     setLicense(initialLicense ?? "");
     setError("");
   }

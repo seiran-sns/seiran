@@ -33,7 +33,6 @@
     "localTab": "本地",
     "remoteTab": "远程",
     "searchPlaceholder": "通过短代码或标签搜索",
-    "remoteSearchPlaceholder": "按简码或域名搜索",
     "remoteEmptyMessage": "尚未识别远程表情符号。",
     "remoteLoadError": "无法加载远程表情符号。",
     "remoteImportButton": "导入",

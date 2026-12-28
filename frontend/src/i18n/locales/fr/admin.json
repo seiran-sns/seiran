@@ -33,7 +33,6 @@
     "localTab": "Locale",
     "remoteTab": "Télécommande",
     "searchPlaceholder": "Rechercher par shortcode ou tag",
-    "remoteSearchPlaceholder": "Rechercher par shortcode ou domaine",
     "remoteEmptyMessage": "Aucun emoji à distance n'est encore reconnu.",
     "remoteLoadError": "Échec du chargement des emojis distants.",
     "remoteImportButton": "Importer",

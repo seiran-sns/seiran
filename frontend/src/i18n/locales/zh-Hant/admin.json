@@ -33,7 +33,6 @@
     "localTab": "本地",
     "remoteTab": "遠端",
     "searchPlaceholder": "以簡碼或標籤搜尋",
-    "remoteSearchPlaceholder": "以簡碼或網域搜尋",
     "remoteEmptyMessage": "尚未辨識到遠端表情符號。",
     "remoteLoadError": "無法載入遠端表情符號。",
     "remoteImportButton": "匯入",

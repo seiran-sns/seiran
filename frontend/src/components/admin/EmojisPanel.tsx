@@ -541,7 +541,7 @@ export default function EmojisPanel() {
             style={{ marginBottom: 12, width: "100%" }}
             value={remoteKeyword}
             onChange={(e) => setRemoteKeyword(e.target.value)}
-            placeholder={t("admin:emojisPanel.remoteSearchPlaceholder")}
+            placeholder={t("admin:emojisPanel.searchPlaceholder")}
           />
           <div className={styles.card}>
             {remoteLoading ? (
@@ -585,6 +585,7 @@ export default function EmojisPanel() {
           shortcode={importTarget.shortcode}
           imageUrl={importTarget.imageUrl}
           sourceLabel={importTarget.domain}
+          initialTags={importTarget.tags}
           initialLicense={importTarget.license}
           onImported={() => {
             if (tab === "local") load();
