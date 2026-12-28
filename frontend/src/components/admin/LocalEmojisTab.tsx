@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, CustomEmoji, getErrorMessage } from "../../api/client";
 import { useSetAdminRightPane } from "../../contexts/AdminRightPaneContext";
 import { useToast } from "../../contexts/ToastContext";
+import { useDragEdgeScroll } from "../../hooks/useDragEdgeScroll";
 import { emojiAspectSpan } from "../../lib/emojiAspect";
 import { isEditConflict } from "../../lib/editDiff";
 import { ActionsMenuPopoverList } from "../common/ActionsMenu";
@@ -97,6 +98,8 @@ export default function LocalEmojisTab({ emojis, setEmojis, reload, active }: Lo
   const viewportRef = useRef<Element>(null);
   const shownIdRef = useRef<string | null>(null);
   const { handleBodyKeyDown, handleSearchKeyDown } = useEmojiGridKeys(bodyRef, searchRef);
+
+  useDragEdgeScroll(dragging !== null);
 
   const showDetail = useCallback(
     (emoji: CustomEmoji | undefined) => {
