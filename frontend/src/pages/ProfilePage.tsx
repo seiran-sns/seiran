@@ -313,6 +313,9 @@ export default function ProfilePage() {
           internal
         />
       )}
+      {profile?.is_suspended && (
+        <p className={styles.suspendedBanner}>{t("profile:profilePage.suspendedBanner")}</p>
+      )}
 
       {loading && <p className={panel.message}>{t("common:loading")}</p>}
       {error && <p className={panel.message}>{error}</p>}

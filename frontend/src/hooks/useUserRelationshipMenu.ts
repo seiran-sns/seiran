@@ -4,7 +4,7 @@ import { api, getErrorMessage, ListMembership } from "../api/client";
 import { followTargetOf } from "../api/follows";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
-import { profileQuery } from "../lib/format";
+import { fullAcct, profileQuery } from "../lib/format";
 import { getAdminTopics, isPrivilegedRole } from "../lib/roles";
 import { ActionsMenuItem } from "../components/common/ActionsMenu";
 import {
@@ -51,7 +51,7 @@ export function useUserRelationshipMenu(
   options?: { onChanged?: (patch: Partial<RelationshipSnapshot>) => void },
 ) {
   const { t } = useTranslation();
-  const { showError } = useToast();
+  const { showSuccess, showError } = useToast();
 
   const key = profileQuery(target.username, target.domain);
   const relationship = useRelationship(key) ?? null;
@@ -183,6 +183,15 @@ export function useUserRelationshipMenu(
     }
   }
 
+  async function copyId() {
+    try {
+      await navigator.clipboard.writeText(fullAcct(target.username, target.domain));
+      showSuccess(t("profile:profilePage.idCopied"));
+    } catch {
+      showError(t("profile:profilePage.idCopyFailed"));
+    }
+  }
+
   // 右クリック/ケバブメニューを開いた時点で呼ぶ想定（`actorId`が無いリモート未登録
   // アクター等はリスト項目自体を出さない）。メニューを開くたびに毎回取得し直すため、
   // NoteCard等の一覧画面でマウント時に全件分のリクエストが飛ぶことはない。
@@ -310,6 +319,12 @@ export function useUserRelationshipMenu(
           disabled: repostMuteActionLoading,
         },
   );
+
+  items.push({
+    key: "copy-id",
+    label: t("profile:profilePage.copyIdButton"),
+    onClick: copyId,
+  });
 
   for (const list of (listMemberships ?? []).slice(0, MAX_LIST_MENU_ITEMS)) {
     items.push({

@@ -132,6 +132,18 @@
     1px 0 1px var(--server-label-halo);
 }
 
+/* `RemoteBanner` と同じ場所・大きさで、警告とわかる配色にする */
+.suspendedBanner {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg));
+  color: var(--danger);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
 .suspendedBadge {
   display: inline-block;
   margin-left: 6px;

@@ -9,6 +9,7 @@ import {
   deliveryBadges,
   formatCount,
   formatDate,
+  fullAcct,
   pollRemainingTime,
   profilePath,
   profileQuery,
@@ -337,5 +338,17 @@ describe("calcLimit", () => {
   });
   it("書記素数が上限内でもバイト数が超えると超過", () => {
     expect(calcLimit("👨‍👩‍👧‍👦".repeat(256), 256, 2560).over).toBe(true);
+  });
+});
+
+describe("fullAcct", () => {
+  it("ローカルユーザーにもドメインを付ける", () => {
+    expect(fullAcct("alice", window.location.hostname)).toBe(`@alice@${window.location.hostname}`);
+    expect(fullAcct("alice")).toBe(`@alice@${window.location.hostname}`);
+  });
+  it("リモートは元のドメイン、Bsky はハンドルだけ", () => {
+    expect(fullAcct("bob", "example.com")).toBe("@bob@example.com");
+    expect(fullAcct("bob.bsky.social", "")).toBe("@bob.bsky.social");
+    expect(fullAcct("bob.bsky.social")).toBe("@bob.bsky.social");
   });
 });

@@ -38,6 +38,15 @@ export function userAcct(username: string, domain?: string | null): string {
   return domain && domain !== window.location.hostname ? `@${username}@${domain}` : `@${username}`;
 }
 
+/** どのサーバーで見ても通じる ID 文字列（ローカルユーザーにもドメインを付ける）。domain が無いものは、
+ * ハンドル自体がドメイン形式の Bsky ユーザーならハンドルだけ、それ以外はローカルユーザーとみなす
+ * （ローカルのユーザー名は `.` を含まない）。空文字列の domain は「ドメイン不明のリモート」なので補わない。 */
+export function fullAcct(username: string, domain?: string | null): string {
+  if (domain) return `@${username}@${domain}`;
+  if (domain === "" || username.includes(".")) return `@${username}`;
+  return `@${username}@${window.location.hostname}`;
+}
+
 /** ノート投稿者の acct 文字列（`userAcct`）。 */
 export function acct(note: Note): string {
   return userAcct(note.user.username, note.user.domain);

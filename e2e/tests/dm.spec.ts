@@ -103,6 +103,7 @@ test("スレッド一覧とメッセージのアイコン・名前からフォ�
   // 一覧: 右クリックでメニュー、クリックでスレッドを開く。
   await name.click({ button: "right" });
   await expect(page.getByRole("button", { name: "ミュート", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "IDをコピー", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await name.click();
   await expect(page).toHaveURL(new RegExp(`/messages/${created.id}$`));
