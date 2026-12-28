@@ -265,6 +265,12 @@ export const admin = {
     params.set("limit", String(opts.limit));
     return request<RemoteEmoji[]>("GET", `/admin/emojis/remote?${params.toString()}`, undefined, signal);
   },
+  /** 投稿・リアクションに表示中の絵文字に対応するカタログの1件。見つからなければ `null`。 */
+  lookupRemoteEmoji(opts: { shortcode: string; imageUrl: string; domain?: string }) {
+    const params = new URLSearchParams({ shortcode: opts.shortcode, image_url: opts.imageUrl });
+    if (opts.domain) params.set("domain", opts.domain);
+    return request<RemoteEmoji | null>("GET", `/admin/emojis/remote/lookup?${params.toString()}`);
+  },
   importRemoteEmoji(body: {
     shortcode: string;
     image_url: string;

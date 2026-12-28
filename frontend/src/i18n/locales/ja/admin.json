@@ -97,6 +97,7 @@
     "deleteConfirm": "絵文字 :{{shortcode}}: を削除しますか？"
   },
   "emojiImportDialog": {
+    "metadataMissing": "取り込み元のタグ・ライセンスを確認できませんでした。取り込み元のサーバーで確認して入力してください。",
     "title": "絵文字をインポート",
     "shortcodeLabel": "ショートコード",
     "sourceLabel": "取り込み元",

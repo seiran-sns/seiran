@@ -3,6 +3,8 @@
 //! ## API
 //! - `GET  /api/admin/emojis/remote?keyword=&until_last_seen_at=&until_id=&limit=` — AP受信で見つけた
 //!   リモート絵文字の一覧（直近に見つかった順。カーソルは前ページ末尾の `lastSeenAt` と `id`）
+//! - `GET  /api/admin/emojis/remote/lookup?shortcode=&image_url=&domain=` — 表示中の絵文字に対応する
+//!   カタログの1件（無ければ `null`）
 //! - `POST /api/admin/emojis/remote/import` — 指定の画像URLを取り込み、ローカルの
 //!   カスタム絵文字として登録する
 
@@ -81,6 +83,26 @@ pub async fn list_remote_emojis(
         .map_err(|e| ApiError::Internal(e.to_string()))?;
 
     Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct LookupRemoteEmojiQuery {
+    pub shortcode: String,
+    pub image_url: String,
+    pub domain: Option<String>,
+}
+
+/// `GET /api/admin/emojis/remote/lookup`
+pub async fn lookup_remote_emoji(
+    State(state): State<AppState>,
+    Query(query): Query<LookupRemoteEmojiQuery>,
+) -> Result<Json<Option<RemoteEmojiResponse>>, ApiError> {
+    let row = state
+        .remote_emojis
+        .find_displayed(&query.shortcode, &query.image_url, query.domain.as_deref())
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(row.map(Into::into)))
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, MouseEvent as ReactMouseEvent, ReactElement, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { api, RemoteEmoji } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { fetchCustomEmojiShortcodes } from "../../lib/customEmojis";
 import { getAdminTopics } from "../../lib/roles";
@@ -10,6 +11,8 @@ import styles from "./EmojiContextMenu.module.css";
 interface EmojiContextMenuProps {
   shortcode: string;
   imageUrl: string;
+  /** 絵文字の提供元サーバー（リアクションの `:shortcode@host:` の host）。分からなければ省略。 */
+  host?: string | null;
   children: ReactElement;
 }
 
@@ -32,11 +35,12 @@ function hostnameOf(url: string): string | undefined {
  * 「リモート」と誤判定されてしまうため、このサーバーに登録済みの shortcode 一覧
  * （`fetchCustomEmojiShortcodes`）に含まれるかどうかで判定する。
  */
-export default function EmojiContextMenu({ shortcode, imageUrl, children }: EmojiContextMenuProps) {
+export default function EmojiContextMenu({ shortcode, imageUrl, host, children }: EmojiContextMenuProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  // インポート画面を開いている間だけ値を持つ。`catalog` が null ならカタログに見つからなかった。
+  const [importing, setImporting] = useState<{ catalog: RemoteEmoji | null } | null>(null);
   const [knownShortcodes, setKnownShortcodes] = useState<Set<string> | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -73,6 +77,15 @@ export default function EmojiContextMenu({ shortcode, imageUrl, children }: Emoj
     setMenuPos({ x: e.clientX, y: e.clientY });
   }
 
+  // 入力欄の初期値にするので、カタログを引き終えてから画面を開く。引けなくても開くが、
+  // ライセンスが空欄である理由を画面に出す（`metadataMissing`）。
+  async function openImportDialog() {
+    const catalog = await api.admin
+      .lookupRemoteEmoji({ shortcode, imageUrl, domain: host ?? undefined })
+      .catch(() => null);
+    setImporting({ catalog });
+  }
+
   return (
     <>
       {cloneElement(children, { onContextMenu: handleContextMenu } as Record<string, unknown>)}
@@ -91,7 +104,7 @@ export default function EmojiContextMenu({ shortcode, imageUrl, children }: Emoj
                 // アンマウントされてダイアログが開く前に消えてしまう。
                 e.stopPropagation();
                 setMenuPos(null);
-                setDialogOpen(true);
+                void openImportDialog();
               }}
             >
               {t("home:emojiContextMenu.importButton")}
@@ -99,14 +112,17 @@ export default function EmojiContextMenu({ shortcode, imageUrl, children }: Emoj
           </div>,
           document.body,
         )}
-      {dialogOpen && (
+      {importing && (
         <EmojiImportDialog
           open
-          onClose={() => setDialogOpen(false)}
+          onClose={() => setImporting(null)}
           shortcode={shortcode}
           imageUrl={imageUrl}
-          sourceLabel={hostnameOf(imageUrl)}
-          onImported={() => setDialogOpen(false)}
+          sourceLabel={importing.catalog?.domain ?? hostnameOf(imageUrl)}
+          initialTags={importing.catalog?.tags}
+          initialLicense={importing.catalog?.license}
+          metadataMissing={!importing.catalog}
+          onImported={() => setImporting(null)}
         />
       )}
     </>

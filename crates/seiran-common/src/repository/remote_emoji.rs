@@ -64,6 +64,16 @@ pub trait RemoteEmojiRepository: Send + Sync {
         page: RemoteEmojiIdPage<'_>,
     ) -> Result<Vec<RemoteEmojiRow>, sqlx::Error>;
 
+    /// 投稿やリアクションに表示中の絵文字に対応するカタログの行を返す。画像 URL の一致を優先し、
+    /// 無ければ `domain` の同名の絵文字（画像が差し替わったもの）を返す。同じ画像が複数の
+    /// ドメインで見つかっているときは、ライセンスの分かっている行を優先する。
+    async fn find_displayed(
+        &self,
+        shortcode: &str,
+        image_url: &str,
+        domain: Option<&str>,
+    ) -> Result<Option<RemoteEmojiRow>, sqlx::Error>;
+
     /// AP受信で見つけたカスタム絵文字を記録する（`shortcode`+`domain` で upsert）。
     /// 既存行があれば `image_url`/`last_seen_at` を更新し、`license` は既知の値を保持する
     /// （AP標準の Emoji タグにライセンス情報は乗らないため通常 `None` のまま）。
@@ -150,6 +160,26 @@ impl RemoteEmojiRepository for PgRemoteEmojiRepository {
         .bind(oldest_first)
         .bind(page.limit)
         .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn find_displayed(
+        &self,
+        shortcode: &str,
+        image_url: &str,
+        domain: Option<&str>,
+    ) -> Result<Option<RemoteEmojiRow>, sqlx::Error> {
+        sqlx::query_as::<_, RemoteEmojiRow>(
+            "SELECT id, shortcode, domain, image_url, tags, license, first_seen_at, last_seen_at
+             FROM remote_emojis
+             WHERE shortcode = $1 AND (image_url = $2 OR domain = $3)
+             ORDER BY image_url = $2 DESC, license IS NOT NULL DESC, last_seen_at DESC
+             LIMIT 1",
+        )
+        .bind(shortcode)
+        .bind(image_url)
+        .bind(domain)
+        .fetch_optional(&self.pool)
         .await
     }
 

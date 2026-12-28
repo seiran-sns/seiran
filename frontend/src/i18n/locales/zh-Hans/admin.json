@@ -80,6 +80,7 @@
     "deleteConfirm": "删除表情符号：{{shortcode}}：？"
   },
   "emojiImportDialog": {
+    "metadataMissing": "无法确认来源的标签和许可证。请在来源服务器上确认后填写。",
     "title": "导入表情符号",
     "shortcodeLabel": "简码",
     "sourceLabel": "来源",

@@ -1412,3 +1412,48 @@ async fn remote_emoji_lists_page_without_gaps() {
         assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), want);
     }
 }
+
+/// 表示中の絵文字からカタログを引くとき、画像 URL の一致・ライセンスのある行・ドメインの一致の
+/// 順に優先し、手がかりが無ければ何も返さないこと。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn remote_emoji_find_displayed_prefers_same_image_with_license() {
+    let repo = PgRemoteEmojiRepository::new(test_db_pool().await);
+    let suffix = unique_suffix();
+    let code = format!("disp{suffix}");
+    let (origin, relayed, other) = (
+        format!("origin{suffix}.example"),
+        format!("relayed{suffix}.example"),
+        format!("other{suffix}.example"),
+    );
+    let (image, other_image) = ("https://example.com/a.png", "https://example.com/b.png");
+    let tags = ["猫".to_owned()];
+    repo.upsert_seen(&code, &origin, image, &tags, Some("CC BY 4.0"))
+        .await
+        .unwrap();
+    repo.upsert_seen(&code, &relayed, image, &[], None)
+        .await
+        .unwrap();
+    repo.upsert_seen(&code, &other, other_image, &[], Some("CC0"))
+        .await
+        .unwrap();
+
+    let found = |url: &'static str, domain: Option<String>| {
+        let (repo, code) = (&repo, &code);
+        async move {
+            repo.find_displayed(code, url, domain.as_deref())
+                .await
+                .unwrap()
+                .map(|r| (r.domain, r.license))
+        }
+    };
+    let by_origin = Some((origin, Some("CC BY 4.0".to_owned())));
+    assert_eq!(found(image, None).await, by_origin);
+    assert_eq!(found(image, Some(other.clone())).await, by_origin);
+    let replaced = "https://example.com/replaced.png";
+    assert_eq!(
+        found(replaced, Some(other.clone())).await,
+        Some((other, Some("CC0".to_owned())))
+    );
+    assert_eq!(found(replaced, None).await, None);
+}
