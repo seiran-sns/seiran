@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, FollowListItem, getErrorMessage } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import FeaturesShell from "../components/layout/FeaturesShell";
 import UserListRow from "../components/note/UserListRow";
 import { useStreamingContext } from "../contexts/StreamingContext";
 import { useToast } from "../contexts/ToastContext";
@@ -105,5 +105,5 @@ export default function FollowRequestsSettingsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <FeaturesShell center={center} />;
 }
