@@ -108,7 +108,6 @@ export default function EmojiImportDialog({
             className={styles.input}
             value={tags}
             onChange={(e) => setTags(e.target.value)}
-            placeholder={t("admin:emojiImportDialog.tagsPlaceholder")}
           />
         </label>
         <label className={styles.label}>
@@ -118,7 +117,6 @@ export default function EmojiImportDialog({
             rows={4}
             value={license}
             onChange={(e) => setLicense(e.target.value)}
-            placeholder={t("admin:emojiImportDialog.licensePlaceholder")}
           />
         </label>
         <div className={styles.actions}>

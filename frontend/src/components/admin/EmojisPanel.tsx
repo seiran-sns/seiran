@@ -456,7 +456,6 @@ export default function EmojisPanel() {
                 className={styles.input}
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
-                placeholder={t("admin:emojisPanel.tagsPlaceholder")}
               />
             </label>
             <label className={styles.label}>
@@ -466,7 +465,6 @@ export default function EmojisPanel() {
                 rows={4}
                 value={license}
                 onChange={(e) => setLicense(e.target.value)}
-                placeholder={t("admin:emojisPanel.licensePlaceholder")}
               />
             </label>
             <button className={styles.btn} type="submit" disabled={creating || !uploaded || !shortcode.trim()}>
