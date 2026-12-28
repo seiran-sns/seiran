@@ -251,11 +251,25 @@ export const admin = {
   issueEmojiExportUrl() {
     return request<{ url: string }>("POST", "/admin/emojis/export/ticket");
   },
-  listRemoteEmojis(keyword?: string) {
-    const q = keyword?.trim()
-      ? `?keyword=${encodeURIComponent(keyword.trim())}`
-      : "";
-    return request<RemoteEmoji[]>("GET", `/admin/emojis/remote${q}`);
+  /** 直近に見つかった順のリモート絵文字。`until` は前ページ末尾の要素の値。 */
+  listRemoteEmojis(
+    opts: { keyword?: string; until?: { lastSeenAt: string; id: string }; limit: number },
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams();
+    if (opts.keyword) params.set("keyword", opts.keyword);
+    if (opts.until) {
+      params.set("until_last_seen_at", opts.until.lastSeenAt);
+      params.set("until_id", opts.until.id);
+    }
+    params.set("limit", String(opts.limit));
+    return request<RemoteEmoji[]>("GET", `/admin/emojis/remote?${params.toString()}`, undefined, signal);
+  },
+  /** 投稿・リアクションに表示中の絵文字に対応するカタログの1件。見つからなければ `null`。 */
+  lookupRemoteEmoji(opts: { shortcode: string; imageUrl: string; domain?: string }) {
+    const params = new URLSearchParams({ shortcode: opts.shortcode, image_url: opts.imageUrl });
+    if (opts.domain) params.set("domain", opts.domain);
+    return request<RemoteEmoji | null>("GET", `/admin/emojis/remote/lookup?${params.toString()}`);
   },
   importRemoteEmoji(body: {
     shortcode: string;

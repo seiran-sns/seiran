@@ -11,6 +11,8 @@ use axum::{extract::State, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use seiran_common::repository::RemoteEmojiIdPage;
+
 use crate::error::ApiError;
 use crate::handlers::admin::emojis::register_emoji;
 use crate::AppState;
@@ -83,15 +85,14 @@ fn emoji_detailed(
     })
 }
 
+/// 空白区切りの単語すべてが、それぞれ名前かエイリアスのどれかに部分一致するか。
 fn matches_query(query: &Option<String>, name: &str, aliases: &[String]) -> bool {
-    match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-        None => true,
-        Some(q) => {
-            let q = q.to_lowercase();
-            name.to_lowercase().contains(&q)
-                || aliases.iter().any(|a| a.to_lowercase().contains(&q))
-        }
-    }
+    let query = query.as_deref().unwrap_or_default().to_lowercase();
+    let name = name.to_lowercase();
+    let aliases: Vec<String> = aliases.iter().map(|a| a.to_lowercase()).collect();
+    query
+        .split_whitespace()
+        .all(|word| name.contains(word) || aliases.iter().any(|a| a.contains(word)))
 }
 
 // ─── admin/show-users ────────────────────────────────────────────────────────
@@ -191,19 +192,17 @@ pub async fn emoji_list_remote(
         .as_deref()
         .map(str::trim)
         .filter(|q| !q.is_empty());
-    let rows = state.remote_emojis.list(keyword).await.map_err(internal)?;
-    let host = body.host.as_deref().map(str::to_lowercase);
-    let rows: Vec<_> = rows
-        .into_iter()
-        .filter(|r| host.as_ref().is_none_or(|h| r.domain.to_lowercase() == *h))
-        .collect();
-    let rows = page_by_id(
-        rows,
-        |r| r.id,
-        parse_id(&body.since_id)?,
-        parse_id(&body.until_id)?,
-        clamp_limit(body.limit),
-    );
+    let rows = state
+        .remote_emojis
+        .list_by_id(RemoteEmojiIdPage {
+            keyword,
+            host: body.host.as_deref(),
+            since_id: parse_id(&body.since_id)?,
+            until_id: parse_id(&body.until_id)?,
+            limit: clamp_limit(body.limit) as i64,
+        })
+        .await
+        .map_err(internal)?;
     Ok(Json(
         rows.iter()
             .map(|r| {

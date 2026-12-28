@@ -1,7 +1,10 @@
 //! リモートサーバー由来のカスタム絵文字カタログの一覧・インポート（#73）
 //!
 //! ## API
-//! - `GET  /api/admin/emojis/remote?keyword=...` — AP受信で見つけたリモート絵文字の一覧
+//! - `GET  /api/admin/emojis/remote?keyword=&until_last_seen_at=&until_id=&limit=` — AP受信で見つけた
+//!   リモート絵文字の一覧（直近に見つかった順。カーソルは前ページ末尾の `lastSeenAt` と `id`）
+//! - `GET  /api/admin/emojis/remote/lookup?shortcode=&image_url=&domain=` — 表示中の絵文字に対応する
+//!   カタログの1件（無ければ `null`）
 //! - `POST /api/admin/emojis/remote/import` — 指定の画像URLを取り込み、ローカルの
 //!   カスタム絵文字として登録する
 
@@ -21,6 +24,9 @@ use crate::error::ApiError;
 use crate::handlers::media_proxy::fetch_validated;
 use crate::handlers::media_store;
 use crate::AppState;
+
+const DEFAULT_LIMIT: i64 = 100;
+const MAX_LIMIT: i64 = 100;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +59,9 @@ impl From<seiran_common::repository::RemoteEmojiRow> for RemoteEmojiResponse {
 #[derive(Deserialize)]
 pub struct ListRemoteEmojisQuery {
     pub keyword: Option<String>,
+    pub until_last_seen_at: Option<DateTime<Utc>>,
+    pub until_id: Option<i64>,
+    pub limit: Option<i64>,
 }
 
 /// `GET /api/admin/emojis/remote`
@@ -60,14 +69,40 @@ pub async fn list_remote_emojis(
     State(state): State<AppState>,
     Query(query): Query<ListRemoteEmojisQuery>,
 ) -> Result<Json<Vec<RemoteEmojiResponse>>, ApiError> {
-    let keyword = query.keyword.as_deref().filter(|k| !k.trim().is_empty());
+    let keyword = query
+        .keyword
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty());
+    let until = query.until_last_seen_at.zip(query.until_id);
+    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let rows = state
         .remote_emojis
-        .list(keyword)
+        .list_recent(keyword, until, limit)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
 
     Ok(Json(rows.into_iter().map(Into::into).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct LookupRemoteEmojiQuery {
+    pub shortcode: String,
+    pub image_url: String,
+    pub domain: Option<String>,
+}
+
+/// `GET /api/admin/emojis/remote/lookup`
+pub async fn lookup_remote_emoji(
+    State(state): State<AppState>,
+    Query(query): Query<LookupRemoteEmojiQuery>,
+) -> Result<Json<Option<RemoteEmojiResponse>>, ApiError> {
+    let row = state
+        .remote_emojis
+        .find_displayed(&query.shortcode, &query.image_url, query.domain.as_deref())
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(row.map(Into::into)))
 }
 
 #[derive(Deserialize)]

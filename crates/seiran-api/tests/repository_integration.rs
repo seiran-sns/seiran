@@ -16,8 +16,8 @@ use seiran_common::repository::{
     AuthRateLimitRepository, DmRepository, FollowRepository, HashtagRepository, ListRepository,
     NewReaction, PgAuthRateLimitRepository, PgDmRepository, PgFollowRepository,
     PgHashtagRepository, PgListRepository, PgPinnedPostsRepository, PgPostRepository,
-    PgReactionRepository, PinnedPostsRepository, PostRepository, ReactionRepository, TimelinePost,
-    MAX_PINNED_POSTS,
+    PgReactionRepository, PgRemoteEmojiRepository, PinnedPostsRepository, PostRepository,
+    ReactionRepository, RemoteEmojiIdPage, RemoteEmojiRepository, TimelinePost, MAX_PINNED_POSTS,
 };
 use support::{
     create_fixture_local_actor, create_fixture_post, test_db_pool, unique_suffix, FixturePost,
@@ -1325,4 +1325,135 @@ async fn reposts_of_muted_authors_posts_are_hidden_from_timelines() {
             "global viewer={who}"
         );
     }
+}
+
+/// リモート絵文字の一覧が、`last_seen_at`・`id` のどちらのカーソルでも抜け・重複なく続き、
+/// キーワードの `_` をワイルドカードとして扱わないこと。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn remote_emoji_lists_page_without_gaps() {
+    let pool = test_db_pool().await;
+    let repo = PgRemoteEmojiRepository::new(pool.clone());
+    let suffix = unique_suffix();
+    let host = format!("{suffix}.example");
+    let keyword = format!("a_{suffix}");
+    for prefix in ["one", "two", "three"] {
+        repo.upsert_seen(
+            &format!("{prefix}{keyword}"),
+            &host,
+            "https://example.com/e.png",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    // タグでの一致と、`_` をワイルドカード扱いすると一致してしまう名前。
+    let tags = [keyword.clone()];
+    repo.upsert_seen("tagged", &host, "https://example.com/e.png", &tags, None)
+        .await
+        .unwrap();
+    let decoy = format!("ax{suffix}");
+    repo.upsert_seen(&decoy, &host, "https://example.com/e.png", &[], None)
+        .await
+        .unwrap();
+    // 同時刻の行は id で順序が決まる。
+    sqlx::query("UPDATE remote_emojis SET last_seen_at = now() WHERE domain = $1")
+        .bind(&host)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let all = repo.list_recent(Some(&keyword), None, 100).await.unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().all(|r| r.shortcode != decoy));
+    let expected: Vec<i64> = all.iter().map(|r| r.id).collect();
+
+    // 空白（全角スペースを含む）区切りの単語は AND。単語ごとに shortcode・タグのどちらに
+    // 一致してもよい。
+    for (query, want) in [
+        (format!("one {keyword}"), vec![format!("one{keyword}")]),
+        (format!("{keyword}　TWO"), vec![format!("two{keyword}")]),
+        (format!("tagged {keyword}"), vec!["tagged".to_owned()]),
+        (format!("one two {keyword}"), vec![]),
+    ] {
+        let rows = repo.list_recent(Some(&query), None, 100).await.unwrap();
+        let found: Vec<_> = rows.into_iter().map(|r| r.shortcode).collect();
+        assert_eq!(found, want, "query={query}");
+    }
+
+    let mut paged = Vec::new();
+    let mut until = None;
+    loop {
+        let rows = repo.list_recent(Some(&keyword), until, 3).await.unwrap();
+        let Some(last) = rows.last() else { break };
+        until = Some((last.last_seen_at, last.id));
+        paged.extend(rows.iter().map(|r| r.id));
+    }
+    assert_eq!(paged, expected);
+
+    let upper_host = host.to_uppercase();
+    let page = |since_id, until_id| RemoteEmojiIdPage {
+        keyword: Some(&keyword),
+        host: Some(&upper_host),
+        since_id,
+        until_id,
+        limit: 2,
+    };
+    let mut asc = expected;
+    asc.sort_unstable();
+    for (since_id, until_id, want) in [
+        (None, None, vec![asc[3], asc[2]]),
+        (None, Some(asc[2]), vec![asc[1], asc[0]]),
+        (Some(asc[0]), None, vec![asc[1], asc[2]]),
+        (Some(asc[0]), Some(asc[3]), vec![asc[2], asc[1]]),
+    ] {
+        let rows = repo.list_by_id(page(since_id, until_id)).await.unwrap();
+        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), want);
+    }
+}
+
+/// 表示中の絵文字からカタログを引くとき、画像 URL の一致・ライセンスのある行・ドメインの一致の
+/// 順に優先し、手がかりが無ければ何も返さないこと。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn remote_emoji_find_displayed_prefers_same_image_with_license() {
+    let repo = PgRemoteEmojiRepository::new(test_db_pool().await);
+    let suffix = unique_suffix();
+    let code = format!("disp{suffix}");
+    let (origin, relayed, other) = (
+        format!("origin{suffix}.example"),
+        format!("relayed{suffix}.example"),
+        format!("other{suffix}.example"),
+    );
+    let (image, other_image) = ("https://example.com/a.png", "https://example.com/b.png");
+    let tags = ["猫".to_owned()];
+    repo.upsert_seen(&code, &origin, image, &tags, Some("CC BY 4.0"))
+        .await
+        .unwrap();
+    repo.upsert_seen(&code, &relayed, image, &[], None)
+        .await
+        .unwrap();
+    repo.upsert_seen(&code, &other, other_image, &[], Some("CC0"))
+        .await
+        .unwrap();
+
+    let found = |url: &'static str, domain: Option<String>| {
+        let (repo, code) = (&repo, &code);
+        async move {
+            repo.find_displayed(code, url, domain.as_deref())
+                .await
+                .unwrap()
+                .map(|r| (r.domain, r.license))
+        }
+    };
+    let by_origin = Some((origin, Some("CC BY 4.0".to_owned())));
+    assert_eq!(found(image, None).await, by_origin);
+    assert_eq!(found(image, Some(other.clone())).await, by_origin);
+    let replaced = "https://example.com/replaced.png";
+    assert_eq!(
+        found(replaced, Some(other.clone())).await,
+        Some((other, Some("CC0".to_owned())))
+    );
+    assert_eq!(found(replaced, None).await, None);
 }

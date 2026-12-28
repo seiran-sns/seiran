@@ -192,6 +192,10 @@ fn admin_routes(state: &AppState) -> Router<AppState> {
             get(handlers::admin::remote_emojis::list_remote_emojis),
         )
         .route(
+            "/api/admin/emojis/remote/lookup",
+            get(handlers::admin::remote_emojis::lookup_remote_emoji),
+        )
+        .route(
             "/api/admin/emojis/remote/import",
             post(handlers::admin::remote_emojis::import_remote_emoji),
         )

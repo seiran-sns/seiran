@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ReactionActor, ReactionSummary } from "../../api/client";
 import { fitChipsInLines } from "../../lib/chipRows";
 import { fetchReactionActors } from "../../lib/repostReactions";
-import { fetchCustomEmojiShortcodes, parseCustomEmojiShortcode } from "../../lib/customEmojis";
+import { fetchCustomEmojiShortcodes, parseReactionContent } from "../../lib/customEmojis";
 import RemoteImg from "../common/RemoteImg";
 
 import UserItem from "../common/UserItem";
@@ -144,7 +144,8 @@ function ReactionChip({ noteId, viaRepostId, reaction: r, onToggle, disabled, kn
   // 自分が既に付けているリアクションの取消は常に許可する（バックエンドは絵文字の実在確認をせず削除する）。
   // 新規追加は、カスタム絵文字ならこのサーバーに登録済みの場合のみ許可する
   // （未登録のカスタム絵文字を送信すると `create_reaction` が `UNKNOWN_EMOJI` で拒否するため）。
-  const shortcode = parseCustomEmojiShortcode(r.emoji);
+  const parsed = parseReactionContent(r.emoji);
+  const shortcode = parsed?.shortcode ?? null;
   const addBlocked = !r.reactedByMe && shortcode !== null && !(knownShortcodes?.has(shortcode) ?? false);
 
   const onEnter = useCallback(() => {
@@ -204,7 +205,7 @@ function ReactionChip({ noteId, viaRepostId, reaction: r, onToggle, disabled, kn
         }}
       >
         {r.emojiUrl && shortcode ? (
-          <EmojiContextMenu shortcode={shortcode} imageUrl={r.emojiUrl}>
+          <EmojiContextMenu shortcode={shortcode} imageUrl={r.emojiUrl} host={parsed?.host}>
             <RemoteImg className={styles.emojiImg} src={r.emojiUrl} alt={r.emoji} loading="lazy" data-emoji="" />
           </EmojiContextMenu>
         ) : r.emojiUrl ? (

@@ -144,7 +144,9 @@ pub use reaction::{
     ReactionFeedRow, ReactionRepository, ReactionUpsert, ReactionUse, ReactorInfo, StoredReaction,
 };
 pub use relay::{PgRelayRepository, Relay, RelayError, RelayRepository, RelayStatus};
-pub use remote_emoji::{PgRemoteEmojiRepository, RemoteEmojiRepository, RemoteEmojiRow};
+pub use remote_emoji::{
+    PgRemoteEmojiRepository, RemoteEmojiIdPage, RemoteEmojiRepository, RemoteEmojiRow,
+};
 pub use remote_instance_meta::{
     PgRemoteInstanceMetaRepository, RemoteInstanceMeta, RemoteInstanceMetaRepository,
 };

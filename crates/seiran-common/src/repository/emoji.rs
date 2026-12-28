@@ -260,7 +260,8 @@ impl EmojiRepository for PgEmojiRepository {
         };
         let applied = (|| {
             Ok::<_, EditConflict>((
-                optional(edit.category, category)?,
+                // 空欄は登録時と同じく未設定（NULL）で持つ
+                optional(edit.category, category)?.filter(|c| !c.is_empty()),
                 // タグは集合として足した分・除いた分だけを当てる（衝突しない）
                 match edit.tags {
                     None => tags,

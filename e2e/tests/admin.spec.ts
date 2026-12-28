@@ -155,6 +155,19 @@ test("Fedi受信でリモート絵文字をカタログ化し、管理者だけ�
           license: "CC BY 4.0 E2E",
         }),
       ]);
+
+    // 投稿の絵文字の右クリックから開くインポート画面が、ライセンス等の初期値に使う。
+    const lookupUrl = `/api/admin/emojis/remote/lookup?${new URLSearchParams({
+      shortcode,
+      image_url: `${fedi.url}/emoji/${shortcode}.png`,
+    })}`;
+    const lookup = await request.get(lookupUrl, { headers: { Authorization: `Bearer ${adminToken}` } });
+    expect(lookup.ok(), await lookup.text()).toBeTruthy();
+    expect(await lookup.json()).toEqual(
+      expect.objectContaining({ tags: [`alias_${shortcode}`], license: "CC BY 4.0 E2E" }),
+    );
+    const lookupDenied = await request.get(lookupUrl, { headers: { Authorization: `Bearer ${user.token}` } });
+    expect(lookupDenied.status()).toBe(403);
   } finally {
     await fedi.close();
   }

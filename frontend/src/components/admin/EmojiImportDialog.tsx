@@ -1,8 +1,9 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Modal from "../common/Modal";
 import { api, CustomEmoji, getErrorMessage } from "../../api/client";
 import RemoteImg from "../common/RemoteImg";
+import EmojiCategoryInput from "./EmojiCategoryInput";
 import styles from "../../pages/Admin.module.css";
 
 interface EmojiImportDialogProps {
@@ -12,7 +13,10 @@ interface EmojiImportDialogProps {
   imageUrl: string;
   /** 取り込み元の表示用ラベル（管理画面ではドメイン、NoteCard上では投稿へのリンク等）。 */
   sourceLabel?: string;
+  initialTags?: string[];
   initialLicense?: string | null;
+  /** 開いた時点で表示しておくエラー（初期値の取得に失敗したときなど）。 */
+  initialError?: string;
   onImported: (emoji: CustomEmoji) => void;
 }
 
@@ -28,19 +32,28 @@ export default function EmojiImportDialog({
   shortcode,
   imageUrl,
   sourceLabel,
+  initialTags,
   initialLicense,
+  initialError,
   onImported,
 }: EmojiImportDialogProps) {
   const { t } = useTranslation();
   const [category, setCategory] = useState("");
-  const [tags, setTags] = useState("");
+  const [localEmojis, setLocalEmojis] = useState<CustomEmoji[]>([]);
+  const [tags, setTags] = useState(initialTags?.join(" ") ?? "");
   const [license, setLicense] = useState(initialLicense ?? "");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError ?? "");
+
+  // カテゴリの入力候補用。取れなくても手で入力できるので、失敗は表示しない。
+  useEffect(() => {
+    if (!open) return;
+    api.admin.listEmojis().then(setLocalEmojis).catch(() => {});
+  }, [open]);
 
   function reset() {
     setCategory("");
-    setTags("");
+    setTags(initialTags?.join(" ") ?? "");
     setLicense(initialLicense ?? "");
     setError("");
   }
@@ -95,7 +108,7 @@ export default function EmojiImportDialog({
         )}
         <label className={styles.label}>
           {t("admin:emojiImportDialog.categoryLabel")}
-          <input className={styles.input} value={category} onChange={(e) => setCategory(e.target.value)} />
+          <EmojiCategoryInput value={category} onChange={setCategory} emojis={localEmojis} />
         </label>
         <label className={styles.label}>
           {t("admin:emojiImportDialog.tagsLabel")}
@@ -103,7 +116,6 @@ export default function EmojiImportDialog({
             className={styles.input}
             value={tags}
             onChange={(e) => setTags(e.target.value)}
-            placeholder={t("admin:emojiImportDialog.tagsPlaceholder")}
           />
         </label>
         <label className={styles.label}>
@@ -113,7 +125,6 @@ export default function EmojiImportDialog({
             rows={4}
             value={license}
             onChange={(e) => setLicense(e.target.value)}
-            placeholder={t("admin:emojiImportDialog.licensePlaceholder")}
           />
         </label>
         <div className={styles.actions}>

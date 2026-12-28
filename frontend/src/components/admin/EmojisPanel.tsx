@@ -1,8 +1,11 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, CustomEmoji, DriveFile, EmojiImportStatus, RemoteEmoji, getErrorMessage } from "../../api/client";
 import { diffEdits } from "../../lib/editDiff";
+import { useCursorPagination } from "../../hooks/useCursorPagination";
+import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
 import RemoteImg from "../common/RemoteImg";
+import EmojiCategoryInput from "./EmojiCategoryInput";
 import EmojiImportDialog from "./EmojiImportDialog";
 import panel from "../common/Panel.module.css";
 import TwemojiText from "../common/TwemojiText";
@@ -10,6 +13,8 @@ import styles from "../../pages/Admin.module.css";
 import { useBackgroundImports } from "../../contexts/BackgroundImportsContext";
 
 type EmojiTab = "local" | "remote";
+
+const REMOTE_PAGE_SIZE = 100;
 
 export default function EmojisPanel() {
   const { t } = useTranslation();
@@ -21,10 +26,38 @@ export default function EmojisPanel() {
   const [keyword, setKeyword] = useState("");
 
   // リモート絵文字（#73）
-  const [remoteEmojis, setRemoteEmojis] = useState<RemoteEmoji[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const [remoteKeyword, setRemoteKeyword] = useState("");
+  // 入力をデバウンスした、いま一覧に適用しているキーワード。
+  const [appliedKeyword, setAppliedKeyword] = useState("");
+  const fetchRemotePage = useCallback(
+    (cursor: string) => {
+      const [lastSeenAt, id] = cursor.split("|");
+      return api.admin.listRemoteEmojis({
+        keyword: appliedKeyword,
+        until: { lastSeenAt, id },
+        limit: REMOTE_PAGE_SIZE,
+      });
+    },
+    [appliedKeyword]
+  );
+  const {
+    items: remoteEmojis,
+    setItems: setRemoteEmojis,
+    hasMore: remoteHasMore,
+    setHasMore: setRemoteHasMore,
+    loadingMore: remoteLoadingMore,
+    loadMore: loadMoreRemote,
+  } = useCursorPagination<RemoteEmoji>(
+    fetchRemotePage,
+    (em) => `${em.lastSeenAt}|${em.id}`,
+    REMOTE_PAGE_SIZE,
+    (e) => setRemoteError(getErrorMessage(e)),
+    undefined,
+    `${tab}|${appliedKeyword}`
+  );
+  const remoteSentinelRef = useInfiniteScrollSentinel<HTMLDivElement>(loadMoreRemote, remoteHasMore);
   const [importTarget, setImportTarget] = useState<RemoteEmoji | null>(null);
 
   const [shortcode, setShortcode] = useState("");
@@ -36,8 +69,9 @@ export default function EmojisPanel() {
   const [creating, setCreating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // タグ・ライセンスのインライン編集（#49, #63）
+  // カテゴリ・タグ・ライセンスのインライン編集（#49, #63）
   const [editId, setEditId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] = useState("");
   const [editTags, setEditTags] = useState("");
   const [editLicense, setEditLicense] = useState("");
 
@@ -95,27 +129,42 @@ export default function EmojisPanel() {
     return () => clearInterval(timer);
   }, [importActive]);
 
-  function loadRemote(kw: string) {
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedKeyword(remoteKeyword.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [remoteKeyword]);
+
+  // リモートタブを開いたとき、およびキーワードが変わったときに先頭から取り直す。
+  // 前の取得は中断する（遅れて届いた古い検索結果で一覧を上書きしないため）。
+  useEffect(() => {
+    if (tab !== "remote") return;
+    const controller = new AbortController();
     setRemoteLoading(true);
     setRemoteError("");
     api.admin
-      .listRemoteEmojis(kw)
-      .then(setRemoteEmojis)
-      .catch((e) => setRemoteError(getErrorMessage(e)))
-      .finally(() => setRemoteLoading(false));
-  }
-
-  // リモートタブを開いたとき、およびキーワード入力の300msデバウンスで再取得する。
-  useEffect(() => {
-    if (tab !== "remote") return;
-    const timer = setTimeout(() => loadRemote(remoteKeyword), 300);
-    return () => clearTimeout(timer);
-  }, [tab, remoteKeyword]);
+      .listRemoteEmojis({ keyword: appliedKeyword, limit: REMOTE_PAGE_SIZE }, controller.signal)
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        setRemoteEmojis(rows);
+        setRemoteHasMore(rows.length === REMOTE_PAGE_SIZE);
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        setRemoteEmojis([]);
+        setRemoteHasMore(false);
+        setRemoteError(getErrorMessage(e));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRemoteLoading(false);
+      });
+    return () => controller.abort();
+  }, [tab, appliedKeyword, setRemoteEmojis, setRemoteHasMore]);
 
   const filteredEmojis = emojis.filter((em) => {
-    const kw = keyword.trim().toLowerCase();
-    if (!kw) return true;
-    return em.shortcode.toLowerCase().includes(kw) || em.tags.some((tag) => tag.toLowerCase().includes(kw));
+    // `\s` は全角スペースも含む。空白区切りの単語すべてに一致するものだけ残す。
+    const words = keyword.toLowerCase().split(/\s+/).filter(Boolean);
+    const targets = [em.shortcode, ...em.tags].map((s) => s.toLowerCase());
+    return words.every((word) => targets.some((s) => s.includes(word)));
   });
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -232,6 +281,7 @@ export default function EmojisPanel() {
 
   function startEdit(em: CustomEmoji) {
     setEditId(em.id);
+    setEditCategory(em.category ?? "");
     setEditTags(em.tags.join(" "));
     setEditLicense(em.license ?? "");
     setError("");
@@ -245,8 +295,8 @@ export default function EmojisPanel() {
       await api.admin.updateEmoji(
         em.id,
         diffEdits(
-          { tags: em.tags, license: em.license ?? "" },
-          { tags: parseTags(editTags), license: editLicense.trim() },
+          { category: em.category ?? "", tags: em.tags, license: em.license ?? "" },
+          { category: editCategory.trim(), tags: parseTags(editTags), license: editLicense.trim() },
         ),
       );
       setEditId(null);
@@ -401,7 +451,7 @@ export default function EmojisPanel() {
             </label>
             <label className={styles.label}>
               {t("admin:emojisPanel.categoryLabel")}
-              <input className={styles.input} value={category} onChange={(e) => setCategory(e.target.value)} />
+              <EmojiCategoryInput value={category} onChange={setCategory} emojis={emojis} />
             </label>
             <label className={styles.label}>
               {t("admin:emojisPanel.tagsLabel")}
@@ -409,7 +459,6 @@ export default function EmojisPanel() {
                 className={styles.input}
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
-                placeholder={t("admin:emojisPanel.tagsPlaceholder")}
               />
             </label>
             <label className={styles.label}>
@@ -419,7 +468,6 @@ export default function EmojisPanel() {
                 rows={4}
                 value={license}
                 onChange={(e) => setLicense(e.target.value)}
-                placeholder={t("admin:emojisPanel.licensePlaceholder")}
               />
             </label>
             <button className={styles.btn} type="submit" disabled={creating || !uploaded || !shortcode.trim()}>
@@ -442,22 +490,29 @@ export default function EmojisPanel() {
                 {em.url && <img src={em.url} alt={em.shortcode} style={{ height: 28, width: 28, objectFit: "contain" }} />}
                 <div className={styles.grow}>
                   <div className={styles.primaryText}>:{em.shortcode}:</div>
-                  {em.category && <div className={styles.subText}>{em.category}</div>}
                   {editId === em.id ? (
                     <div className={styles.actions} style={{ marginTop: 6, flexDirection: "column", alignItems: "stretch" }}>
-                      <input
-                        className={styles.input}
-                        value={editTags}
-                        onChange={(e) => setEditTags(e.target.value)}
-                        placeholder={t("admin:emojisPanel.editTagsPlaceholder")}
-                      />
-                      <textarea
-                        className={styles.input}
-                        rows={4}
-                        value={editLicense}
-                        onChange={(e) => setEditLicense(e.target.value)}
-                        placeholder={t("admin:emojisPanel.editLicensePlaceholder")}
-                      />
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.categoryLabel")}
+                        <EmojiCategoryInput value={editCategory} onChange={setEditCategory} emojis={emojis} />
+                      </label>
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.tagsLabel")}
+                        <input
+                          className={styles.input}
+                          value={editTags}
+                          onChange={(e) => setEditTags(e.target.value)}
+                        />
+                      </label>
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.licenseLabel")}
+                        <textarea
+                          className={styles.input}
+                          rows={4}
+                          value={editLicense}
+                          onChange={(e) => setEditLicense(e.target.value)}
+                        />
+                      </label>
                       <div className={styles.actions}>
                         <button className={styles.btn} disabled={busyId === em.id} onClick={() => saveEdit(em)}>
                           {t("common:save")}
@@ -469,6 +524,7 @@ export default function EmojisPanel() {
                     </div>
                   ) : (
                     <>
+                      {em.category && <div className={styles.subText}>{em.category}</div>}
                       {em.tags.length > 0 && <div className={styles.subText}><TwemojiText text={`🏷 ${em.tags.join(" / ")}`} /></div>}
                       {em.license && <div className={styles.subText}><TwemojiText text={`📄 ${em.license}`} /></div>}
                     </>
@@ -494,7 +550,7 @@ export default function EmojisPanel() {
             style={{ marginBottom: 12, width: "100%" }}
             value={remoteKeyword}
             onChange={(e) => setRemoteKeyword(e.target.value)}
-            placeholder={t("admin:emojisPanel.remoteSearchPlaceholder")}
+            placeholder={t("admin:emojisPanel.searchPlaceholder")}
           />
           <div className={styles.card}>
             {remoteLoading ? (
@@ -507,6 +563,7 @@ export default function EmojisPanel() {
                   <RemoteImg
                     src={em.imageUrl}
                     alt={em.shortcode}
+                    loading="lazy"
                     style={{ height: 28, width: 28, objectFit: "contain" }}
                   />
                   <div className={styles.grow}>
@@ -522,6 +579,11 @@ export default function EmojisPanel() {
               ))
             )}
           </div>
+          {!remoteLoading && remoteEmojis.length > 0 && remoteHasMore && (
+            <div ref={remoteSentinelRef} className={styles.sentinel}>
+              {remoteLoadingMore ? t("common:loading") : ""}
+            </div>
+          )}
         </>
       )}
 
@@ -532,9 +594,12 @@ export default function EmojisPanel() {
           shortcode={importTarget.shortcode}
           imageUrl={importTarget.imageUrl}
           sourceLabel={importTarget.domain}
+          initialTags={importTarget.tags}
           initialLicense={importTarget.license}
           onImported={() => {
-            if (tab === "local") load();
+            // `load` は読み込み中の表示に切り替えてリモート一覧のスクロール位置を失わせるので、
+            // ローカル一覧だけを裏で取り直す。
+            api.admin.listEmojis().then(setEmojis).catch((e) => setError(getErrorMessage(e)));
           }}
         />
       )}

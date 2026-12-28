@@ -5,7 +5,7 @@ import { fetchReactionActors, mergeRepostReactions } from "../../lib/repostReact
 import RemoteImg from "../common/RemoteImg";
 import UserItem from "../common/UserItem";
 import EmojiContextMenu from "../note/EmojiContextMenu";
-import { parseCustomEmojiShortcode } from "../../lib/customEmojis";
+import { parseReactionContent } from "../../lib/customEmojis";
 import TwemojiEmoji from "../common/TwemojiEmoji";
 import panel from "../common/Panel.module.css";
 import styles from "./ReactionListPanel.module.css";
@@ -61,13 +61,14 @@ export default function ReactionListPanel({ note, viaRepost }: ReactionListPanel
   return (
     <div>
       {reactions.map((r) => {
-        const shortcode = parseCustomEmojiShortcode(r.emoji);
+        const parsed = parseReactionContent(r.emoji);
+        const shortcode = parsed?.shortcode ?? null;
         const actors = actorsByEmoji[r.emoji];
         return (
           <div key={r.emoji} className={styles.group}>
             <div className={styles.groupHeader}>
               {r.emojiUrl && shortcode ? (
-                <EmojiContextMenu shortcode={shortcode} imageUrl={r.emojiUrl}>
+                <EmojiContextMenu shortcode={shortcode} imageUrl={r.emojiUrl} host={parsed?.host}>
                   <RemoteImg className={styles.emojiImg} src={r.emojiUrl} alt={r.emoji} loading="lazy" data-emoji="" />
                 </EmojiContextMenu>
               ) : r.emojiUrl ? (
