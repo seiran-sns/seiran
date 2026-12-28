@@ -14,8 +14,8 @@ interface EmojiImportDialogProps {
   sourceLabel?: string;
   initialTags?: string[];
   initialLicense?: string | null;
-  /** 取り込み元のタグ・ライセンスを調べられなかった。空欄のまま登録して失わせないよう知らせる。 */
-  metadataMissing?: boolean;
+  /** 開いた時点で表示しておくエラー（初期値の取得に失敗したときなど）。 */
+  initialError?: string;
   onImported: (emoji: CustomEmoji) => void;
 }
 
@@ -33,7 +33,7 @@ export default function EmojiImportDialog({
   sourceLabel,
   initialTags,
   initialLicense,
-  metadataMissing,
+  initialError,
   onImported,
 }: EmojiImportDialogProps) {
   const { t } = useTranslation();
@@ -41,7 +41,7 @@ export default function EmojiImportDialog({
   const [tags, setTags] = useState(initialTags?.join(" ") ?? "");
   const [license, setLicense] = useState(initialLicense ?? "");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError ?? "");
 
   function reset() {
     setCategory("");
@@ -84,7 +84,6 @@ export default function EmojiImportDialog({
     <Modal open={open} onClose={handleClose} title={t("admin:emojiImportDialog.title")}>
       <form onSubmit={submit}>
         {error && <p className={styles.error}>{error}</p>}
-        {metadataMissing && <p className={styles.error}>{t("admin:emojiImportDialog.metadataMissing")}</p>}
         <div className={styles.actions} style={{ marginBottom: 12 }}>
           <RemoteImg src={imageUrl} alt={shortcode} style={{ height: 32, width: 32, objectFit: "contain" }} />
           <div>

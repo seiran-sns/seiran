@@ -80,7 +80,6 @@
     "deleteConfirm": "Emoji löschen :{{shortcode}}:?"
   },
   "emojiImportDialog": {
-    "metadataMissing": "Tags und Lizenz der Quelle konnten nicht ermittelt werden. Bitte prüfe sie auf dem Quellserver und trage sie ein.",
     "title": "Emoji importieren",
     "shortcodeLabel": "Shortcode",
     "sourceLabel": "Quelle",

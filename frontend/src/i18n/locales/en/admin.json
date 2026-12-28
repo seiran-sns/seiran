@@ -97,7 +97,6 @@
     "deleteConfirm": "Delete the emoji :{{shortcode}}:?"
   },
   "emojiImportDialog": {
-    "metadataMissing": "Couldn't look up the source's tags and license. Please check the source server and fill them in.",
     "title": "Import emoji",
     "shortcodeLabel": "Shortcode",
     "sourceLabel": "Source",

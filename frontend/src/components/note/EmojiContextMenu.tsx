@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, MouseEvent as ReactMouseEvent, ReactElement, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { api, RemoteEmoji } from "../../api/client";
+import { api, RemoteEmoji, getErrorMessage } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { fetchCustomEmojiShortcodes } from "../../lib/customEmojis";
 import { getAdminTopics } from "../../lib/roles";
@@ -40,7 +40,7 @@ export default function EmojiContextMenu({ shortcode, imageUrl, host, children }
   const { user } = useAuth();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   // インポート画面を開いている間だけ値を持つ。`catalog` が null ならカタログに見つからなかった。
-  const [importing, setImporting] = useState<{ catalog: RemoteEmoji | null } | null>(null);
+  const [importing, setImporting] = useState<{ catalog: RemoteEmoji | null; error?: string } | null>(null);
   const [knownShortcodes, setKnownShortcodes] = useState<Set<string> | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -77,13 +77,14 @@ export default function EmojiContextMenu({ shortcode, imageUrl, host, children }
     setMenuPos({ x: e.clientX, y: e.clientY });
   }
 
-  // 入力欄の初期値にするので、カタログを引き終えてから画面を開く。引けなくても開くが、
-  // ライセンスが空欄である理由を画面に出す（`metadataMissing`）。
+  // 入力欄の初期値にするので、カタログを引き終えてから画面を開く。通信に失敗したら
+  // エラーを出して開く（取り込み元が空欄だったのと区別できないと、ライセンスを失わせるため）。
   async function openImportDialog() {
-    const catalog = await api.admin
-      .lookupRemoteEmoji({ shortcode, imageUrl, domain: host ?? undefined })
-      .catch(() => null);
-    setImporting({ catalog });
+    try {
+      setImporting({ catalog: await api.admin.lookupRemoteEmoji({ shortcode, imageUrl, domain: host ?? undefined }) });
+    } catch (e) {
+      setImporting({ catalog: null, error: getErrorMessage(e) });
+    }
   }
 
   return (
@@ -121,7 +122,7 @@ export default function EmojiContextMenu({ shortcode, imageUrl, host, children }
           sourceLabel={importing.catalog?.domain ?? hostnameOf(imageUrl)}
           initialTags={importing.catalog?.tags}
           initialLicense={importing.catalog?.license}
-          metadataMissing={!importing.catalog}
+          initialError={importing.error}
           onImported={() => setImporting(null)}
         />
       )}

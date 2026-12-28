@@ -80,7 +80,6 @@
     "deleteConfirm": "¿Eliminar el emoji :{{shortcode}}:?"
   },
   "emojiImportDialog": {
-    "metadataMissing": "No se pudieron obtener las etiquetas ni la licencia de origen. Compruébalas en el servidor de origen e introdúcelas.",
     "title": "Importar emojis",
     "shortcodeLabel": "Código corto",
     "sourceLabel": "Fuente",

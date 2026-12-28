@@ -57,14 +57,13 @@ describe("EmojiContextMenu のインポート画面", () => {
     });
     expect(container.querySelector("textarea")!.value).toBe("CC BY 4.0");
     expect([...container.querySelectorAll("input")].map((i) => i.value)).toContain("猫 cat");
-    expect(container.textContent).not.toContain("metadataMissing");
   });
 
-  it("カタログに無い・引けなかったときは、空欄の理由を警告する", async () => {
+  it("カタログを引く通信に失敗したときは、エラーを表示して開く", async () => {
     lookup.mockRejectedValue(new Error("network"));
     await openImportDialog();
 
     expect(container.querySelector("textarea")!.value).toBe("");
-    expect(container.textContent).toContain("admin:emojiImportDialog.metadataMissing");
+    expect(container.textContent).toContain("network");
   });
 });
