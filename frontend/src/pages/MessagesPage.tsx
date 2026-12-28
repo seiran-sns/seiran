@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, DmSession, getErrorMessage, Note } from "../api/client";
 import AppShell from "../components/layout/AppShell";
 import Avatar from "../components/note/Avatar";
+import UserActionArea from "../components/note/UserActionArea";
 import EmojiText from "../components/note/EmojiText";
 import DisplayName from "../components/common/DisplayName";
 import MessageContent from "../components/note/MessageContent";
@@ -13,6 +14,7 @@ import RecipientPicker, { RecipientChip } from "../components/dm/RecipientPicker
 import { useAuth } from "../contexts/AuthContext";
 import { useStreamingContext } from "../contexts/StreamingContext";
 import { useToast } from "../contexts/ToastContext";
+import { profilePath } from "../lib/format";
 import { applyReactionUpdate } from "../hooks/useNoteCardActions";
 import Modal from "../components/common/Modal";
 import TwemojiEmoji from "../components/common/TwemojiEmoji";
@@ -37,7 +39,8 @@ function peerLabel(session: DmSession, myActorId: string | undefined, t: (key: s
     .join(", ");
 }
 
-/** `peerLabel` の画面表示版。表示名中のショートコードを画像に展開する。 */
+/** `peerLabel` の画面表示版。表示名中のショートコードを画像に展開し、相手ごとに
+ * フォロースイッチと対ユーザー操作メニューを付ける。クリックは行と同じくスレッドを開く。 */
 function PeerNames({ session, myActorId }: { session: DmSession; myActorId: string | undefined }) {
   const { t } = useTranslation();
   if (session.peers.length === 0) return <>{t("dm:messagesPage.unknownPeer")}</>;
@@ -46,7 +49,13 @@ function PeerNames({ session, myActorId }: { session: DmSession; myActorId: stri
       {session.peers.map((p, i) => (
         <Fragment key={p.id}>
           {i > 0 && ", "}
-          <DisplayName name={p.displayName} fallback={p.username} emojis={p.emojis} />
+          <span className={styles.sessionUser}>
+            <UserActionArea user={p}>
+              <Link to={`/messages/${session.threadRootPostId}`} className={styles.sessionUserLink} tabIndex={-1}>
+                <DisplayName name={p.displayName} fallback={p.username} emojis={p.emojis} />
+              </Link>
+            </UserActionArea>
+          </span>
           {p.id === myActorId && ` ${t("dm:messagesPage.selfSuffix")}`}
         </Fragment>
       ))}
@@ -254,29 +263,43 @@ export default function MessagesPage({ compose = false }: { compose?: boolean })
           <li className={styles.empty}>{t("dm:messagesPage.emptySessions")}</li>
         )}
         {sessions.map((s) => (
-          <li key={s.threadRootPostId}>
+          <li
+            key={s.threadRootPostId}
+            className={`${styles.sessionItem} ${s.threadRootPostId === threadRootId ? styles.sessionItemActive : ""}`}
+          >
+            {/* 行全体を <a> で包むと中にフォロースイッチ（ボタン）を置けないので、行に重ねたリンクにする。 */}
             <Link
               to={`/messages/${s.threadRootPostId}`}
-              className={`${styles.sessionItem} ${s.threadRootPostId === threadRootId ? styles.sessionItemActive : ""}`}
-            >
-              <Avatar url={s.peers[0]?.avatarUrl} name={peerLabel(s, user?.actor_id, t)} size={36} />
-              <span className={styles.sessionInfo}>
-                <span className={styles.sessionName}>
-                  <PeerNames session={s} myActorId={user?.actor_id} />
-                </span>
-                <span className={styles.sessionPreview}>
-                  {s.lastMessage.contentWarning ? (
-                    <>
-                      <TwemojiEmoji emoji="⚠️" />{" "}
-                      <EmojiText text={s.lastMessage.contentWarning} emojis={s.lastMessage.emojis} />
-                    </>
-                  ) : (
-                    <EmojiText text={s.lastMessage.text} emojis={s.lastMessage.emojis} />
-                  )}
-                </span>
+              className={styles.sessionLink}
+              aria-label={peerLabel(s, user?.actor_id, t)}
+            />
+            {s.peers[0] ? (
+              <span className={styles.sessionUser}>
+                <UserActionArea user={s.peers[0]}>
+                  <Link to={`/messages/${s.threadRootPostId}`} tabIndex={-1} aria-hidden>
+                    <Avatar url={s.peers[0].avatarUrl} name={peerLabel(s, user?.actor_id, t)} size={36} />
+                  </Link>
+                </UserActionArea>
               </span>
-              {s.unread && <span className={styles.unreadDot} />}
-            </Link>
+            ) : (
+              <Avatar name={peerLabel(s, user?.actor_id, t)} size={36} />
+            )}
+            <span className={styles.sessionInfo}>
+              <span className={styles.sessionName}>
+                <PeerNames session={s} myActorId={user?.actor_id} />
+              </span>
+              <span className={styles.sessionPreview}>
+                {s.lastMessage.contentWarning ? (
+                  <>
+                    <TwemojiEmoji emoji="⚠️" />{" "}
+                    <EmojiText text={s.lastMessage.contentWarning} emojis={s.lastMessage.emojis} />
+                  </>
+                ) : (
+                  <EmojiText text={s.lastMessage.text} emojis={s.lastMessage.emojis} />
+                )}
+              </span>
+            </span>
+            {s.unread && <span className={styles.unreadDot} />}
           </li>
         ))}
       </ul>
@@ -299,7 +322,18 @@ export default function MessagesPage({ compose = false }: { compose?: boolean })
             const showRecipients = recipients.length >= 2 && !!m.recipients?.length;
             return (
               <div key={m.id} className={`${styles.messageRow} ${isMine ? styles.messageRowMine : ""}`}>
-                {!isMine && <Avatar url={m.user.avatarUrl} name={m.user.displayName || m.user.username} size={28} />}
+                {!isMine && (
+                  <span className={styles.messageAvatar}>
+                    <UserActionArea user={{ ...m.user, id: String(m.user.id) }}>
+                      <Link
+                        to={profilePath(m.user.username, m.user.domain)}
+                        aria-label={m.user.displayName || m.user.username}
+                      >
+                        <Avatar url={m.user.avatarUrl} name={m.user.displayName || m.user.username} size={28} />
+                      </Link>
+                    </UserActionArea>
+                  </span>
+                )}
                 <div>
                   <MessageContextMenu
                     canDelete={isMine || hasBskyRecipient}
@@ -312,13 +346,15 @@ export default function MessagesPage({ compose = false }: { compose?: boolean })
                         <div className={styles.messageRecipients}>
                           <span className={styles.messageRecipientsLabel}>{t("dm:messagesPage.toLabel")}</span>
                           {m.recipients!.map((r) => (
-                            <span
-                              key={r.id}
-                              className={styles.messageRecipientAvatar}
-                              title={`@${r.username}${r.domain ? `@${r.domain}` : ""}\n${r.displayName || r.username}`}
-                            >
-                              <Avatar url={r.avatarUrl} name={r.displayName || r.username} size={16} />
-                            </span>
+                            <UserActionArea key={r.id} user={{ ...r, id: String(r.id) }}>
+                              <Link
+                                to={profilePath(r.username, r.domain)}
+                                className={styles.messageRecipientAvatar}
+                                title={`@${r.username}${r.domain ? `@${r.domain}` : ""}\n${r.displayName || r.username}`}
+                              >
+                                <Avatar url={r.avatarUrl} name={r.displayName || r.username} size={16} />
+                              </Link>
+                            </UserActionArea>
                           ))}
                         </div>
                       )}

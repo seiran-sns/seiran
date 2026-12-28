@@ -563,7 +563,7 @@ export interface UserProfile {
   /** 閲覧者がこのアクターをリポストミュート中か（通常投稿は表示、リポストのみ非表示にする
    * 独立フラグ）。 */
   is_repost_muted: boolean;
-  /** アカウントが凍結中か。ローカルユーザーのみ判定対象（リモートアクターは常に false）。 */
+  /** このサーバーで凍結中か（ローカル・リモート共通。DB未登録のリモートアクターは常に false）。 */
   is_suspended: boolean;
   /** 最近の投稿。タイムラインと同じ NoteCard で描画する（#43）。 */
   recent_posts: Note[];

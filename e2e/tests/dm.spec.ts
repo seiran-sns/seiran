@@ -78,6 +78,43 @@ test("返信送信後に自分のメッセージが重複表示されない", as
   await expect(page.getByText(replyText)).toHaveCount(1, { timeout: 10_000 });
 });
 
+test("スレッド一覧とメッセージのアイコン・名前からフォロースイッチと対ユーザー操作メニューを使える", async ({ page, request }) => {
+  const alice = await registerUserViaApi(request, "e2dmactA");
+  const bob = await registerUserViaApi(request, "e2dmactB");
+
+  const createRes = await request.post("/api/notes/create", {
+    headers: { Authorization: `Bearer ${bob.token}` },
+    data: { text: "操作メニュー確認", visibility: "direct", recipient_actor_ids: [alice.actorId] },
+  });
+  expect(createRes.ok(), await createRes.text()).toBeTruthy();
+  const created = await createRes.json();
+
+  await seedAuth(page, alice.token);
+  await page.goto("/messages");
+
+  // 一覧: 名前のホバーで出るスイッチを押すとフォローし、画面は移らない。
+  const row = page.getByRole("listitem").filter({ hasText: "操作メニュー確認" });
+  const name = row.getByRole("link", { name: bob.username, exact: true }).last();
+  await name.hover();
+  await row.getByRole("button", { name: "未フォロー" }).click();
+  await expect(row.getByRole("button", { name: "フォロー済み" })).toBeVisible();
+  await expect(page).toHaveURL(/\/messages$/);
+
+  // 一覧: 右クリックでメニュー、クリックでスレッドを開く。
+  await name.click({ button: "right" });
+  await expect(page.getByRole("button", { name: "ミュート", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "IDをコピー", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await name.click();
+  await expect(page).toHaveURL(new RegExp(`/messages/${created.id}$`));
+
+  // メッセージ: 送信者アイコンはプロフィールへのリンクで、右クリックで同じメニューが出る。
+  const avatar = page.locator(`a[href="/@${bob.username}"]`).first();
+  await avatar.click({ button: "right" });
+  await expect(page.getByRole("button", { name: "ミュート", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "リアクション", exact: true })).toHaveCount(0);
+});
+
 test("DMのポストURLに直接アクセスすると、可視であればメッセージスレッドURLへリダイレクトされる", async ({ page, request }) => {
   const alice = await registerUserViaApi(request, "e2dmredirA");
   const bob = await registerUserViaApi(request, "e2dmredirB");
