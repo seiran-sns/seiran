@@ -8,6 +8,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
+use super::user::escape_like;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RemoteEmojiRow {
     pub id: i64,
@@ -20,11 +22,42 @@ pub struct RemoteEmojiRow {
     pub last_seen_at: DateTime<Utc>,
 }
 
+/// [`RemoteEmojiRepository::list_by_id`] の条件（Misskey の `sinceId`/`untilId`/`limit` 規約）。
+#[derive(Debug, Clone, Default)]
+pub struct RemoteEmojiIdPage<'a> {
+    /// `shortcode`・タグの部分一致。
+    pub keyword: Option<&'a str>,
+    /// ドメインの完全一致（大文字小文字は区別しない）。
+    pub host: Option<&'a str>,
+    pub since_id: Option<i64>,
+    pub until_id: Option<i64>,
+    pub limit: i64,
+}
+
+/// `keyword` を部分一致の `ILIKE` パターンにする。shortcode には `_` が多いので、
+/// ワイルドカードとして働かないようエスケープする。
+fn contains_pattern(keyword: Option<&str>) -> Option<String> {
+    keyword.map(|k| format!("%{}%", escape_like(k)))
+}
+
 #[async_trait]
 pub trait RemoteEmojiRepository: Send + Sync {
-    /// `shortcode`/`domain` の部分一致で絞り込んで一覧を返す（`keyword` が空なら全件）。
-    /// 直近に見つかったもの順（`last_seen_at` 降順）。
-    async fn list(&self, keyword: Option<&str>) -> Result<Vec<RemoteEmojiRow>, sqlx::Error>;
+    /// `shortcode`・タグの部分一致で絞り込み（`None` なら絞らない）、直近に見つかったもの順
+    /// （`last_seen_at`・`id` 降順）に最大 `limit` 件返す。`until` は前ページ末尾の
+    /// `(last_seen_at, id)`。カタログは数万件になるので全件は返さない。
+    async fn list_recent(
+        &self,
+        keyword: Option<&str>,
+        until: Option<(DateTime<Utc>, i64)>,
+        limit: i64,
+    ) -> Result<Vec<RemoteEmojiRow>, sqlx::Error>;
+
+    /// `id` でページングした一覧を返す。既定は新しい順で、`since_id` だけ指定されたときは
+    /// その直後から古い順。
+    async fn list_by_id(
+        &self,
+        page: RemoteEmojiIdPage<'_>,
+    ) -> Result<Vec<RemoteEmojiRow>, sqlx::Error>;
 
     /// AP受信で見つけたカスタム絵文字を記録する（`shortcode`+`domain` で upsert）。
     /// 既存行があれば `image_url`/`last_seen_at` を更新し、`license` は既知の値を保持する
@@ -60,17 +93,53 @@ impl PgRemoteEmojiRepository {
 
 #[async_trait]
 impl RemoteEmojiRepository for PgRemoteEmojiRepository {
-    async fn list(&self, keyword: Option<&str>) -> Result<Vec<RemoteEmojiRow>, sqlx::Error> {
-        let pattern = keyword.map(|k| format!("%{}%", k));
+    async fn list_recent(
+        &self,
+        keyword: Option<&str>,
+        until: Option<(DateTime<Utc>, i64)>,
+        limit: i64,
+    ) -> Result<Vec<RemoteEmojiRow>, sqlx::Error> {
         sqlx::query_as::<_, RemoteEmojiRow>(
             "SELECT id, shortcode, domain, image_url, tags, license, first_seen_at, last_seen_at
              FROM remote_emojis
-             WHERE $1::text IS NULL
-                OR shortcode ILIKE $1
-                OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE $1)
-             ORDER BY last_seen_at DESC",
+             WHERE ($1::text IS NULL
+                    OR shortcode ILIKE $1
+                    OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE $1))
+               AND ($2::timestamptz IS NULL OR (last_seen_at, id) < ($2, $3::bigint))
+             ORDER BY last_seen_at DESC, id DESC
+             LIMIT $4",
         )
-        .bind(pattern)
+        .bind(contains_pattern(keyword))
+        .bind(until.map(|(at, _)| at))
+        .bind(until.map(|(_, id)| id))
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn list_by_id(
+        &self,
+        page: RemoteEmojiIdPage<'_>,
+    ) -> Result<Vec<RemoteEmojiRow>, sqlx::Error> {
+        let oldest_first = page.since_id.is_some() && page.until_id.is_none();
+        sqlx::query_as::<_, RemoteEmojiRow>(
+            "SELECT id, shortcode, domain, image_url, tags, license, first_seen_at, last_seen_at
+             FROM remote_emojis
+             WHERE ($1::text IS NULL
+                    OR shortcode ILIKE $1
+                    OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE $1))
+               AND ($2::text IS NULL OR LOWER(domain) = LOWER($2))
+               AND id > COALESCE($3::bigint, 0)
+               AND id < COALESCE($4::bigint, 9223372036854775807)
+             ORDER BY CASE WHEN $5 THEN id END ASC, id DESC
+             LIMIT $6",
+        )
+        .bind(contains_pattern(page.keyword))
+        .bind(page.host)
+        .bind(page.since_id)
+        .bind(page.until_id)
+        .bind(oldest_first)
+        .bind(page.limit)
         .fetch_all(&self.pool)
         .await
     }

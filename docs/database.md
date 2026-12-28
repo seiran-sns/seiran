@@ -227,6 +227,7 @@ Bsky 宛の DM は制約が違うので専用テーブルで扱う（fedi/local 
 
 ### `remote_emojis`
 AP 受信（本文・表示名・リアクション）で見つけたカスタム絵文字を `(shortcode, domain)` ごとに `upsert_seen` するカタログ（`first_seen_at`/`last_seen_at`）。`tags` は Emoji tag の `aliases`/`tags`/`keywords`、`license` は Misskey の `_misskey_license.freeText`。再受信時に空の値で既知の値を消さない。画像は取り込まない（表示はメディアプロキシ経由）。
+- 数万件になるため一覧は必ず `LIMIT` 付きで返す（管理画面は `(last_seen_at, id)`、Misskey 互換 API は `id` のカーソル）。`last_seen_at` にはインデックスを張らない。全走査でも数十ミリ秒で済む一方、張ると受信のたびの `last_seen_at` 更新が HOT 更新でなくなる。
 
 ### `follows`
 `status`（`pending`/`accepted`）。

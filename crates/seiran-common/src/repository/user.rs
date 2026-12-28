@@ -747,7 +747,7 @@ impl UserRepository for PgUserRepository {
 
 /// `ILIKE` パターン中の `%`/`_`/`\` をエスケープする（ユーザー入力をそのままワイルドカードに
 /// しないため。`actor_search.rs::escape_like` と同一ロジック）。
-fn escape_like(s: &str) -> String {
+pub(super) fn escape_like(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")

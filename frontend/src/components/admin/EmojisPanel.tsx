@@ -1,7 +1,9 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, CustomEmoji, DriveFile, EmojiImportStatus, RemoteEmoji, getErrorMessage } from "../../api/client";
 import { diffEdits } from "../../lib/editDiff";
+import { useCursorPagination } from "../../hooks/useCursorPagination";
+import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
 import RemoteImg from "../common/RemoteImg";
 import EmojiImportDialog from "./EmojiImportDialog";
 import panel from "../common/Panel.module.css";
@@ -10,6 +12,8 @@ import styles from "../../pages/Admin.module.css";
 import { useBackgroundImports } from "../../contexts/BackgroundImportsContext";
 
 type EmojiTab = "local" | "remote";
+
+const REMOTE_PAGE_SIZE = 100;
 
 export default function EmojisPanel() {
   const { t } = useTranslation();
@@ -21,10 +25,38 @@ export default function EmojisPanel() {
   const [keyword, setKeyword] = useState("");
 
   // リモート絵文字（#73）
-  const [remoteEmojis, setRemoteEmojis] = useState<RemoteEmoji[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const [remoteKeyword, setRemoteKeyword] = useState("");
+  // 入力をデバウンスした、いま一覧に適用しているキーワード。
+  const [appliedKeyword, setAppliedKeyword] = useState("");
+  const fetchRemotePage = useCallback(
+    (cursor: string) => {
+      const [lastSeenAt, id] = cursor.split("|");
+      return api.admin.listRemoteEmojis({
+        keyword: appliedKeyword,
+        until: { lastSeenAt, id },
+        limit: REMOTE_PAGE_SIZE,
+      });
+    },
+    [appliedKeyword]
+  );
+  const {
+    items: remoteEmojis,
+    setItems: setRemoteEmojis,
+    hasMore: remoteHasMore,
+    setHasMore: setRemoteHasMore,
+    loadingMore: remoteLoadingMore,
+    loadMore: loadMoreRemote,
+  } = useCursorPagination<RemoteEmoji>(
+    fetchRemotePage,
+    (em) => `${em.lastSeenAt}|${em.id}`,
+    REMOTE_PAGE_SIZE,
+    (e) => setRemoteError(getErrorMessage(e)),
+    undefined,
+    `${tab}|${appliedKeyword}`
+  );
+  const remoteSentinelRef = useInfiniteScrollSentinel<HTMLDivElement>(loadMoreRemote, remoteHasMore);
   const [importTarget, setImportTarget] = useState<RemoteEmoji | null>(null);
 
   const [shortcode, setShortcode] = useState("");
@@ -95,22 +127,36 @@ export default function EmojisPanel() {
     return () => clearInterval(timer);
   }, [importActive]);
 
-  function loadRemote(kw: string) {
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedKeyword(remoteKeyword.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [remoteKeyword]);
+
+  // リモートタブを開いたとき、およびキーワードが変わったときに先頭から取り直す。
+  // 前の取得は中断する（遅れて届いた古い検索結果で一覧を上書きしないため）。
+  useEffect(() => {
+    if (tab !== "remote") return;
+    const controller = new AbortController();
     setRemoteLoading(true);
     setRemoteError("");
     api.admin
-      .listRemoteEmojis(kw)
-      .then(setRemoteEmojis)
-      .catch((e) => setRemoteError(getErrorMessage(e)))
-      .finally(() => setRemoteLoading(false));
-  }
-
-  // リモートタブを開いたとき、およびキーワード入力の300msデバウンスで再取得する。
-  useEffect(() => {
-    if (tab !== "remote") return;
-    const timer = setTimeout(() => loadRemote(remoteKeyword), 300);
-    return () => clearTimeout(timer);
-  }, [tab, remoteKeyword]);
+      .listRemoteEmojis({ keyword: appliedKeyword, limit: REMOTE_PAGE_SIZE }, controller.signal)
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        setRemoteEmojis(rows);
+        setRemoteHasMore(rows.length === REMOTE_PAGE_SIZE);
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        setRemoteEmojis([]);
+        setRemoteHasMore(false);
+        setRemoteError(getErrorMessage(e));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRemoteLoading(false);
+      });
+    return () => controller.abort();
+  }, [tab, appliedKeyword, setRemoteEmojis, setRemoteHasMore]);
 
   const filteredEmojis = emojis.filter((em) => {
     const kw = keyword.trim().toLowerCase();
@@ -507,6 +553,7 @@ export default function EmojisPanel() {
                   <RemoteImg
                     src={em.imageUrl}
                     alt={em.shortcode}
+                    loading="lazy"
                     style={{ height: 28, width: 28, objectFit: "contain" }}
                   />
                   <div className={styles.grow}>
@@ -522,6 +569,11 @@ export default function EmojisPanel() {
               ))
             )}
           </div>
+          {!remoteLoading && remoteEmojis.length > 0 && remoteHasMore && (
+            <div ref={remoteSentinelRef} className={styles.sentinel}>
+              {remoteLoadingMore ? t("common:loading") : ""}
+            </div>
+          )}
         </>
       )}
 

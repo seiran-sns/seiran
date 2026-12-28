@@ -251,11 +251,19 @@ export const admin = {
   issueEmojiExportUrl() {
     return request<{ url: string }>("POST", "/admin/emojis/export/ticket");
   },
-  listRemoteEmojis(keyword?: string) {
-    const q = keyword?.trim()
-      ? `?keyword=${encodeURIComponent(keyword.trim())}`
-      : "";
-    return request<RemoteEmoji[]>("GET", `/admin/emojis/remote${q}`);
+  /** 直近に見つかった順のリモート絵文字。`until` は前ページ末尾の要素の値。 */
+  listRemoteEmojis(
+    opts: { keyword?: string; until?: { lastSeenAt: string; id: string }; limit: number },
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams();
+    if (opts.keyword) params.set("keyword", opts.keyword);
+    if (opts.until) {
+      params.set("until_last_seen_at", opts.until.lastSeenAt);
+      params.set("until_id", opts.until.id);
+    }
+    params.set("limit", String(opts.limit));
+    return request<RemoteEmoji[]>("GET", `/admin/emojis/remote?${params.toString()}`, undefined, signal);
   },
   importRemoteEmoji(body: {
     shortcode: string;

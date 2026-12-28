@@ -11,6 +11,8 @@ use axum::{extract::State, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use seiran_common::repository::RemoteEmojiIdPage;
+
 use crate::error::ApiError;
 use crate::handlers::admin::emojis::register_emoji;
 use crate::AppState;
@@ -191,19 +193,17 @@ pub async fn emoji_list_remote(
         .as_deref()
         .map(str::trim)
         .filter(|q| !q.is_empty());
-    let rows = state.remote_emojis.list(keyword).await.map_err(internal)?;
-    let host = body.host.as_deref().map(str::to_lowercase);
-    let rows: Vec<_> = rows
-        .into_iter()
-        .filter(|r| host.as_ref().is_none_or(|h| r.domain.to_lowercase() == *h))
-        .collect();
-    let rows = page_by_id(
-        rows,
-        |r| r.id,
-        parse_id(&body.since_id)?,
-        parse_id(&body.until_id)?,
-        clamp_limit(body.limit),
-    );
+    let rows = state
+        .remote_emojis
+        .list_by_id(RemoteEmojiIdPage {
+            keyword,
+            host: body.host.as_deref(),
+            since_id: parse_id(&body.since_id)?,
+            until_id: parse_id(&body.until_id)?,
+            limit: clamp_limit(body.limit) as i64,
+        })
+        .await
+        .map_err(internal)?;
     Ok(Json(
         rows.iter()
             .map(|r| {
