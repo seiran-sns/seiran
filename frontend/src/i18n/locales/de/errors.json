@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "Ungültiges Shortcode-Format",
   "INVALID_STATE": "Diese Aktion ist im aktuellen Zustand nicht verfügbar",
   "INVALID_TAG": "Ungültiges Tag-Format",
+  "INVALID_CATEGORY": "Ungültige Kategorie",
+  "CATEGORY_TOO_LONG": "Die Kategorie ist zu lang",
   "INVALID_TOKEN": "Dieser Link ist ungültig oder abgelaufen. Bitte bestätigen Sie Ihre E-Mail-Adresse erneut",
   "INVALID_USER_ID": "Ungültiger Benutzer",
   "INVALID_VISIBILITY": "Ungültige Sichtbarkeitseinstellung",

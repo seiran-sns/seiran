@@ -46,9 +46,22 @@
     "unblockConfirm": "IP {{ip}} のブロックを解除しますか？"
   },
   "emojisPanel": {
-    "title": "カスタム絵文字",
     "localTab": "ローカル",
     "remoteTab": "リモート",
+    "addTab": "追加",
+    "zipTab": "インポート・エクスポート",
+    "editTitle": "絵文字を編集",
+    "detailHint": "絵文字にマウスを載せると、ここに内容を表示します。クリックで編集、ドラッグでカテゴリを移動できます。",
+    "renameCategoryTitle": "カテゴリ名を変更",
+    "mergeCategoryConfirm": "カテゴリ「{{to}}」はすでにあります。「{{from}}」の絵文字をまとめますか？",
+    "detail": {
+      "category": "カテゴリ",
+      "tags": "タグ",
+      "license": "ライセンス",
+      "size": "画像サイズ",
+      "createdAt": "登録日時",
+      "none": "なし"
+    },
     "searchPlaceholder": "ショートコード・タグで検索",
     "remoteEmptyMessage": "現時点で認識できているリモート絵文字がありません。",
     "remoteLoadError": "リモート絵文字の取得に失敗しました。",
@@ -87,6 +100,7 @@
     "tagsLabel": "タグ（任意・空白またはカンマ区切り。ピッカーの部分一致対象）",
     "licenseLabel": "ライセンス（任意・1行）",
     "creating": "追加中...",
+    "addedMessage": "絵文字 :{{shortcode}}: を追加しました",
     "addButton": "絵文字を追加",
     "emptyMessage": "カスタム絵文字がありません。",
     "editButton": "編集",

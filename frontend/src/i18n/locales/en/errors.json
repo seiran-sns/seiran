@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "Invalid shortcode format",
   "INVALID_STATE": "This action isn't available in the current state",
   "INVALID_TAG": "Invalid tag format",
+  "INVALID_CATEGORY": "Invalid category",
+  "CATEGORY_TOO_LONG": "The category is too long",
   "INVALID_TOKEN": "This link is invalid or has expired. Please verify your email again",
   "INVALID_USER_ID": "Invalid user",
   "INVALID_VISIBILITY": "Invalid visibility setting",

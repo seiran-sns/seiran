@@ -54,6 +54,7 @@
 
 .group {
   margin-bottom: 10px;
+  scroll-margin-top: var(--emoji-group-sticky-top, 0px);
 }
 
 .groupTitle {
@@ -84,7 +85,7 @@
 /* 展開した長いセクションをスクロールしても「たたむ」を押せるよう、スクロール領域の上端に留める。 */
 .groupToggle {
   position: sticky;
-  top: 0;
+  top: var(--emoji-group-sticky-top, 0px);
   flex-shrink: 0;
   margin-top: 5px;
   padding: 2px 10px;

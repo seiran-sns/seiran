@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "ショートコードの形式が正しくありません",
   "INVALID_STATE": "現在の状態ではこの操作を実行できません",
   "INVALID_TAG": "タグの形式が正しくありません",
+  "INVALID_CATEGORY": "カテゴリの形式が正しくありません",
+  "CATEGORY_TOO_LONG": "カテゴリが長すぎます",
   "INVALID_TOKEN": "リンクが無効か期限切れです。メールの確認をやり直してください",
   "INVALID_USER_ID": "ユーザーの指定が正しくありません",
   "INVALID_VISIBILITY": "公開範囲の指定が正しくありません",

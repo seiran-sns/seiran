@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "自定义表情符号",
     "localTab": "本地",
     "remoteTab": "远程",
+    "addTab": "添加",
+    "zipTab": "导入 / 导出",
+    "editTitle": "编辑表情符号",
+    "detailHint": "将鼠标悬停在表情符号上，即可在此查看其内容。点击可编辑，拖动可移到其他类别。",
+    "renameCategoryTitle": "重命名类别",
+    "mergeCategoryConfirm": "类别“{{to}}”已存在。要将“{{from}}”的表情符号合并进去吗？",
+    "detail": {
+      "category": "类别",
+      "tags": "标签",
+      "license": "许可证",
+      "size": "图片尺寸",
+      "createdAt": "添加时间",
+      "none": "无"
+    },
     "searchPlaceholder": "通过短代码或标签搜索",
     "remoteEmptyMessage": "尚未识别远程表情符号。",
     "remoteLoadError": "无法加载远程表情符号。",
@@ -70,6 +83,7 @@
     "tagsLabel": "标签（可选，空格或逗号分隔。用于选择器中的部分匹配）",
     "licenseLabel": "许可证（可选，单行）",
     "creating": "添加中...",
+    "addedMessage": "已添加表情符号 :{{shortcode}}:",
     "addButton": "添加表情符号",
     "emptyMessage": "还没有自定义表情符号。",
     "editButton": "编辑",

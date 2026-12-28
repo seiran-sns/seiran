@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "短代码格式无效",
   "INVALID_STATE": "当前状态下无法执行此操作",
   "INVALID_TAG": "标签格式无效",
+  "INVALID_CATEGORY": "类别格式不正确",
+  "CATEGORY_TOO_LONG": "类别过长",
   "INVALID_TOKEN": "该链接无效或已过期。请再次验证您的电子邮件",
   "INVALID_USER_ID": "无效用户",
   "INVALID_VISIBILITY": "可见性设置无效",

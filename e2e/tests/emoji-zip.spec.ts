@@ -32,6 +32,7 @@ test("Misskey形式ZIPの絵文字インポートはジョブで進み、エク�
   const auth = { Authorization: `Bearer ${adminToken}` };
   const suffix = Date.now().toString(36);
   const good = `e2ezip_${suffix}`;
+  const category = `e2e_${good}`;
   const missing = `e2ezip_missing_${suffix}`;
   let importedId: string | null = null;
   try {
@@ -56,7 +57,7 @@ test("Misskey形式ZIPの絵文字インポートはジョブで進み、エク�
         {
           fileName: `${good}.png`,
           downloaded: true,
-          emoji: { name: good, category: "e2e", aliases: ["e2e_alias"], license: "CC0" },
+          emoji: { name: good, category, aliases: ["e2e_alias"], license: "CC0" },
         },
         { fileName: "bad.png", downloaded: true, emoji: { name: "bad-name", aliases: [] } },
         { fileName: `${missing}.png`, downloaded: true, emoji: { name: missing, aliases: [] } },
@@ -89,12 +90,13 @@ test("Misskey形式ZIPの絵文字インポートはジョブで進み、エク�
     const listRes = await request.get("/api/admin/emojis", { headers: auth });
     const emojis = (await listRes.json()) as { id: string; shortcode: string; category: string | null; tags: string[] }[];
     const imported = emojis.find((e) => e.shortcode === good);
-    expect(imported).toMatchObject({ category: "e2e", tags: ["e2e_alias"] });
+    expect(imported).toMatchObject({ category, tags: ["e2e_alias"] });
     importedId = imported?.id ?? null;
 
     // 管理画面にも直近のインポート結果が出る。
     await seedAuth(page, adminToken);
     await page.goto("/admin/emojis");
+    await page.getByRole("button", { name: "インポート・エクスポート", exact: true }).click();
     await expect(page.getByText("完了", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("追加: 1 / スキップ: 1 / 失敗: 1 / 合計: 3")).toBeVisible();
 
@@ -112,8 +114,43 @@ test("Misskey形式ZIPの絵文字インポートはジョブで進み、エク�
     };
     expect(exportedMeta.metaVersion).toBe(2);
     const entry = exportedMeta.emojis.find((e) => e.emoji.name === good);
-    expect(entry).toMatchObject({ downloaded: true, emoji: { category: "e2e", aliases: ["e2e_alias"] } });
+    expect(entry).toMatchObject({ downloaded: true, emoji: { category, aliases: ["e2e_alias"] } });
     expect(files.get(entry!.fileName)?.length ?? 0).toBeGreaterThan(0);
+
+    // 「ローカル」: カテゴリの改名と、ドラッグでのカテゴリ移動。
+    const currentCategory = async () => {
+      const res = await request.get("/api/admin/emojis", { headers: auth });
+      return ((await res.json()) as { id: string; category: string | null }[]).find((e) => e.id === importedId)?.category;
+    };
+    await page.getByRole("button", { name: "ローカル", exact: true }).click();
+    await page.getByPlaceholder("ショートコード・タグで検索").fill(good);
+    await page.getByRole("button", { name: category, exact: true }).click();
+    await page.getByRole("textbox", { name: "カテゴリ名を変更" }).fill(`${category}_new`);
+    await page.getByRole("textbox", { name: "カテゴリ名を変更" }).press("Enter");
+    await expect(page.getByRole("button", { name: `${category}_new`, exact: true })).toBeVisible();
+    expect(await currentCategory()).toBe(`${category}_new`);
+
+    // 改名前の一覧を開いたままの画面からの改名は、衝突として何も変えない。
+    const stale = await request.post("/api/admin/emojis/categories/rename", {
+      headers: auth,
+      data: { from: category, to: `${category}_other`, emoji_ids: [importedId] },
+    });
+    expect(stale.status()).toBe(409);
+    expect(await currentCategory()).toBe(`${category}_new`);
+
+    await page.getByPlaceholder("ショートコード・タグで検索").fill("");
+    const tile = page.getByRole("button", { name: `:${good}:`, exact: true });
+    await tile.hover();
+    await page.mouse.down();
+    const from = (await tile.boundingBox())!;
+    await page.mouse.move(from.x + 30, from.y + 10, { steps: 3 });
+    // 未分類の絵文字が無くても、ドラッグ中は移動先として現れる。
+    const uncategorized = page.getByText("未分類", { exact: true });
+    await expect(uncategorized).toBeVisible();
+    const to = (await uncategorized.boundingBox())!;
+    await page.mouse.move(to.x + 5, to.y + 5, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(currentCategory).toBeNull();
 
     // チケットが無効なら拒否、絵文字管理権限の無いユーザーにはチケットを出さない。
     expect((await request.get("/api/admin/emojis/export?ticket=invalid")).status()).toBe(401);

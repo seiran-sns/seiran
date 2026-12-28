@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "自訂表情符號",
     "localTab": "本地",
     "remoteTab": "遠端",
+    "addTab": "新增",
+    "zipTab": "匯入 / 匯出",
+    "editTitle": "編輯表情符號",
+    "detailHint": "將滑鼠移到表情符號上，即可在此查看其內容。點擊可編輯，拖曳可移到其他分類。",
+    "renameCategoryTitle": "重新命名分類",
+    "mergeCategoryConfirm": "分類「{{to}}」已存在。要將「{{from}}」的表情符號合併進去嗎？",
+    "detail": {
+      "category": "分類",
+      "tags": "標籤",
+      "license": "授權條款",
+      "size": "圖片尺寸",
+      "createdAt": "新增時間",
+      "none": "無"
+    },
     "searchPlaceholder": "以簡碼或標籤搜尋",
     "remoteEmptyMessage": "尚未辨識到遠端表情符號。",
     "remoteLoadError": "無法載入遠端表情符號。",
@@ -70,6 +83,7 @@
     "tagsLabel": "標籤（選填，以空格或逗號分隔。用於選擇器中的部分符合）",
     "licenseLabel": "授權條款（選填，單行）",
     "creating": "新增中...",
+    "addedMessage": "已新增表情符號 :{{shortcode}}:",
     "addButton": "新增表情符號",
     "emptyMessage": "尚無自訂表情符號。",
     "editButton": "編輯",

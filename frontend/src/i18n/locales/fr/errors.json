@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "Format de code court invalide",
   "INVALID_STATE": "Cette action n'est pas disponible dans l'état actuel",
   "INVALID_TAG": "Format de balise invalide",
+  "INVALID_CATEGORY": "Catégorie non valide",
+  "CATEGORY_TOO_LONG": "La catégorie est trop longue",
   "INVALID_TOKEN": "Ce lien n'est pas valide ou a expiré. Veuillez vérifier à nouveau votre adresse e-mail",
   "INVALID_USER_ID": "Utilisateur invalide",
   "INVALID_VISIBILITY": "Paramètre de visibilité non valide",

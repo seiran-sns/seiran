@@ -125,6 +125,25 @@ pub struct EmojiRow {
     pub license: Option<String>,
     pub created_at: DateTime<Utc>,
     pub url: Option<String>,
+    /// 画像の実寸とプレースホルダ。`url` と同じく `list_all` のみ解決する。
+    #[sqlx(default)]
+    pub width: Option<i32>,
+    #[sqlx(default)]
+    pub height: Option<i32>,
+    #[sqlx(default)]
+    pub blurhash: Option<String>,
+}
+
+/// 管理画面でのカテゴリの改名。`from`・`to` は前後の空白を除いて比べる（画面が同じカテゴリと
+/// してまとめて見せているため）。
+pub struct CategoryRename<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    /// 画面がそのカテゴリに表示していた絵文字。別の画面でほかのカテゴリへ移されていないかを確かめる。
+    pub emoji_ids: &'a [i64],
+    /// `to` がすでにあるカテゴリでも、まとめてよいか。`false` なら衝突として扱う
+    /// （まとめると元の分け方に戻せないため、画面の知らないカテゴリへは混ぜない）。
+    pub merge: bool,
 }
 
 /// 管理画面での絵文字の編集。`None` の項目は変えない。`category`・`license` の未設定
@@ -160,6 +179,14 @@ pub trait EmojiRepository: Send + Sync {
         id: i64,
         edit: EmojiEdit,
     ) -> Result<Result<Option<EmojiRow>, EditConflict>, sqlx::Error>;
+
+    /// カテゴリを改名し、変えた件数を返す。画面に表示していた絵文字の1つでも別の画面で
+    /// ほかのカテゴリにされていたら、何も変えず `Ok(Err(EditConflict))`。画面の知らない間に
+    /// `from` へ加わった絵文字は一緒に改名する（置いていくと古い名前のカテゴリが残るため）。
+    async fn rename_category(
+        &self,
+        rename: CategoryRename<'_>,
+    ) -> Result<Result<u64, EditConflict>, sqlx::Error>;
 
     /// 削除する。削除できたら true。
     async fn delete(&self, id: i64) -> Result<bool, sqlx::Error>;
@@ -205,7 +232,8 @@ impl EmojiRepository for PgEmojiRepository {
     async fn list_all(&self) -> Result<Vec<EmojiRow>, sqlx::Error> {
         sqlx::query_as::<_, EmojiRow>(
             "SELECT ce.id, ce.shortcode, ce.media_file_id, ce.category, ce.tags, ce.license, ce.created_at,
-                    rtrim(sp.public_url, '/') || '/' || mf.storage_key AS url
+                    rtrim(sp.public_url, '/') || '/' || mf.storage_key AS url,
+                    mf.width, mf.height, mf.blurhash
              FROM custom_emojis ce
              JOIN media_files mf ON mf.id = ce.media_file_id
              JOIN storage_providers sp ON sp.id = mf.storage_provider_id
@@ -292,6 +320,54 @@ impl EmojiRepository for PgEmojiRepository {
         .await?;
         tx.commit().await?;
         Ok(Ok(Some(row)))
+    }
+
+    async fn rename_category(
+        &self,
+        rename: CategoryRename<'_>,
+    ) -> Result<Result<u64, EditConflict>, sqlx::Error> {
+        let (from, to) = (rename.from.trim(), rename.to.trim());
+        let mut tx = self.pool.begin().await?;
+        // 同時に改名した2画面が行を逆順にロックしてデッドロックしないよう、id 順にロックする。
+        let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
+            "SELECT id, category FROM custom_emojis
+             WHERE id = ANY($1) OR btrim(category) = $2 OR btrim(category) = $3
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(rename.emoji_ids)
+        .bind(from)
+        .bind(to)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut targets = Vec::new();
+        for (id, category) in rows {
+            let current = category.as_deref().unwrap_or_default().trim().to_owned();
+            if rename.emoji_ids.contains(&id) || current == from {
+                let edit = Edit::Change {
+                    from: from.to_owned(),
+                    to: to.to_owned(),
+                };
+                if edit.apply_value(&current).is_err() {
+                    return Ok(Err(EditConflict));
+                }
+                targets.push(id);
+            } else if !rename.merge {
+                return Ok(Err(EditConflict));
+            }
+        }
+        // 表示していた絵文字がすべて消えていたら、改名する相手がもう無い。
+        if targets.is_empty() {
+            return Ok(Err(EditConflict));
+        }
+        let result = sqlx::query("UPDATE custom_emojis SET category = $2 WHERE id = ANY($1)")
+            .bind(&targets)
+            .bind(to)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Ok(result.rows_affected()))
     }
 
     async fn delete(&self, id: i64) -> Result<bool, sqlx::Error> {
