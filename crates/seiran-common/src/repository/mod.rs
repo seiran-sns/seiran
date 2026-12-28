@@ -108,7 +108,7 @@ pub use emoji::{
     is_valid_emoji_shortcode, parse_custom_emoji_shortcode, parse_reaction_shortcode_and_host,
     with_poll_option_names,
 };
-pub use emoji::{EmojiEdit, EmojiRepository, EmojiRow, PgEmojiRepository};
+pub use emoji::{CategoryRename, EmojiEdit, EmojiRepository, EmojiRow, PgEmojiRepository};
 pub use follow::{FollowListRow, FollowRepository, PgFollowRepository};
 pub use follow_import::{
     FollowImportItemOutcome, FollowImportProgress, FollowImportRepository, FollowImportRequestRow,

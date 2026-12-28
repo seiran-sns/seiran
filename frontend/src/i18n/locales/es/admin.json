@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "emojis personalizados",
     "localTab": "Local",
     "remoteTab": "Remoto",
+    "addTab": "Añadir",
+    "zipTab": "Importar / Exportar",
+    "editTitle": "Editar emoji",
+    "detailHint": "Pasa el ratón sobre un emoji para ver aquí sus detalles. Haz clic para editarlo o arrástralo para cambiarlo de categoría.",
+    "renameCategoryTitle": "Cambiar el nombre de la categoría",
+    "mergeCategoryConfirm": "La categoría «{{to}}» ya existe. ¿Combinar en ella los emojis de «{{from}}»?",
+    "detail": {
+      "category": "Categoría",
+      "tags": "Etiquetas",
+      "license": "Licencia",
+      "size": "Tamaño de la imagen",
+      "createdAt": "Fecha de registro",
+      "none": "Ninguno"
+    },
     "searchPlaceholder": "Buscar por código corto o etiqueta",
     "remoteEmptyMessage": "Aún no se reconocen emojis remotos.",
     "remoteLoadError": "No se pudieron cargar emojis remotos.",
@@ -70,6 +83,7 @@
     "tagsLabel": "Etiquetas (opcionales, separadas por espacios o comas. Se utilizan para coincidencias parciales en el selector)",
     "licenseLabel": "Licencia (opcional, una sola línea)",
     "creating": "Añadiendo...",
+    "addedMessage": "Emoji :{{shortcode}}: añadido",
     "addButton": "Agregar emojis",
     "emptyMessage": "Aún no hay emojis personalizados.",
     "editButton": "Editar",

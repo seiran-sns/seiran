@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "Émojis personnalisés",
     "localTab": "Locale",
     "remoteTab": "Télécommande",
+    "addTab": "Ajouter",
+    "zipTab": "Importer / Exporter",
+    "editTitle": "Modifier l'emoji",
+    "detailHint": "Survolez un emoji pour afficher ses détails ici. Cliquez pour le modifier ou faites-le glisser pour le changer de catégorie.",
+    "renameCategoryTitle": "Renommer la catégorie",
+    "mergeCategoryConfirm": "La catégorie « {{to}} » existe déjà. Y fusionner les emojis de « {{from}} » ?",
+    "detail": {
+      "category": "Catégorie",
+      "tags": "Tags",
+      "license": "Licence",
+      "size": "Taille de l'image",
+      "createdAt": "Ajouté le",
+      "none": "Aucun"
+    },
     "searchPlaceholder": "Rechercher par shortcode ou tag",
     "remoteEmptyMessage": "Aucun emoji à distance n'est encore reconnu.",
     "remoteLoadError": "Échec du chargement des emojis distants.",
@@ -70,6 +83,7 @@
     "tagsLabel": "Balises (facultatif, séparés par des espaces ou des virgules. Utilisés pour les correspondances partielles dans le sélecteur)",
     "licenseLabel": "Licence (facultatif, ligne unique)",
     "creating": "Ajout...",
+    "addedMessage": "Emoji :{{shortcode}}: ajouté",
     "addButton": "Ajouter des emoji",
     "emptyMessage": "Pas encore d'émojis personnalisés.",
     "editButton": "Modifier",

@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "Formato de código corto no válido",
   "INVALID_STATE": "Esta acción no está disponible en el estado actual",
   "INVALID_TAG": "Formato de etiqueta no válido",
+  "INVALID_CATEGORY": "Categoría no válida",
+  "CATEGORY_TOO_LONG": "La categoría es demasiado larga",
   "INVALID_TOKEN": "Este enlace no es válido o ha caducado. Por favor verifique su correo electrónico nuevamente",
   "INVALID_USER_ID": "Usuario no válido",
   "INVALID_VISIBILITY": "Configuración de visibilidad no válida",

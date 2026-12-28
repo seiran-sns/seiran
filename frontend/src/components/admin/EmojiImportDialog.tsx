@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Modal from "../common/Modal";
 import { api, CustomEmoji, getErrorMessage } from "../../api/client";
+import { parseTags } from "../../lib/emojiTags";
 import RemoteImg from "../common/RemoteImg";
 import EmojiCategoryInput from "./EmojiCategoryInput";
 import styles from "../../pages/Admin.module.css";
@@ -72,10 +73,7 @@ export default function EmojiImportDialog({
         shortcode,
         image_url: imageUrl,
         category: category.trim() || undefined,
-        tags: tags
-          .split(/[\s,]+/)
-          .map((t) => t.trim())
-          .filter(Boolean),
+        tags: parseTags(tags),
         license: license.trim() || undefined,
       });
       onImported(emoji);

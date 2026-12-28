@@ -46,9 +46,22 @@
     "unblockConfirm": "Unblock IP {{ip}}?"
   },
   "emojisPanel": {
-    "title": "Custom emojis",
     "localTab": "Local",
     "remoteTab": "Remote",
+    "addTab": "Add",
+    "zipTab": "Import / Export",
+    "editTitle": "Edit emoji",
+    "detailHint": "Hover over an emoji to see its details here. Click to edit, or drag to move it to another category.",
+    "renameCategoryTitle": "Rename category",
+    "mergeCategoryConfirm": "The category \"{{to}}\" already exists. Merge the emoji in \"{{from}}\" into it?",
+    "detail": {
+      "category": "Category",
+      "tags": "Tags",
+      "license": "License",
+      "size": "Image size",
+      "createdAt": "Added",
+      "none": "None"
+    },
     "searchPlaceholder": "Search by shortcode or tag",
     "remoteEmptyMessage": "No remote emojis recognized yet.",
     "remoteLoadError": "Failed to load remote emojis.",
@@ -87,6 +100,7 @@
     "tagsLabel": "Tags (optional, space or comma separated. Used for partial matches in the picker)",
     "licenseLabel": "License (optional, single line)",
     "creating": "Adding...",
+    "addedMessage": "Added the emoji :{{shortcode}}:",
     "addButton": "Add emoji",
     "emptyMessage": "No custom emojis yet.",
     "editButton": "Edit",

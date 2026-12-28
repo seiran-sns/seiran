@@ -13,11 +13,12 @@
 mod support;
 
 use seiran_common::repository::{
-    AuthRateLimitRepository, DmRepository, FollowRepository, HashtagRepository, ListRepository,
-    NewReaction, PgAuthRateLimitRepository, PgDmRepository, PgFollowRepository,
-    PgHashtagRepository, PgListRepository, PgPinnedPostsRepository, PgPostRepository,
-    PgReactionRepository, PgRemoteEmojiRepository, PinnedPostsRepository, PostRepository,
-    ReactionRepository, RemoteEmojiIdPage, RemoteEmojiRepository, TimelinePost, MAX_PINNED_POSTS,
+    AuthRateLimitRepository, CategoryRename, DmRepository, EmojiEdit, EmojiRepository,
+    FollowRepository, HashtagRepository, ListRepository, NewReaction, PgAuthRateLimitRepository,
+    PgDmRepository, PgEmojiRepository, PgFollowRepository, PgHashtagRepository, PgListRepository,
+    PgPinnedPostsRepository, PgPostRepository, PgReactionRepository, PgRemoteEmojiRepository,
+    PinnedPostsRepository, PostRepository, ReactionRepository, RemoteEmojiIdPage,
+    RemoteEmojiRepository, TimelinePost, MAX_PINNED_POSTS,
 };
 use support::{
     create_fixture_local_actor, create_fixture_post, test_db_pool, unique_suffix, FixturePost,
@@ -1456,4 +1457,115 @@ async fn remote_emoji_find_displayed_prefers_same_image_with_license() {
         Some((other, Some("CC0".to_owned())))
     );
     assert_eq!(found(replaced, None).await, None);
+}
+
+/// カテゴリの改名は、画面の知らない間に加わった絵文字ごと改名し、別の画面の変更（移動・改名・
+/// 同名カテゴリの作成）と重なったら何も変えないこと。
+#[tokio::test]
+#[ignore = "実DBが必要"]
+async fn emoji_category_rename_detects_concurrent_changes() {
+    let pool = test_db_pool().await;
+    let repo = PgEmojiRepository::new(pool.clone());
+    let provider_id: i64 = sqlx::query_scalar(
+        "INSERT INTO storage_providers (name, endpoint, bucket, access_key, secret_key, public_url, is_active)
+         VALUES ('category-rename-test', 'https://s3.integration-test.invalid', 'test', 'test', 'test',
+                 'https://media.integration-test.invalid', false)
+         RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let suffix = unique_suffix();
+    let name = |n: &str| format!("{n}{suffix}");
+    let (old, new, other) = (name("old"), name("new"), name("other"));
+    let mut ids = Vec::new();
+    for (i, category) in [&old, &old, &old, &other].into_iter().enumerate() {
+        let id = seiran_common::generate_snowflake_id(chrono::Utc::now());
+        sqlx::query(
+            "INSERT INTO media_files (id, storage_provider_id, sha256, size, storage_key)
+             VALUES ($1, $2, $3, 1, $4)",
+        )
+        .bind(id)
+        .bind(provider_id)
+        .bind(format!("{id:0>64}"))
+        .bind(format!("test/{id}.webp"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        repo.insert(
+            id,
+            &name(&format!("cat{i}_")),
+            id,
+            Some(category),
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let rename = |from: &str, to: &str, emoji_ids: &[i64], merge: bool| {
+        let (repo, from, to, emoji_ids) =
+            (&repo, from.to_owned(), to.to_owned(), emoji_ids.to_vec());
+        async move {
+            repo.rename_category(CategoryRename {
+                from: &from,
+                to: &to,
+                emoji_ids: &emoji_ids,
+                merge,
+            })
+            .await
+            .unwrap()
+            .ok()
+        }
+    };
+    let categories = || async {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT category FROM custom_emojis WHERE id = ANY($1) ORDER BY id",
+        )
+        .bind(&ids)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect::<Vec<_>>()
+    };
+
+    // 3つ目は画面の知らない間に加わった絵文字。
+    assert_eq!(rename(&old, &new, &ids[..2], false).await, Some(3));
+    let renamed = vec![new.clone(), new.clone(), new.clone(), other.clone()];
+    assert_eq!(categories().await, renamed);
+    // 改名済みなのに古い名前からほかの名前へ変えようとした。
+    assert_eq!(rename(&old, &name("x"), &ids[..2], false).await, None);
+    // 画面の知らない同名カテゴリへは混ぜない。
+    assert_eq!(rename(&new, &other, &ids[..3], false).await, None);
+    assert_eq!(categories().await, renamed);
+
+    // 1つがほかのカテゴリへ移されていたら、残りも変えない。
+    let moved = EmojiEdit {
+        category: Some(seiran_common::edit_diff::Edit::Set(other.clone())),
+        tags: None,
+        license: None,
+    };
+    repo.update(ids[0], moved).await.unwrap().unwrap();
+    assert_eq!(rename(&new, &old, &ids[..3], false).await, None);
+    assert_eq!(categories().await[1], new);
+
+    assert_eq!(rename(&new, &other, &ids[1..3], true).await, Some(2));
+    assert_eq!(categories().await, vec![other.clone(); 4]);
+
+    for id in &ids {
+        repo.delete(*id).await.unwrap();
+    }
+    sqlx::query("DELETE FROM media_files WHERE id = ANY($1)")
+        .bind(&ids)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM storage_providers WHERE id = $1")
+        .bind(provider_id)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

@@ -1,0 +1,125 @@
+.search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+/* 展開したカテゴリの「たたむ」を、画面上端に張り付く管理画面のタブの下に留める。 */
+.list {
+  --emoji-group-sticky-top: 56px;
+}
+
+.item {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.itemDragging {
+  opacity: 0.35;
+}
+
+.zone {
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: 8px;
+  /* 枠の有無で一覧の位置をずらさないよう、outline で描く。 */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+.zoneActive {
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+
+.zoneOver {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-deep);
+}
+
+.titleButton {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.titleButton:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.titleForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.titleInput {
+  flex: 1 1 160px;
+  max-width: 320px;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  /* iOS Safari はフォーカス対象が16px未満だとページを自動拡大する。 */
+  font-size: 16px;
+  font-family: inherit;
+}
+
+.titleAction {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.titleAction:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.detail {
+  padding: 24px 20px;
+}
+
+.detailImg {
+  display: block;
+  max-width: 100%;
+  height: 128px;
+  object-fit: contain;
+  margin: 0 auto 12px;
+}
+
+.detailCode {
+  text-align: center;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.detailList {
+  margin: 20px 0 0;
+}
+
+.detailList dt {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.detailList dd {
+  margin: 2px 0 14px;
+  font-size: 0.92rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

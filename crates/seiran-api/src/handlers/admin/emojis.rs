@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use seiran_common::edit_diff::Edit;
 use seiran_common::generate_snowflake_id;
-use seiran_common::repository::{EmojiEdit, EmojiRow};
+use seiran_common::repository::{CategoryRename, EmojiEdit, EmojiRow};
 
 use crate::error::ApiError;
 use crate::AppState;
@@ -29,6 +29,10 @@ pub struct EmojiResponse {
     /// 画像プレビュー用 URL。`list_emojis` のみ解決済み、`create_emoji` の直後レスポンスは
     /// `None`（呼び出し元は登録後に一覧を再取得するため実害はない）。
     pub url: Option<String>,
+    /// 画像の実寸とプレースホルダ（一覧の並べ方に使う）。`url` と同じく `list_emojis` のみ。
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub blurhash: Option<String>,
 }
 
 impl From<EmojiRow> for EmojiResponse {
@@ -42,6 +46,9 @@ impl From<EmojiRow> for EmojiResponse {
             license: r.license,
             created_at: r.created_at,
             url: r.url,
+            width: r.width,
+            height: r.height,
+            blurhash: r.blurhash,
         }
     }
 }
@@ -67,6 +74,23 @@ pub struct UpdateEmojiRequest {
     pub category: Option<Edit<String>>,
     pub tags: Option<Edit<Vec<String>>>,
     pub license: Option<Edit<String>>,
+}
+
+/// カテゴリの改名。`from`・`to` は `seiran_common::edit_diff` と同じ「編集前・編集後」。
+#[derive(Deserialize)]
+pub struct RenameCategoryRequest {
+    pub from: String,
+    pub to: String,
+    /// 画面がそのカテゴリに表示していた絵文字の ID。
+    pub emoji_ids: Vec<String>,
+    /// `to` がすでにあるカテゴリでも、まとめてよいか。
+    #[serde(default)]
+    pub merge: bool,
+}
+
+#[derive(Serialize)]
+pub struct RenameCategoryResponse {
+    pub renamed: u64,
 }
 
 /// shortcode を検証する。`custom_emojis.shortcode` は `VARCHAR(100)` のため、文字種チェックに
@@ -244,6 +268,37 @@ pub async fn update_emoji(
 
     row.map(|r| Json(r.into()))
         .ok_or(ApiError::NotFound("EMOJI_NOT_FOUND"))
+}
+
+/// POST /api/admin/emojis/categories/rename — カテゴリを改名する。別の画面の変更と重なったら
+/// 何も変えず `EDIT_CONFLICT`。
+pub async fn rename_category(
+    State(state): State<AppState>,
+    Json(req): Json<RenameCategoryRequest>,
+) -> Result<Json<RenameCategoryResponse>, ApiError> {
+    // 未設定は「カテゴリ」ではないので、改名の元にも先にもできない。
+    if req.from.trim().is_empty() || req.to.trim().is_empty() {
+        return Err(ApiError::BadRequest("INVALID_CATEGORY".to_owned()));
+    }
+    validate_category(req.to.trim())?;
+    let emoji_ids = req
+        .emoji_ids
+        .iter()
+        .map(|id| id.parse::<i64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ApiError::BadRequest("INVALID_EMOJI_ID".to_owned()))?;
+
+    let renamed = state
+        .emojis
+        .rename_category(CategoryRename {
+            from: &req.from,
+            to: &req.to,
+            emoji_ids: &emoji_ids,
+            merge: req.merge,
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))??;
+    Ok(Json(RenameCategoryResponse { renamed }))
 }
 
 /// DELETE /api/admin/emojis/:id

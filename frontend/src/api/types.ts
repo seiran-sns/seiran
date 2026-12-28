@@ -192,6 +192,10 @@ export interface CustomEmoji {
   created_at: string;
   /** 画像プレビュー用 URL。`listEmojis` のみ解決済み、`createEmoji` の直後レスポンスは null。 */
   url: string | null;
+  /** 画像の実寸とプレースホルダ。`url` と同じく `listEmojis` のみ。 */
+  width?: number | null;
+  height?: number | null;
+  blurhash?: string | null;
 }
 
 /** `GET /api/emojis`（公開、Misskey互換）の1件。バックエンドは `#[serde(rename_all = "camelCase")]`。 */

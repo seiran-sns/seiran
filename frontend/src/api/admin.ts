@@ -233,6 +233,11 @@ export const admin = {
       body,
     );
   },
+  /** カテゴリの改名。`emoji_ids` は画面がそのカテゴリに表示していた絵文字で、別の画面で移されて
+   * いたら `EDIT_CONFLICT`。`merge` はすでにあるカテゴリへまとめてよいか（false なら衝突）。 */
+  renameEmojiCategory(body: { from: string; to: string; emoji_ids: string[]; merge: boolean }) {
+    return request<{ renamed: number }>("POST", "/admin/emojis/categories/rename", body);
+  },
   deleteEmoji(id: string) {
     return request<void>("DELETE", `/admin/emojis/${encodeURIComponent(id)}`);
   },

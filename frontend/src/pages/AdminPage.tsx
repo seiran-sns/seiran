@@ -15,6 +15,7 @@ import AuthIpBlocksPanel from "../components/admin/AuthIpBlocksPanel";
 import ServerBlocksPanel from "../components/admin/ServerBlocksPanel";
 import { useAuth } from "../contexts/AuthContext";
 import { useStreamingContext } from "../contexts/StreamingContext";
+import { AdminRightPane, AdminRightPaneProvider } from "../contexts/AdminRightPaneContext";
 import { useBackgroundImports } from "../contexts/BackgroundImportsContext";
 import { AdminTopic, canAccessAdminPage, getAdminTopics } from "../lib/roles";
 import { useSwipe } from "../hooks/useSwipe";
@@ -99,5 +100,9 @@ export default function AdminPage() {
     </div>
   );
 
-  return <AppShell center={center} right={right} />;
+  return (
+    <AdminRightPaneProvider>
+      <AppShell center={center} right={<AdminRightPane fallback={right} />} />
+    </AdminRightPaneProvider>
+  );
 }

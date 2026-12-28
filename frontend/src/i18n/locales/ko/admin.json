@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "맞춤 이모티콘",
     "localTab": "현지의",
     "remoteTab": "원격",
+    "addTab": "추가",
+    "zipTab": "가져오기 / 내보내기",
+    "editTitle": "이모지 편집",
+    "detailHint": "이모지에 마우스를 올리면 여기에 내용이 표시됩니다. 클릭하면 편집, 드래그하면 카테고리를 옮길 수 있습니다.",
+    "renameCategoryTitle": "카테고리 이름 변경",
+    "mergeCategoryConfirm": "카테고리 '{{to}}'이(가) 이미 있습니다. '{{from}}'의 이모지를 합치시겠습니까?",
+    "detail": {
+      "category": "카테고리",
+      "tags": "태그",
+      "license": "라이선스",
+      "size": "이미지 크기",
+      "createdAt": "등록 일시",
+      "none": "없음"
+    },
     "searchPlaceholder": "단축 코드 또는 태그로 검색",
     "remoteEmptyMessage": "아직 인식된 원격 이모티콘이 없습니다.",
     "remoteLoadError": "원격 이모티콘을 로드하지 못했습니다.",
@@ -70,6 +83,7 @@
     "tagsLabel": "태그(선택 사항, 공백 또는 쉼표로 구분됨. 선택기에서 부분 일치에 사용됨)",
     "licenseLabel": "라이센스(선택 사항, 단일 라인)",
     "creating": "첨가...",
+    "addedMessage": "이모지 :{{shortcode}}: 을(를) 추가했습니다",
     "addButton": "이모티콘 추가",
     "emptyMessage": "아직 맞춤 이모티콘이 없습니다.",
     "editButton": "편집하다",

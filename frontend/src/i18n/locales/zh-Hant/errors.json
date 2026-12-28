@@ -34,6 +34,8 @@
   "INVALID_SHORTCODE": "簡碼格式無效",
   "INVALID_STATE": "目前狀態下無法執行此操作",
   "INVALID_TAG": "標籤格式無效",
+  "INVALID_CATEGORY": "分類格式不正確",
+  "CATEGORY_TOO_LONG": "分類過長",
   "INVALID_TOKEN": "此連結無效或已過期。請重新驗證您的電子郵件",
   "INVALID_USER_ID": "使用者無效",
   "INVALID_VISIBILITY": "可見度設定無效",

@@ -29,9 +29,22 @@
     }
   },
   "emojisPanel": {
-    "title": "Benutzerdefinierte Emojis",
     "localTab": "Lokal",
     "remoteTab": "Fernbedienung",
+    "addTab": "Hinzufügen",
+    "zipTab": "Import / Export",
+    "editTitle": "Emoji bearbeiten",
+    "detailHint": "Bewege die Maus über ein Emoji, um hier die Details zu sehen. Klicken zum Bearbeiten, Ziehen zum Verschieben in eine andere Kategorie.",
+    "renameCategoryTitle": "Kategorie umbenennen",
+    "mergeCategoryConfirm": "Die Kategorie „{{to}}“ existiert bereits. Emojis aus „{{from}}“ dorthin zusammenführen?",
+    "detail": {
+      "category": "Kategorie",
+      "tags": "Tags",
+      "license": "Lizenz",
+      "size": "Bildgröße",
+      "createdAt": "Hinzugefügt",
+      "none": "Keine Angabe"
+    },
     "searchPlaceholder": "Suche nach Shortcode oder Tag",
     "remoteEmptyMessage": "Es wurden noch keine Remote-Emojis erkannt.",
     "remoteLoadError": "Remote-Emojis konnten nicht geladen werden.",
@@ -70,6 +83,7 @@
     "tagsLabel": "Tags (optional, durch Leerzeichen oder Komma getrennt. Wird für Teilübereinstimmungen in der Auswahl verwendet)",
     "licenseLabel": "Lizenz (optional, einzeilig)",
     "creating": "Hinzufügen...",
+    "addedMessage": "Emoji :{{shortcode}}: hinzugefügt",
     "addButton": "Emoji hinzufügen",
     "emptyMessage": "Noch keine benutzerdefinierten Emojis.",
     "editButton": "Bearbeiten",

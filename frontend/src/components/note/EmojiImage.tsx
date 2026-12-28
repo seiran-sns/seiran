@@ -31,7 +31,7 @@ export default function EmojiImage({ src, alt, blurhash, span = 1, rootRef }: Em
   return (
     <span ref={wrapRef} className={styles.wrap} style={{ width: `${emojiSpanWidthEm(span)}em` }}>
       {visible && !loaded && placeholderUrl && (
-        <img className={styles.layer} src={placeholderUrl} alt="" aria-hidden="true" data-emoji="" />
+        <img className={styles.layer} src={placeholderUrl} alt="" aria-hidden="true" data-emoji="" draggable={false} />
       )}
       {visible && (
         <img
@@ -40,6 +40,8 @@ export default function EmojiImage({ src, alt, blurhash, span = 1, rootRef }: Em
           src={src}
           alt={alt}
           data-emoji=""
+          // 画像単体のドラッグにせず、絵文字のボタンごとドラッグさせる（管理画面のカテゴリ移動）。
+          draggable={false}
           loading="lazy"
           onLoad={() => setLoaded(true)}
         />
