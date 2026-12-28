@@ -72,8 +72,6 @@
     "creating": "첨가...",
     "addButton": "이모티콘 추가",
     "emptyMessage": "아직 맞춤 이모티콘이 없습니다.",
-    "editTagsPlaceholder": "공백 또는 쉼표로 구분됨",
-    "editLicensePlaceholder": "라이센스(선택 사항, 단일 라인)",
     "editButton": "편집하다",
     "deleteConfirm": "이모티콘 삭제 :{{shortcode}}:?"
   },

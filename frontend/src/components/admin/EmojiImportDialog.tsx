@@ -1,8 +1,9 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Modal from "../common/Modal";
 import { api, CustomEmoji, getErrorMessage } from "../../api/client";
 import RemoteImg from "../common/RemoteImg";
+import EmojiCategoryInput from "./EmojiCategoryInput";
 import styles from "../../pages/Admin.module.css";
 
 interface EmojiImportDialogProps {
@@ -38,10 +39,17 @@ export default function EmojiImportDialog({
 }: EmojiImportDialogProps) {
   const { t } = useTranslation();
   const [category, setCategory] = useState("");
+  const [localEmojis, setLocalEmojis] = useState<CustomEmoji[]>([]);
   const [tags, setTags] = useState(initialTags?.join(" ") ?? "");
   const [license, setLicense] = useState(initialLicense ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(initialError ?? "");
+
+  // カテゴリの入力候補用。取れなくても手で入力できるので、失敗は表示しない。
+  useEffect(() => {
+    if (!open) return;
+    api.admin.listEmojis().then(setLocalEmojis).catch(() => {});
+  }, [open]);
 
   function reset() {
     setCategory("");
@@ -100,7 +108,7 @@ export default function EmojiImportDialog({
         )}
         <label className={styles.label}>
           {t("admin:emojiImportDialog.categoryLabel")}
-          <input className={styles.input} value={category} onChange={(e) => setCategory(e.target.value)} />
+          <EmojiCategoryInput value={category} onChange={setCategory} emojis={localEmojis} />
         </label>
         <label className={styles.label}>
           {t("admin:emojiImportDialog.tagsLabel")}

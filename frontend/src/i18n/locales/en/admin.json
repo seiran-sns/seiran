@@ -89,8 +89,6 @@
     "creating": "Adding...",
     "addButton": "Add emoji",
     "emptyMessage": "No custom emojis yet.",
-    "editTagsPlaceholder": "Space or comma separated",
-    "editLicensePlaceholder": "License (optional, single line)",
     "editButton": "Edit",
     "deleteConfirm": "Delete the emoji :{{shortcode}}:?"
   },

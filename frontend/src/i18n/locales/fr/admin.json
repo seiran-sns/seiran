@@ -72,8 +72,6 @@
     "creating": "Ajout...",
     "addButton": "Ajouter des emoji",
     "emptyMessage": "Pas encore d'émojis personnalisés.",
-    "editTagsPlaceholder": "Espace ou virgule séparés",
-    "editLicensePlaceholder": "Licence (facultatif, ligne unique)",
     "editButton": "Modifier",
     "deleteConfirm": "Supprimez l'emoji :{{shortcode}}:?"
   },

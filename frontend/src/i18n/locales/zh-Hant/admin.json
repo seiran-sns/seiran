@@ -72,8 +72,6 @@
     "creating": "新增中...",
     "addButton": "新增表情符號",
     "emptyMessage": "尚無自訂表情符號。",
-    "editTagsPlaceholder": "以空格或逗號分隔",
-    "editLicensePlaceholder": "授權條款（選填，單行）",
     "editButton": "編輯",
     "deleteConfirm": "要刪除表情符號：{{shortcode}}嗎？"
   },

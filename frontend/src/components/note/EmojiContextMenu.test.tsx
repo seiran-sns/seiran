@@ -5,7 +5,7 @@ import EmojiContextMenu from "./EmojiContextMenu";
 
 const { lookup } = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock("../../api/client", () => ({
-  api: { admin: { lookupRemoteEmoji: lookup } },
+  api: { admin: { lookupRemoteEmoji: lookup, listEmojis: async () => [{ category: "動物" }, { category: null }, { category: "動物" }] } },
   getErrorMessage: String,
 }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: { role: "admin" } }) }));
@@ -57,6 +57,8 @@ describe("EmojiContextMenu のインポート画面", () => {
     });
     expect(container.querySelector("textarea")!.value).toBe("CC BY 4.0");
     expect([...container.querySelectorAll("input")].map((i) => i.value)).toContain("猫 cat");
+    // 登録済みの絵文字のカテゴリを、重複なく入力候補に出す。
+    expect([...container.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"))).toEqual(["動物"]);
   });
 
   it("カタログを引く通信に失敗したときは、エラーを表示して開く", async () => {

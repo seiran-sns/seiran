@@ -5,6 +5,7 @@ import { diffEdits } from "../../lib/editDiff";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
 import RemoteImg from "../common/RemoteImg";
+import EmojiCategoryInput from "./EmojiCategoryInput";
 import EmojiImportDialog from "./EmojiImportDialog";
 import panel from "../common/Panel.module.css";
 import TwemojiText from "../common/TwemojiText";
@@ -68,8 +69,9 @@ export default function EmojisPanel() {
   const [creating, setCreating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // タグ・ライセンスのインライン編集（#49, #63）
+  // カテゴリ・タグ・ライセンスのインライン編集（#49, #63）
   const [editId, setEditId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] = useState("");
   const [editTags, setEditTags] = useState("");
   const [editLicense, setEditLicense] = useState("");
 
@@ -279,6 +281,7 @@ export default function EmojisPanel() {
 
   function startEdit(em: CustomEmoji) {
     setEditId(em.id);
+    setEditCategory(em.category ?? "");
     setEditTags(em.tags.join(" "));
     setEditLicense(em.license ?? "");
     setError("");
@@ -292,8 +295,8 @@ export default function EmojisPanel() {
       await api.admin.updateEmoji(
         em.id,
         diffEdits(
-          { tags: em.tags, license: em.license ?? "" },
-          { tags: parseTags(editTags), license: editLicense.trim() },
+          { category: em.category ?? "", tags: em.tags, license: em.license ?? "" },
+          { category: editCategory.trim(), tags: parseTags(editTags), license: editLicense.trim() },
         ),
       );
       setEditId(null);
@@ -448,7 +451,7 @@ export default function EmojisPanel() {
             </label>
             <label className={styles.label}>
               {t("admin:emojisPanel.categoryLabel")}
-              <input className={styles.input} value={category} onChange={(e) => setCategory(e.target.value)} />
+              <EmojiCategoryInput value={category} onChange={setCategory} emojis={emojis} />
             </label>
             <label className={styles.label}>
               {t("admin:emojisPanel.tagsLabel")}
@@ -487,22 +490,29 @@ export default function EmojisPanel() {
                 {em.url && <img src={em.url} alt={em.shortcode} style={{ height: 28, width: 28, objectFit: "contain" }} />}
                 <div className={styles.grow}>
                   <div className={styles.primaryText}>:{em.shortcode}:</div>
-                  {em.category && <div className={styles.subText}>{em.category}</div>}
                   {editId === em.id ? (
                     <div className={styles.actions} style={{ marginTop: 6, flexDirection: "column", alignItems: "stretch" }}>
-                      <input
-                        className={styles.input}
-                        value={editTags}
-                        onChange={(e) => setEditTags(e.target.value)}
-                        placeholder={t("admin:emojisPanel.editTagsPlaceholder")}
-                      />
-                      <textarea
-                        className={styles.input}
-                        rows={4}
-                        value={editLicense}
-                        onChange={(e) => setEditLicense(e.target.value)}
-                        placeholder={t("admin:emojisPanel.editLicensePlaceholder")}
-                      />
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.categoryLabel")}
+                        <EmojiCategoryInput value={editCategory} onChange={setEditCategory} emojis={emojis} />
+                      </label>
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.tagsLabel")}
+                        <input
+                          className={styles.input}
+                          value={editTags}
+                          onChange={(e) => setEditTags(e.target.value)}
+                        />
+                      </label>
+                      <label className={styles.label}>
+                        {t("admin:emojisPanel.licenseLabel")}
+                        <textarea
+                          className={styles.input}
+                          rows={4}
+                          value={editLicense}
+                          onChange={(e) => setEditLicense(e.target.value)}
+                        />
+                      </label>
                       <div className={styles.actions}>
                         <button className={styles.btn} disabled={busyId === em.id} onClick={() => saveEdit(em)}>
                           {t("common:save")}
@@ -514,6 +524,7 @@ export default function EmojisPanel() {
                     </div>
                   ) : (
                     <>
+                      {em.category && <div className={styles.subText}>{em.category}</div>}
                       {em.tags.length > 0 && <div className={styles.subText}><TwemojiText text={`🏷 ${em.tags.join(" / ")}`} /></div>}
                       {em.license && <div className={styles.subText}><TwemojiText text={`📄 ${em.license}`} /></div>}
                     </>
@@ -586,7 +597,9 @@ export default function EmojisPanel() {
           initialTags={importTarget.tags}
           initialLicense={importTarget.license}
           onImported={() => {
-            if (tab === "local") load();
+            // `load` は読み込み中の表示に切り替えてリモート一覧のスクロール位置を失わせるので、
+            // ローカル一覧だけを裏で取り直す。
+            api.admin.listEmojis().then(setEmojis).catch((e) => setError(getErrorMessage(e)));
           }}
         />
       )}

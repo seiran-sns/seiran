@@ -72,8 +72,6 @@
     "creating": "Hinzufügen...",
     "addButton": "Emoji hinzufügen",
     "emptyMessage": "Noch keine benutzerdefinierten Emojis.",
-    "editTagsPlaceholder": "Leerzeichen oder Komma getrennt",
-    "editLicensePlaceholder": "Lizenz (optional, einzeilig)",
     "editButton": "Bearbeiten",
     "deleteConfirm": "Emoji löschen :{{shortcode}}:?"
   },

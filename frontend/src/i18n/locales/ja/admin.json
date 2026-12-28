@@ -89,8 +89,6 @@
     "creating": "追加中...",
     "addButton": "絵文字を追加",
     "emptyMessage": "カスタム絵文字がありません。",
-    "editTagsPlaceholder": "空白またはカンマ区切り",
-    "editLicensePlaceholder": "ライセンス（任意・1行）",
     "editButton": "編集",
     "deleteConfirm": "絵文字 :{{shortcode}}: を削除しますか？"
   },
