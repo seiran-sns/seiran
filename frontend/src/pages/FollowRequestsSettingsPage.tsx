@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { api, FollowListItem, getErrorMessage } from "../api/client";
-import AppShell from "../components/layout/AppShell";
-import Avatar from "../components/note/Avatar";
+import FeaturesShell from "../components/layout/FeaturesShell";
+import UserListRow from "../components/note/UserListRow";
 import { useStreamingContext } from "../contexts/StreamingContext";
 import { useToast } from "../contexts/ToastContext";
-import { profilePath } from "../lib/format";
 import panel from "../components/common/Panel.module.css";
 import styles from "./FollowRequestsSettings.module.css";
-import DisplayName from "../components/common/DisplayName";
 
 /** 設定画面「承認待ちフォロー」（承認制フォロー中のみメニューに出現）。
  * 一覧の【承認】/【拒否】操作を行う。実際のATPコミット/AP Accept・Reject送信は
@@ -70,43 +67,43 @@ export default function FollowRequestsSettingsPage() {
       )}
 
       {!loading && items && items.length > 0 && (
-        <ul className={styles.list}>
+        <div>
           {items.map((item) => (
-            <li key={item.actor_id} className={styles.row}>
-              <Link to={profilePath(item.username, item.domain)} className={styles.actorLink}>
-                <Avatar url={item.avatar_url} name={item.display_name || item.username} size={40} />
-                <div className={styles.names}>
-                  <span className={styles.displayName}><DisplayName name={item.display_name} fallback={item.username} emojis={item.emojis} /></span>
-                  <span className={styles.acct}>
-                    @{item.username}
-                    {item.domain && item.domain !== window.location.hostname && `@${item.domain}`}
-                  </span>
+            <UserListRow
+              key={item.actor_id}
+              actorId={item.actor_id}
+              username={item.username}
+              domain={item.domain}
+              displayName={item.display_name}
+              avatarUrl={item.avatar_url}
+              emojis={item.emojis}
+              acct={`@${item.username}${item.domain && item.domain !== window.location.hostname ? `@${item.domain}` : ""}`}
+              actions={
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className={styles.acceptBtn}
+                    disabled={actionLoadingId === item.actor_id}
+                    onClick={() => accept(item)}
+                  >
+                    {t("account:followRequestsSettings.acceptButton")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.rejectBtn}
+                    disabled={actionLoadingId === item.actor_id}
+                    onClick={() => reject(item)}
+                  >
+                    {t("account:followRequestsSettings.rejectButton")}
+                  </button>
                 </div>
-              </Link>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.acceptBtn}
-                  disabled={actionLoadingId === item.actor_id}
-                  onClick={() => accept(item)}
-                >
-                  {t("account:followRequestsSettings.acceptButton")}
-                </button>
-                <button
-                  type="button"
-                  className={styles.rejectBtn}
-                  disabled={actionLoadingId === item.actor_id}
-                  onClick={() => reject(item)}
-                >
-                  {t("account:followRequestsSettings.rejectButton")}
-                </button>
-              </div>
-            </li>
+              }
+            />
           ))}
-        </ul>
+        </div>
       )}
     </>
   );
 
-  return <AppShell center={center} />;
+  return <FeaturesShell center={center} />;
 }

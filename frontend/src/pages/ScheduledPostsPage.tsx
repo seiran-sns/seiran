@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage, ScheduledPost } from "../api/client";
-import AppShell from "../components/layout/AppShell";
+import FeaturesShell from "../components/layout/FeaturesShell";
 import ConfirmModal from "../components/common/ConfirmModal";
 import Modal from "../components/common/Modal";
 import UiIcon from "../components/common/UiIcon";
@@ -206,5 +206,5 @@ export default function ScheduledPostsPage() {
     </>
   );
 
-  return <AppShell center={center} />;
+  return <FeaturesShell center={center} />;
 }

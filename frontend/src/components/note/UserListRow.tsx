@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { profilePath } from "../../lib/format";
 import DisplayName from "../common/DisplayName";
@@ -17,6 +17,8 @@ export interface UserListRowProps {
   emojis?: Record<string, string>;
   /** 表示名の下に出すID文字列。 */
   acct: string;
+  /** 行の右端に出す操作（承認待ちの承認・拒否ボタン等）。 */
+  actions?: ReactNode;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface UserListRowProps {
  * （`UserActionArea`）を付ける。行全体を `<a>` にすると中にスイッチ（ボタン）を置けないため、
  * リンクはアイコンと表示名に分ける。
  */
-export default function UserListRow({ actorId, username, domain, displayName, avatarUrl, emojis, acct }: UserListRowProps) {
+export default function UserListRow({ actorId, username, domain, displayName, avatarUrl, emojis, acct, actions }: UserListRowProps) {
   const to = profilePath(username, domain);
 
   const wrap = (link: ReactElement) =>
@@ -46,6 +48,7 @@ export default function UserListRow({ actorId, username, domain, displayName, av
           <span className={listStyles.acct}>{acct}</span>
         </Link>,
       )}
+      {actions}
     </div>
   );
 }

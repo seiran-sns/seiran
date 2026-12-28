@@ -19,7 +19,6 @@ const AccountSettingsPage = lazy(() => import("./pages/AccountSettingsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const FollowImportSettingsPage = lazy(() => import("./pages/FollowImportSettingsPage"));
 const FollowRequestsSettingsPage = lazy(() => import("./pages/FollowRequestsSettingsPage"));
-const FeaturesMenuPage = lazy(() => import("./pages/FeaturesMenuPage"));
 const ScheduledPostsPage = lazy(() => import("./pages/ScheduledPostsPage"));
 const HashtagPage = lazy(() => import("./pages/HashtagPage"));
 const ListDetailPage = lazy(() => import("./pages/ListDetailPage"));
@@ -232,14 +231,7 @@ function AppRoutes() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/features"
-          element={
-            <RequireAuth>
-              <FeaturesMenuPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/features" element={<Navigate to="/features/scheduled-posts" replace />} />
         <Route
           path="/features/follow-requests"
           element={
