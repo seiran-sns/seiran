@@ -300,7 +300,10 @@ impl Connection {
                 20,
                 None,
                 self.last_notification_id,
-                &NotificationFilter::default(),
+                &NotificationFilter {
+                    require_note: true,
+                    ..NotificationFilter::default()
+                },
             )
             .await
         else {

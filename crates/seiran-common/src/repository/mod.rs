@@ -136,8 +136,8 @@ pub use post::{
     find_post_ids_by_media_file_id, find_visible_by_ids as find_visible_posts_by_ids,
     DmSessionSummary, InsertFullParams, InsertRemoteWithDedupParams, InsertRepostParams,
     PgPostRepository, PostDeleteInfo, PostDeliveryMeta, PostRecord, PostRepository, PostSummary,
-    ProfileFeedFilter, ReferenceKind, RemoteAttachment, RepostEntry, RepostUndoInfo,
-    ScheduledPostSource, TimelinePost,
+    ProfileFeedFilter, ReferenceKind, ReferencingKinds, RemoteAttachment, RepostEntry,
+    RepostUndoInfo, ScheduledPostSource, TimelinePost,
 };
 pub use reaction::{
     DeletedReaction, NewReaction, NoteUpdateTarget, PgReactionRepository, PostReactionRow,

@@ -534,6 +534,14 @@ pub struct InsertRepostParams<'a> {
     pub visibility: &'a str,
 }
 
+/// `PostRepository::referencing_posts` で取得する参照の種類。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ReferencingKinds {
+    pub replies: bool,
+    pub quotes: bool,
+    pub reposts: bool,
+}
+
 #[async_trait]
 pub trait PostRepository: Send + Sync {
     /// 新規ポストを挿入する。
@@ -731,6 +739,17 @@ pub trait PostRepository: Send + Sync {
         &self,
         note_id: i64,
         limit: i64,
+        viewer_actor_id: Option<i64>,
+    ) -> Result<Vec<TimelinePost>, sqlx::Error>;
+
+    /// 指定ノートを直接参照する投稿（返信・引用・リポストのうち `kinds` で選んだもの）を
+    /// 新しい順にページングして取得する（Misskey 互換 `notes/replies`・`children`・`renotes` 用）。
+    /// `thread_descendants` と違い孫以降は辿らない。
+    async fn referencing_posts(
+        &self,
+        note_id: i64,
+        kinds: ReferencingKinds,
+        page: super::Page,
         viewer_actor_id: Option<i64>,
     ) -> Result<Vec<TimelinePost>, sqlx::Error>;
 
@@ -1438,6 +1457,44 @@ impl PostRepository for PgPostRepository {
         .bind(note_id)
         .bind(limit)
         .bind(viewer_actor_id)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn referencing_posts(
+        &self,
+        note_id: i64,
+        kinds: ReferencingKinds,
+        page: super::Page,
+        viewer_actor_id: Option<i64>,
+    ) -> Result<Vec<TimelinePost>, sqlx::Error> {
+        sqlx::query_as::<_, TimelinePost>(concat!(
+            "SELECT ",
+            crate::timeline_post_columns!(),
+            "
+             FROM posts p
+             ",
+            crate::timeline_post_joins!(),
+            "
+             WHERE ((p.reply_to_post_id = $1 AND $6)
+                 OR (p.quote_of_post_id = $1 AND $7)
+                 OR (p.repost_of_post_id = $1 AND $8))
+               AND p.deleted_at IS NULL
+               AND p.id < COALESCE($2::bigint, 9223372036854775807)
+               AND p.id > COALESCE($3::bigint, 0)
+               AND ($5::bigint IS NULL OR p.actor_id = $5 OR NOT actor_is_hidden_for_viewer($5, p.actor_id))
+               AND post_is_visible_to($5, p.actor_id, p.visibility::text, p.id, false)
+             ORDER BY p.id DESC
+             LIMIT $4"
+        ))
+        .bind(note_id)
+        .bind(page.until_id)
+        .bind(page.since_id)
+        .bind(page.limit)
+        .bind(viewer_actor_id)
+        .bind(kinds.replies)
+        .bind(kinds.quotes)
+        .bind(kinds.reposts)
         .fetch_all(&self.pool)
         .await
     }

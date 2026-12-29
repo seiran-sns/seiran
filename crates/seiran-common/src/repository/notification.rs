@@ -55,6 +55,9 @@ pub struct NotificationFilter {
     pub include_kinds: Option<Vec<String>>,
     pub exclude_kinds: Option<Vec<String>>,
     pub notifier_actor_ids: Option<Vec<i64>>,
+    /// ポストに関する通知のうち、そのポストを受信者に見せられない（削除済み等の）ものを除く。
+    /// リポストは、取り消し済みのラッパーが残っているか、元ポストを見せられれば残す。
+    pub require_note: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -284,6 +287,15 @@ impl NotificationRepository for PgNotificationRepository {
                AND ($5::text[] IS NULL OR type = ANY($5))
                AND ($6::text[] IS NULL OR NOT (type = ANY($6)))
                AND ($7::bigint[] IS NULL OR notifier_actor_id = ANY($7))
+               AND (NOT $8
+                    OR n.type NOT IN ('reaction', 'reply', 'mention', 'quote', 'repost')
+                    OR (n.type = 'repost' AND EXISTS (SELECT 1 FROM posts w WHERE w.id = n.note_id))
+                    OR EXISTS (
+                        SELECT 1 FROM posts p
+                        WHERE p.id = CASE WHEN n.type = 'repost' THEN n.repost_of_post_id ELSE n.note_id END
+                          AND p.deleted_at IS NULL
+                          AND post_is_visible_to($1, p.actor_id, p.visibility::text, p.id, false)
+                    ))
              ORDER BY id DESC LIMIT $4",
         )
         .bind(recipient_actor_id)
@@ -293,6 +305,7 @@ impl NotificationRepository for PgNotificationRepository {
         .bind(filter.include_kinds.as_deref())
         .bind(filter.exclude_kinds.as_deref())
         .bind(filter.notifier_actor_ids.as_deref())
+        .bind(filter.require_note)
         .fetch_all(&self.pool)
         .await
     }
