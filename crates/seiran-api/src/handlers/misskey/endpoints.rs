@@ -260,6 +260,11 @@ pub struct NotificationsBody {
     pub exclude_types: Option<Vec<String>>,
     /// seiran 独自拡張: 通知の発生元ユーザー（`userId`）で絞り込む。`includeTypes` と AND。
     pub user_ids: Option<Vec<String>>,
+    /// seiran 独自拡張: 対象ポストが削除済み等で `note` を付けられない通知も返す（seiran UI 用）。
+    /// 既定では返さない。Misskey のクライアントはリアクション等の通知に必ず `note` がある
+    /// 前提で読むので、無いとそこで止まる。
+    #[serde(default)]
+    pub include_noteless: bool,
 }
 
 // ─── 共通ヘルパー ───────────────────────────────────────────────────────
@@ -1026,6 +1031,7 @@ pub async fn i_notifications(
         include_kinds: to_kinds(&body.include_types),
         exclude_kinds: to_kinds(&body.exclude_types),
         notifier_actor_ids,
+        require_note: !body.include_noteless,
     };
 
     let page = body.cursor.page(10);

@@ -767,6 +767,8 @@ Misskey 向けの `POST /api/notes/search` も同じ `search::search_post_ids_by
 
 **`notes/replies`・`children`・`renotes`**: 対象ノートを直接参照する投稿を新しい順に返す（孫以降は辿らない。`limit` は既定10・最大100、`sinceId`/`untilId` でページング）。`replies` は返信、`children` は返信と引用、`renotes` はリノートと引用。共通の `PostRepository::referencing_posts` が、閲覧者に見えない投稿とミュート・ブロック相手の投稿を除く。対象ノートが無い・見えない場合もエラーにしない（本家 Misskey と同じ）。
 
+**`i/notifications` の `includeNoteless`**（seiran 独自拡張）: リアクション・返信・メンション・引用・リポストの通知のうち、対象ポストが削除済み等で `note` を付けられないものは、既定では返さない（本家 Misskey と同じ。クライアントは `note` がある前提で読むので、無いとエラーで止まる）。seiran UI は `includeNoteless: true` を送り、削除済みポストへの通知も表示する。絞り込みは SQL（`NotificationFilter::require_note`）で行う。取得後に除くと、除いた分だけページが短くなり、件数で終わりを判定するクライアントが途中で止まる。ストリーミングの `main` も同じく送らない。
+
 **未実装の API への応答**: どのルートにも当たらなければ 404、`POST /api/notes/xxx` のようにカスタム API のパス（`/api/notes/:id`）にだけ当たるものは 405 で、どちらも本文は JSON のエラー。本文を空にすると、応答を必ず JSON として読むクライアントが構文エラーで止まる。
 
 **`notes/delete`**: カスタム API の `delete_note`（`DELETE /api/notes/:id`）を呼び、成功を `204` に整形する。「削除して編集再投稿」は Misskey 本家と同じくサーバー側に専用APIを持たず、クライアントが手元のノートの内容で `notes/delete` → `notes/create` を順に呼ぶ。そのため `files[].id`/`fileIds` はローカルアップロードのメディアなら実際のドライブのファイル id（`media_files.id`）で、`notes/create` の `fileIds` にそのまま渡せる（リモート添付は対応する `media_files` が無く、従来どおり `<postId>-<index>`）。削除したポストの添付メディアには `last_uploaded_at` の更新による7日の猶予があり（`docs/database.md`）、その間は同じメディアを使い回せる。

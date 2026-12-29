@@ -1042,3 +1042,36 @@ test("Misskey互換API: notes/replies・children・renotesで参照元の投稿�
   expect(unknown.status()).toBe(405);
   expect((await unknown.json()).error.code).toBe("METHOD_NOT_ALLOWED");
 });
+
+test("Misskey互換API: i/notificationsは削除済みポストへの通知を既定で返さず、includeNotelessで返す", async ({ request }) => {
+  const alice = await registerUserViaApi(request, "e2emknlessa");
+  const bob = await registerUserViaApi(request, "e2emknlessb");
+  const aliceAuth = { Authorization: `Bearer ${alice.token}` };
+
+  const createRes = await request.post("/api/notes/create", {
+    headers: aliceAuth,
+    data: { text: `削除するポスト ${Date.now()}` },
+  });
+  expect(createRes.ok(), await createRes.text()).toBeTruthy();
+  const noteId = (await createRes.json()).id;
+  const reactRes = await request.post("/api/notes/reactions/create", {
+    headers: { Authorization: `Bearer ${bob.token}` },
+    data: { noteId, reaction: "👍" },
+  });
+  expect(reactRes.ok(), await reactRes.text()).toBeTruthy();
+
+  const reactions = async (data: Record<string, unknown>): Promise<{ note?: { id: string } }[]> => {
+    const res = await request.post("/api/i/notifications", { headers: aliceAuth, data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).filter((n: { type: string }) => n.type === "reaction");
+  };
+  expect((await reactions({})).map((n) => n.note?.id)).toEqual([String(noteId)]);
+
+  const deleteRes = await request.post("/api/notes/delete", { headers: aliceAuth, data: { noteId } });
+  expect(deleteRes.status()).toBe(204);
+
+  expect(await reactions({})).toEqual([]);
+  const noteless = await reactions({ includeNoteless: true });
+  expect(noteless).toHaveLength(1);
+  expect(noteless[0].note).toBeUndefined();
+});

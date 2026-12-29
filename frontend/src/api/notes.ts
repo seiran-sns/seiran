@@ -341,6 +341,8 @@ export const notifications = {
       markAsRead: params?.markAsRead,
       includeTypes: params?.includeTypes,
       userIds: params?.userIds,
+      // 既定では返らない、対象ポストが削除済みの通知も一覧に出す（seiran 独自拡張）。
+      includeNoteless: true,
     });
   },
   /** 未読通知の件数（100件で頭打ち）。メニュー「通知」と🔔のバッジ用。 */
