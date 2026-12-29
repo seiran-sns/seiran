@@ -66,6 +66,7 @@ pub struct NewReaction<'a> {
     pub actor_id: i64,
     /// `"emoji"`/`"like"`等。
     pub reaction_type: &'a str,
+    /// `normalize_reaction_content` を通した正規形。
     pub content: &'a str,
     pub ap_activity_id: Option<&'a str>,
     /// `None` なら既存行の値を保持する（非同期の ATP コミット完了を待たずにローカル反映するため）。
@@ -121,6 +122,8 @@ pub struct ReactionUpsert {
     pub previous: Option<StoredReaction>,
 }
 
+/// 内容を指定する読み出し・取り消しは、異体字セレクタ（U+FE0F）の有無を無視して照合する。
+/// 保存時に除く前の版が書いた行が残っていても、取り消せない・見つからないことが無いように。
 #[async_trait]
 pub trait ReactionRepository: Send + Sync {
     /// リアクション（いいね／絵文字リアクション）を記録する。
@@ -328,7 +331,7 @@ impl ReactionRepository for PgReactionRepository {
     ) -> Result<Option<StoredReaction>, sqlx::Error> {
         sqlx::query_as(
             "DELETE FROM reactions
-             WHERE post_id = $1 AND actor_id = $2 AND ($3::text IS NULL OR content = $3)
+             WHERE post_id = $1 AND actor_id = $2 AND ($3::text IS NULL OR replace(content, chr(65039), '') = replace($3, chr(65039), ''))
              RETURNING content, ap_activity_id, at_uri, emoji_url",
         )
         .bind(post_id)
@@ -402,7 +405,7 @@ impl ReactionRepository for PgReactionRepository {
                  FROM unnest(bridge_group_post_ids($1)) AS g(member_id)
                  JOIN reactions r ON r.post_id = g.member_id
                  JOIN actors a ON a.id = r.actor_id
-                 WHERE ($2::text IS NULL OR r.content = $2)
+                 WHERE ($2::text IS NULL OR replace(r.content, chr(65039), '') = replace($2, chr(65039), ''))
                  ORDER BY COALESCE(a.bridge_real_actor_id, a.id), (a.bridge_real_actor_id IS NOT NULL), r.created_at DESC
              ) r
              JOIN actors a ON a.id = r.actor_id
@@ -437,7 +440,7 @@ impl ReactionRepository for PgReactionRepository {
                  FROM unnest(bridge_group_post_ids($1)) AS g(member_id)
                  JOIN reactions r ON r.post_id = g.member_id
                  JOIN actors a ON a.id = r.actor_id
-                 WHERE r.content <> $2
+                 WHERE replace(r.content, chr(65039), '') <> replace($2, chr(65039), '')
                  ORDER BY COALESCE(a.bridge_real_actor_id, a.id), (a.bridge_real_actor_id IS NOT NULL), r.created_at DESC
              ) r
              JOIN actors a ON a.id = r.actor_id

@@ -16,9 +16,17 @@ export interface QuickReaction {
   height?: number;
 }
 
-/** VS16（U+FE0F）の有無だけが違う Unicode 絵文字を同じものとして扱うための正規化。 */
+/**
+ * Unicode 絵文字を、サーバーが保存する形（VS16（U+FE0F）を除いたもの。ZWJ で結合した絵文字は
+ * そのまま）にする。集計済みのリアクションと `===` で比べる前に通す。
+ */
+export function normalizeReaction(s: string): string {
+  return s.includes("\u200d") ? s : s.replace(/\uFE0F/g, "");
+}
+
+/** VS16 の有無だけが違う Unicode 絵文字を同じものとして扱うための正規化。 */
 function stripVariationSelector(s: string): string {
-  return s.replace(/️/g, "");
+  return s.replace(/\uFE0F/g, "");
 }
 
 /**

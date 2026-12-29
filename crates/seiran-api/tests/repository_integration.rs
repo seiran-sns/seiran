@@ -267,6 +267,21 @@ async fn reaction_upsert_returns_previous_and_delete_returns_removed_row() {
         .expect("内容を問わない取り消しは現在の行を消す");
     assert_eq!(removed.content, "🎉");
     assert_eq!(removed.ap_activity_id.as_deref(), Some("act-2"));
+
+    // 異体字セレクタ付きで保存された古い行も、除いた形の指定で見つかり、取り消せる。
+    repo.upsert(&reaction("\u{2764}\u{fe0f}", "act-3"))
+        .await
+        .unwrap();
+    let reactors = repo
+        .actors_for_reaction(post, Some("\u{2764}"), Some(author), 10)
+        .await
+        .unwrap();
+    assert_eq!(reactors.len(), 1);
+    assert!(repo
+        .delete_local(post, reactor, Some("\u{2764}"))
+        .await
+        .unwrap()
+        .is_some());
 }
 
 /// `noteUpdated` の配信先の材料（可視性は enum 列なので文字列で読めること）が取れる。

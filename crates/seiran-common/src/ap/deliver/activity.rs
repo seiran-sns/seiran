@@ -1,7 +1,9 @@
 use super::infra::LocalActorAddress;
 use super::note::fetch_attachment_documents;
 use super::*;
-use crate::repository::parse_reaction_shortcode_and_host;
+use crate::repository::{
+    normalize_reaction_content, parse_reaction_shortcode_and_host, HEART_REACTION,
+};
 
 // =====================================================================
 // アクティビティ構築（what: 純関数・テスト対象）
@@ -486,7 +488,7 @@ pub(super) fn build_update_actor_activity(
 /// ❤️ は EmojiReact 未対応の実装（Mastodon 等）にも通じる `Like` として送り、
 /// それ以外は Misskey 互換の `EmojiReact` として送る。
 pub(super) fn reaction_activity_type(content: &str) -> &'static str {
-    if content == "❤️" {
+    if normalize_reaction_content(content) == HEART_REACTION {
         "Like"
     } else {
         "EmojiReact"
@@ -1461,7 +1463,8 @@ mod tests {
 
     #[test]
     fn reaction_type_heart_is_like_others_are_emoji_react() {
-        assert_eq!(reaction_activity_type("❤️"), "Like");
+        assert_eq!(reaction_activity_type(HEART_REACTION), "Like");
+        assert_eq!(reaction_activity_type("\u{2764}\u{fe0f}"), "Like");
         assert_eq!(reaction_activity_type("🎉"), "EmojiReact");
     }
 

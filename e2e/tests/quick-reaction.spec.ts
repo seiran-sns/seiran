@@ -62,13 +62,13 @@ test("❤️ボタンで付けて、青枠になったボタンで取り消せ�
   await expect(popup(card)).toHaveCount(0);
 
   await card.getByTitle("❤️ でリアクション", { exact: true }).click();
-  await expect(card.getByRole("button", { name: /❤️\s*1/ })).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByRole("button", { name: /❤\s*1/ })).toBeVisible({ timeout: 15_000 });
   const removeButton = card.getByTitle("❤️ のリアクションを取り消す", { exact: true });
   await expect(removeButton).toHaveClass(/actionBtnActive/);
   await expect(card.getByTitle("リアクションを付ける", { exact: true })).toHaveClass(/actionBtnActive/);
 
   await removeButton.click();
-  await expect(card.getByRole("button", { name: /❤️\s*\d/ })).toHaveCount(0, { timeout: 15_000 });
+  await expect(card.getByRole("button", { name: /❤\s*\d/ })).toHaveCount(0, { timeout: 15_000 });
   await expect(card.getByTitle("❤️ でリアクション", { exact: true })).not.toHaveClass(/actionBtnActive/);
 });
 
@@ -210,6 +210,6 @@ test.describe("タッチ環境", () => {
     await touch(cdp, "touchMove", x, y - 80);
     await touch(cdp, "touchEnd", x, y - 80);
     await page.waitForTimeout(1000);
-    await expect(next.getByRole("button", { name: /❤️\s*\d/ })).toHaveCount(0);
+    await expect(next.getByRole("button", { name: /❤\s*\d/ })).toHaveCount(0);
   });
 });

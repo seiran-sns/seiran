@@ -922,8 +922,8 @@ async fn handle_inbound_like_create(
     };
 
     // ATP は「1投稿1いいね」が前提（Like レコード自体が unique）なので content は
-    // 常に絵文字1個。emoji フィールドが無ければ ❤️（絵文字ピッカーと同じ、VS16付きハート）として扱う。
-    let content = emoji.unwrap_or("❤️");
+    // 常に絵文字1個。emoji フィールドが無ければ いいね（`HEART_REACTION`）として扱う。
+    let content = emoji.unwrap_or(seiran_common::repository::HEART_REACTION);
 
     // `content` がカスタム絵文字（`:shortcode:`）の場合、このサーバーの custom_emojis から
     // 画像 URL を解決する。これはローカルユーザーが自分で送ったカスタム絵文字リアクションが

@@ -1,5 +1,6 @@
 use super::emoji::{ap_tag_values, record_remote_emojis, resolve_single_emoji_url_with_fallback};
 use super::*;
+use crate::repository::{normalize_reaction_content, HEART_REACTION};
 
 /// いいね（Like）・絵文字リアクション（EmojiReact）を受信し reactions テーブルへ保存する (#22)。
 ///
@@ -26,9 +27,13 @@ pub(super) async fn handle_reaction(
     let content: String = activity["content"]
         .as_str()
         .or_else(|| activity["_misskey_reaction"].as_str())
-        .unwrap_or("❤️")
+        .unwrap_or(HEART_REACTION)
         .to_string();
-    let reaction_type = if content == "❤️" { "like" } else { "emoji" };
+    let reaction_type = if normalize_reaction_content(&content) == HEART_REACTION {
+        "like"
+    } else {
+        "emoji"
+    };
     // content が `:shortcode:`/`:shortcode@host:` 形式（カスタム絵文字）の場合、ホスト部分を
     // 除いた素の shortcode で tag 配列または remote_emojis カタログから画像 URL を解決する。
     // Unicode 絵文字や素の Like（❤️ 固定）では構文的にマッチせず自然に None になる。
