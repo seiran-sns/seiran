@@ -1075,3 +1075,11 @@ test("Misskey互換API: i/notificationsは削除済みポストへの通知を�
   expect(noteless).toHaveLength(1);
   expect(noteless[0].note).toBeUndefined();
 });
+
+test("Misskey互換API: emojisは任意のオリジンのブラウザから読め、他の/apiは許可しない", async ({ request }) => {
+  const headers = { Origin: "https://external.example" };
+  const emojis = await request.get("/api/emojis", { headers });
+  expect(emojis.headers()["access-control-allow-origin"]).toBe("https://external.example");
+  const meta = await request.get("/api/meta", { headers });
+  expect(meta.headers()["access-control-allow-origin"]).toBeUndefined();
+});

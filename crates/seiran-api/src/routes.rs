@@ -29,6 +29,13 @@ fn is_mastodon_public_path(path: &str) -> bool {
         || path == "/oauth/revoke"
 }
 
+/// Misskey 互換 API のうち、ブラウザ上の外部サービス（任意のオリジン）から直接叩かれるパス。
+/// カスタム絵文字の一覧は認証の要らない公開情報で、外部サービスは `:shortcode@.:` を画像に
+/// するためにブラウザから読む。許可しないと絵文字がショートコードの文字のまま出る。
+fn is_misskey_public_path(path: &str) -> bool {
+    path == "/api/emojis"
+}
+
 /// CORS 設定。
 fn cors_layer(state: &AppState) -> CorsLayer {
     // [SEC-2] `frontend_origin`（`FRONTEND_ORIGIN`環境変数）と自ドメインのみ許可する。
@@ -51,6 +58,7 @@ fn cors_layer(state: &AppState) -> CorsLayer {
             if path.starts_with("/xrpc/")
                 || path.starts_with("/.well-known/")
                 || is_mastodon_public_path(path)
+                || is_misskey_public_path(path)
                 || is_atproto_oauth_public_path(path)
             {
                 return true;
