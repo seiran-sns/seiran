@@ -69,6 +69,7 @@ fn error_code(e: &ApiError) -> String {
         | ApiError::ServiceUnavailable(c)
         | ApiError::TooManyRequests(c, _) => (*c).to_owned(),
         ApiError::BadRequest(c) | ApiError::BadGateway(c) => c.clone(),
+        ApiError::MethodNotAllowed => "METHOD_NOT_ALLOWED".to_owned(),
         ApiError::InsufficientStorage => "STORAGE_QUOTA_EXCEEDED".to_owned(),
         ApiError::Internal(_) => "INTERNAL_ERROR".to_owned(),
     }

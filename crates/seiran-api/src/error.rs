@@ -28,6 +28,9 @@ pub enum ApiError {
     Unauthorized(&'static str),
     #[error("{0}")]
     NotFound(&'static str),
+    /// パスはあるがメソッドが違う（HTTP 405）
+    #[error("METHOD_NOT_ALLOWED")]
+    MethodNotAllowed,
     #[error("{0}")]
     BadRequest(String),
     #[error("{0}")]
@@ -60,6 +63,10 @@ impl IntoResponse for ApiError {
         let (status, code) = match self {
             ApiError::Unauthorized(c) => (StatusCode::UNAUTHORIZED, c.to_owned()),
             ApiError::NotFound(c) => (StatusCode::NOT_FOUND, c.to_owned()),
+            ApiError::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "METHOD_NOT_ALLOWED".to_owned(),
+            ),
             ApiError::BadRequest(c) => (StatusCode::BAD_REQUEST, c),
             ApiError::Conflict(c) => (StatusCode::CONFLICT, c.to_owned()),
             ApiError::Forbidden(c) => (StatusCode::FORBIDDEN, c.to_owned()),

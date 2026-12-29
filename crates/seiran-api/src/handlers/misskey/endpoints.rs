@@ -39,6 +39,7 @@ pub async fn endpoints() -> Json<Vec<&'static str>> {
         "i",
         "i/notifications",
         "meta",
+        "notes/children",
         "notes/create",
         "notes/delete",
         "notes/drafts/count",
@@ -54,6 +55,8 @@ pub async fn endpoints() -> Json<Vec<&'static str>> {
         "notes/reactions",
         "notes/reactions/create",
         "notes/reactions/delete",
+        "notes/renotes",
+        "notes/replies",
         "notes/search",
         "notes/search-by-tag",
         "notes/show",
@@ -83,7 +86,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use seiran_common::repository::actor_search::ActorOrigin;
-use seiran_common::repository::{Actor, FollowListRow, NotificationFilter, Page};
+use seiran_common::repository::{Actor, FollowListRow, NotificationFilter, Page, ReferencingKinds};
 
 use crate::error::ApiError;
 use crate::handlers::actor_search::{
@@ -173,6 +176,15 @@ pub struct NotesSearchByTagBody {
 #[serde(rename_all = "camelCase")]
 pub struct NoteIdBody {
     pub note_id: String,
+}
+
+/// `notes/replies`・`notes/children`・`notes/renotes` 共通のリクエストボディ。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCursorBody {
+    pub note_id: String,
+    #[serde(flatten)]
+    pub cursor: CursorParams,
 }
 
 #[derive(Deserialize)]
@@ -503,6 +515,65 @@ pub async fn notes_show(
         .map_err(internal)?
         .ok_or(ApiError::NotFound("NOTE_NOT_FOUND"))?;
     Ok(Json(build_note(&state, post, my_actor_id).await))
+}
+
+/// `notes/replies`・`notes/children`・`notes/renotes` の共通処理。対象ノートが無い・見えない
+/// 場合もエラーにせず、閲覧者に見える参照元だけを返す（本家 Misskey と同じ）。
+async fn referencing_notes(
+    state: &AppState,
+    me: Option<AuthedUser>,
+    body: NoteCursorBody,
+    kinds: ReferencingKinds,
+) -> Result<Json<Vec<MisskeyNote>>, ApiError> {
+    let my_actor_id = me.map(|u| u.actor_id);
+    let note_id = parse_id(&body.note_id, "NOTE_NOT_FOUND")?;
+    let rows = state
+        .posts
+        .referencing_posts(note_id, kinds, body.cursor.page(10), my_actor_id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(build_notes(state, rows, my_actor_id).await))
+}
+
+/// POST /api/notes/replies — 直接の返信。
+pub async fn notes_replies(
+    MaybeAuthedUser(me): MaybeAuthedUser,
+    State(state): State<AppState>,
+    Json(body): Json<NoteCursorBody>,
+) -> Result<Json<Vec<MisskeyNote>>, ApiError> {
+    let kinds = ReferencingKinds {
+        replies: true,
+        ..Default::default()
+    };
+    referencing_notes(&state, me, body, kinds).await
+}
+
+/// POST /api/notes/children — 直接の返信と引用。
+pub async fn notes_children(
+    MaybeAuthedUser(me): MaybeAuthedUser,
+    State(state): State<AppState>,
+    Json(body): Json<NoteCursorBody>,
+) -> Result<Json<Vec<MisskeyNote>>, ApiError> {
+    let kinds = ReferencingKinds {
+        replies: true,
+        quotes: true,
+        ..Default::default()
+    };
+    referencing_notes(&state, me, body, kinds).await
+}
+
+/// POST /api/notes/renotes — リノートと引用（Misskey は引用もリノートとして扱う）。
+pub async fn notes_renotes(
+    MaybeAuthedUser(me): MaybeAuthedUser,
+    State(state): State<AppState>,
+    Json(body): Json<NoteCursorBody>,
+) -> Result<Json<Vec<MisskeyNote>>, ApiError> {
+    let kinds = ReferencingKinds {
+        quotes: true,
+        reposts: true,
+        ..Default::default()
+    };
+    referencing_notes(&state, me, body, kinds).await
 }
 
 /// POST /api/notes/create — seiran UI と Misskey 互換クライアントが共有する投稿。

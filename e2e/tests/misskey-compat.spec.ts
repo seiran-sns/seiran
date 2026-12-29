@@ -1008,3 +1008,37 @@ test("Misskey互換API: users/searchとusers/search-by-username-and-hostでユ�
   expect(byName.ok(), await byName.text()).toBeTruthy();
   expect((await byName.json()).map((u: { username: string }) => u.username)).toContain(alice.username);
 });
+
+test("Misskey互換API: notes/replies・children・renotesで参照元の投稿を返し、未実装のAPIもJSONでエラーを返す", async ({
+  request,
+}) => {
+  const alice = await registerUserViaApi(request, "e2emkrefa");
+  const headers = { Authorization: `Bearer ${alice.token}` };
+  const create = async (data: Record<string, unknown>): Promise<string> => {
+    const res = await request.post("/api/notes/create", { headers, data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).createdNote.id;
+  };
+  const list = async (api: string, data: Record<string, unknown>): Promise<string[]> => {
+    const res = await request.post(`/api/notes/${api}`, { headers, data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).map((n: { id: string }) => n.id);
+  };
+
+  const noteId = await create({ text: `参照元の確認 ${Date.now()}` });
+  expect(await list("replies", { noteId })).toEqual([]);
+
+  const reply = await create({ text: "返信", replyId: noteId });
+  await create({ text: "孫の返信", replyId: reply });
+  const quote = await create({ text: "引用", renoteId: noteId });
+  const renote = await create({ renoteId: noteId });
+
+  expect(await list("replies", { noteId, limit: 100 })).toEqual([reply]);
+  expect(await list("children", { noteId })).toEqual([quote, reply]);
+  expect(await list("children", { noteId, untilId: quote })).toEqual([reply]);
+  expect(await list("renotes", { noteId })).toEqual([renote, quote]);
+
+  const unknown = await request.post("/api/notes/no-such-endpoint", { headers, data: {} });
+  expect(unknown.status()).toBe(405);
+  expect((await unknown.json()).error.code).toBe("METHOD_NOT_ALLOWED");
+});

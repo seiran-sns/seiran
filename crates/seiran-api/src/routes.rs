@@ -9,7 +9,7 @@ use axum::{
 };
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
-use crate::{handlers, middleware, AppState};
+use crate::{error::ApiError, handlers, middleware, AppState};
 
 /// Mastodon 互換 API のうち、ブラウザ上の Web クライアント（Elk・Phanpy 等、任意のオリジン）
 /// から直接叩かれるパス。認証は `Authorization: Bearer` だけで Cookie を使わないので、
@@ -893,6 +893,18 @@ fn misskey_routes() -> Router<AppState> {
             post(handlers::misskey::endpoints::notes_show),
         )
         .route(
+            "/api/notes/replies",
+            post(handlers::misskey::endpoints::notes_replies),
+        )
+        .route(
+            "/api/notes/children",
+            post(handlers::misskey::endpoints::notes_children),
+        )
+        .route(
+            "/api/notes/renotes",
+            post(handlers::misskey::endpoints::notes_renotes),
+        )
+        .route(
             "/api/notes/mentions",
             post(handlers::misskey::endpoints::notes_mentions),
         )
@@ -1419,6 +1431,10 @@ pub fn router(state: AppState) -> Router {
         .merge(mastodon_routes())
         .merge(xrpc_routes())
         .merge(atproto_oauth_routes())
+        // パスは当たるがメソッドが違うリクエスト。未実装の Misskey API（`POST /api/notes/xxx`）は
+        // `/api/notes/:id` に当たってここへ来る。既定の空の本文だと、応答を必ず JSON として
+        // 読むクライアントが構文エラーで止まるので、JSON のエラーを返す。
+        .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
         // どのルートにも当たらないリクエスト。未実装のXRPCメソッドは `atproto-proxy`
         // ヘッダー付きなら AppView 等へ透過転送し、それ以外はフロントエンドの静的ファイル・
         // SPA の index.html を返す（`handlers::frontend`。明示的な `.route()` の方が優先

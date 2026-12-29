@@ -14,11 +14,12 @@ mod support;
 
 use seiran_common::repository::{
     AuthRateLimitRepository, CategoryRename, DmRepository, EmojiEdit, EmojiRepository,
-    FollowRepository, HashtagRepository, ListRepository, NewReaction, PgAuthRateLimitRepository,
-    PgDmRepository, PgEmojiRepository, PgFollowRepository, PgHashtagRepository, PgListRepository,
-    PgPinnedPostsRepository, PgPostRepository, PgReactionRepository, PgRemoteEmojiRepository,
-    PinnedPostsRepository, PostRepository, ReactionRepository, RemoteEmojiIdPage,
-    RemoteEmojiRepository, TimelinePost, MAX_PINNED_POSTS,
+    FollowRepository, HashtagRepository, ListRepository, NewReaction, Page,
+    PgAuthRateLimitRepository, PgDmRepository, PgEmojiRepository, PgFollowRepository,
+    PgHashtagRepository, PgListRepository, PgPinnedPostsRepository, PgPostRepository,
+    PgReactionRepository, PgRemoteEmojiRepository, PinnedPostsRepository, PostRepository,
+    ReactionRepository, ReferencingKinds, RemoteEmojiIdPage, RemoteEmojiRepository, TimelinePost,
+    MAX_PINNED_POSTS,
 };
 use support::{
     create_fixture_local_actor, create_fixture_post, test_db_pool, unique_suffix, FixturePost,
@@ -127,6 +128,30 @@ async fn every_timeline_post_query_decodes_rows() {
         .await
         .unwrap();
     assert!(ids(&descendants).contains(&reply), "thread_descendants");
+
+    let page = Page {
+        limit: 20,
+        until_id: None,
+        since_id: None,
+    };
+    let replies_only = ReferencingKinds {
+        replies: true,
+        ..ReferencingKinds::default()
+    };
+    let replies = posts
+        .referencing_posts(first, replies_only, page, Some(bob))
+        .await
+        .unwrap();
+    assert_eq!(ids(&replies), vec![reply], "referencing_posts");
+    let older = Page {
+        until_id: Some(reply),
+        ..page
+    };
+    assert!(posts
+        .referencing_posts(first, replies_only, older, Some(bob))
+        .await
+        .unwrap()
+        .is_empty());
 
     let single = posts.find_by_id(first).await.unwrap().expect("find_by_id");
     assert_eq!(single.content_warning.as_deref(), Some("注意"));
