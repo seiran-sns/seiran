@@ -26,6 +26,7 @@ import {
   redraftBlockReason,
   redraftDraftTarget,
 } from "../lib/redraft";
+import { normalizeReaction } from "../lib/quickReactions";
 
 /**
  * リアクションの楽観的更新を適用した新しい配列を返す。
@@ -186,7 +187,9 @@ export function useNoteCardActions(
     }
   }
 
-  async function toggleReaction(emoji: string) {
+  async function toggleReaction(selected: string) {
+    // 集計に選んだ値がそのままあればそれを使う（古い版が保存した U+FE0F 付きのチップを押したとき）。
+    const emoji = reactions.some((r) => r.emoji === selected) ? selected : normalizeReaction(selected);
     if (reactionPending) return;
     const reacting = !(reactions.find((r) => r.emoji === emoji)?.reactedByMe ?? false);
     if (reacting && user?.did_moved_out) return;

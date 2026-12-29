@@ -22,7 +22,8 @@ use axum::{
 use serde::Serialize;
 
 use seiran_common::repository::{
-    is_valid_emoji_shortcode, note_extras, parse_reaction_shortcode_and_host,
+    is_valid_emoji_shortcode, normalize_reaction_content, note_extras,
+    parse_reaction_shortcode_and_host,
 };
 use seiran_common::streaming::NoteUpdatedBody;
 
@@ -31,7 +32,7 @@ use crate::handlers::notes::{ReactRequest, ReactionSummary};
 use crate::middleware::{AuthedUser, MaybeAuthedUser};
 use crate::AppState;
 
-use super::convert::{build_accounts_by_ids, find_status, FAVOURITE_REACTION};
+use super::convert::{build_accounts_by_ids, find_status, is_favourite, FAVOURITE_REACTION};
 use super::extract::{id_cursors, paginated, MastodonQuery, PageParams};
 use super::types::MastodonAccount;
 
@@ -123,7 +124,7 @@ pub fn split_content(content: &str, local_domain: &str) -> (String, Option<Strin
             (shortcode.to_owned(), None)
         }
         Some((shortcode, Some(host))) => (shortcode.to_owned(), Some(host.to_owned())),
-        None => (content.to_owned(), None),
+        None => (normalize_reaction_content(content).into_owned(), None),
     }
 }
 
@@ -150,7 +151,7 @@ pub fn to_fedibird_reactions(
     with_me: bool,
 ) -> Vec<FedibirdReaction> {
     let mut out: Vec<FedibirdReaction> = Vec::new();
-    for r in reactions.iter().filter(|r| r.emoji != FAVOURITE_REACTION) {
+    for r in reactions.iter().filter(|r| !is_favourite(&r.emoji)) {
         let emoji = reaction_emoji(&r.emoji, r.emoji_url.as_deref(), local_domain);
         match out.iter_mut().find(|g| g.name == emoji.name) {
             Some(group) => {
@@ -260,7 +261,7 @@ pub async fn unreact(
         Ok(rows) => rows,
         Err(e) => return ApiError::Internal(e.to_string()).into_response(),
     };
-    let wanted = bare_name(&name);
+    let wanted = normalize_reaction_content(bare_name(&name));
     let target = own
         .into_iter()
         .map(|(_, content)| content)
@@ -326,7 +327,7 @@ pub fn reaction_updates(
     local_domain: &str,
 ) -> Vec<FedibirdReactionUpdate> {
     let viewer_name = viewer_reaction
-        .filter(|c| *c != FAVOURITE_REACTION)
+        .filter(|c| !is_favourite(c))
         .map(|c| split_content(c, local_domain).0);
     let summaries: Vec<ReactionSummary> = body
         .reactions
@@ -355,7 +356,7 @@ pub fn reaction_updates(
     if let Some(previous) = body
         .reactor_previous_emoji
         .as_deref()
-        .filter(|c| *c != FAVOURITE_REACTION)
+        .filter(|c| !is_favourite(c))
     {
         let (name, domain) = split_content(previous, local_domain);
         if !present.contains(&name) {
@@ -415,7 +416,7 @@ mod tests {
     #[test]
     fn favourite_is_excluded_and_same_name_is_merged() {
         let reactions = [
-            summary("❤️", 5, true, None),
+            summary(FAVOURITE_REACTION, 5, true, None),
             summary(
                 ":blob@misskey.example:",
                 2,
@@ -477,7 +478,7 @@ mod tests {
                     emoji_url: None,
                 },
                 ReactionCount {
-                    emoji: "❤️".to_owned(),
+                    emoji: FAVOURITE_REACTION.to_owned(),
                     count: 1,
                     emoji_url: None,
                 },

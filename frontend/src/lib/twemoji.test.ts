@@ -1,6 +1,6 @@
 import { parse as parseTwemoji } from "@twemoji/parser";
 import { describe, expect, it } from "vitest";
-import { findTwemojiMatches } from "./twemoji";
+import { findTwemojiMatches, singleEmojiToTwemojiUrl } from "./twemoji";
 
 /**
  * Unicode で Emoji_Presentation=No（単独では文字として表示）かつ肌の色を変えられる10文字。
@@ -68,5 +68,20 @@ describe("findTwemojiMatches", () => {
   // どの版でも url の空の絵文字として返る。そのまま <img src=""> にすると壊れた画像になる。
   it.each(["←\u{fe0f}", "a\u{fe0f}", "\u{fe0f}"])("単独の FE0F（%j）は画像にしない", (text) => {
     expect(findTwemojiMatches(text)).toEqual([]);
+  });
+});
+
+describe("singleEmojiToTwemojiUrl", () => {
+  it.each([
+    ["\u2764", "2764"],
+    ["\u2122", "2122"],
+    ["\u00a9", "a9"],
+    ["1\u20e3", "31-20e3"],
+  ])("U+FE0F を除いた %s も画像にする", (emoji, file) => {
+    expect(singleEmojiToTwemojiUrl(emoji)).toBe(`/twemoji/${file}.svg`);
+  });
+
+  it.each(["a", ":blob:", "いいね", ""])("絵文字でない %j は undefined", (text) => {
+    expect(singleEmojiToTwemojiUrl(text)).toBeUndefined();
   });
 });

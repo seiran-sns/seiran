@@ -28,8 +28,15 @@ export function findTwemojiMatches(text: string): TwemojiMatch[] {
   }).filter((m) => m.url !== "" && m.text.replace(/\uFE0F/g, "") !== "");
 }
 
-/** 単一の絵文字文字列（"🎉" 等）をセルフホストSVGのURLに変換する。非絵文字文字列を渡した場合はundefined。 */
+/** 単一の絵文字文字列（"🎉" 等）をセルフホストSVGのURLに変換する。非絵文字文字列を渡した場合はundefined。
+ *
+ * parser は ™・©・®・♟ を U+FE0F が付いているときだけ絵文字と認識する。リアクションは U+FE0F を
+ * 除いて保存されるので、認識されなければ補って探し直す。 */
 export function singleEmojiToTwemojiUrl(emoji: string): string | undefined {
+  return findSingleEmojiUrl(emoji) ?? findSingleEmojiUrl(`${emoji}\uFE0F`);
+}
+
+function findSingleEmojiUrl(emoji: string): string | undefined {
   const matches = findTwemojiMatches(emoji);
   return matches.length === 1 && matches[0].text === emoji ? matches[0].url : undefined;
 }

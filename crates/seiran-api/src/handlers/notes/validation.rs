@@ -2,7 +2,9 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use seiran_common::repository::{format_local_reaction_content, parse_reaction_shortcode_and_host};
+use seiran_common::repository::{
+    format_local_reaction_content, normalize_reaction_content, parse_reaction_shortcode_and_host,
+};
 
 use crate::error::ApiError;
 
@@ -131,10 +133,12 @@ pub enum ReactionContent {
 
 impl ReactionContent {
     /// DB (`reactions.content`) や AP activity の `content`/`_misskey_reaction` に保存する形式。
+    /// Unicode 絵文字は異体字セレクタを除く（Bsky の DM のリアクションは相手側の値と照合する
+    /// ので、この変換を通さず `Unicode` の中身をそのまま使う）。
     /// カスタム絵文字は本家Misskey準拠でローカル分は常に `:shortcode@.:`（ホスト `.`）を付与する。
     pub fn as_db_content(&self) -> String {
         match self {
-            ReactionContent::Unicode(s) => s.clone(),
+            ReactionContent::Unicode(s) => normalize_reaction_content(s).into_owned(),
             ReactionContent::Custom(shortcode) => format_local_reaction_content(shortcode),
         }
     }
@@ -334,6 +338,22 @@ mod tests {
             validate_reaction_content("❤️").unwrap(),
             ReactionContent::Unicode("❤️".to_string())
         );
+    }
+
+    #[test]
+    fn stored_reaction_is_still_the_same_emoji_for_every_emoji() {
+        // 保存形は、既存のリアクションのチップを押したときにそのまま送られてくる。国旗・家族・
+        // キーキャップを含むどの絵文字でも、別の絵文字になったり拒否されたりしないこと。
+        for emoji in emojis::iter() {
+            let stored = validate_reaction_content(emoji.as_str())
+                .unwrap()
+                .as_db_content();
+            assert_eq!(emojis::get(&stored), Some(emoji), "{emoji} → {stored:?}");
+            assert_eq!(
+                validate_reaction_content(&stored).unwrap().as_db_content(),
+                stored
+            );
+        }
     }
 
     #[test]

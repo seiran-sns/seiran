@@ -57,6 +57,21 @@ pub fn parse_reaction_shortcode_and_host(s: &str) -> Option<(&str, Option<&str>)
     }
 }
 
+/// 「いいね」にあたるリアクション（Bsky の like・AP の `Like`・Mastodon のお気に入り）の保存形。
+pub const HEART_REACTION: &str = "\u{2764}";
+
+/// リアクションの Unicode 絵文字から異体字セレクタ（U+FE0F）を除き、`reactions.content` の
+/// 正規形にする。U+FE0F は見た目の指定だけの不可視文字で、付けるかどうかは入力元の実装次第
+/// なので、残すと同じ絵文字のリアクションが2つに分かれて数えられる。ZWJ で結合した絵文字は
+/// Misskey と同じくそのまま返す（カスタム絵文字は U+FE0F を含まないので変わらない）。
+pub fn normalize_reaction_content(content: &str) -> std::borrow::Cow<'_, str> {
+    if content.contains('\u{fe0f}') && !content.contains('\u{200d}') {
+        content.replace('\u{fe0f}', "").into()
+    } else {
+        content.into()
+    }
+}
+
 /// DB保存用のローカルリアクション正規形（`:shortcode@.:`）を組み立てる。
 pub fn format_local_reaction_content(shortcode: &str) -> String {
     format!(":{shortcode}@.:")
@@ -499,6 +514,18 @@ mod tests {
     #[test]
     fn extract_shortcode_candidates_empty_text() {
         assert_eq!(extract_shortcode_candidates(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn normalize_reaction_content_strips_variation_selector_except_zwj() {
+        assert_eq!(
+            normalize_reaction_content("\u{2764}\u{fe0f}"),
+            HEART_REACTION
+        );
+        assert_eq!(normalize_reaction_content("1\u{fe0f}\u{20e3}"), "1\u{20e3}");
+        let zwj = "\u{2764}\u{fe0f}\u{200d}\u{1f525}";
+        assert_eq!(normalize_reaction_content(zwj), zwj);
+        assert_eq!(normalize_reaction_content(":blob@.:"), ":blob@.:");
     }
 
     #[test]

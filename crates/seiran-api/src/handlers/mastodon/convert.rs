@@ -37,7 +37,12 @@ pub(super) fn mastodon_timestamp(t: chrono::DateTime<chrono::Utc>) -> String {
 }
 
 /// Mastodon の favourite に対応させるリアクション。
-pub const FAVOURITE_REACTION: &str = "❤️";
+pub const FAVOURITE_REACTION: &str = seiran_common::repository::HEART_REACTION;
+
+/// お気に入りにあたるリアクションか。異体字セレクタの付いた古い行もお気に入りとして扱う。
+pub fn is_favourite(content: &str) -> bool {
+    seiran_common::repository::normalize_reaction_content(content) == FAVOURITE_REACTION
+}
 
 /// ヘッダー画像未設定時に返す URL（`missing_header` ハンドラ）。Mastodon 本家も未設定時は
 /// 実在するプレースホルダー画像の URL を返し、クライアントはそれを前提にデコードする。
@@ -790,7 +795,7 @@ fn to_status(
         favourited: viewer.map(|_| {
             reactions
                 .iter()
-                .any(|r| r.reacted_by_me && r.emoji == FAVOURITE_REACTION)
+                .any(|r| r.reacted_by_me && is_favourite(&r.emoji))
         }),
         reblogged: m.reposted.as_ref().map(|set| set.contains(&p.id)),
         muted: viewer.map(|_| false),
@@ -799,7 +804,7 @@ fn to_status(
         emoji_reactioned: viewer.map(|_| {
             reactions
                 .iter()
-                .any(|r| r.reacted_by_me && r.emoji != FAVOURITE_REACTION)
+                .any(|r| r.reacted_by_me && !is_favourite(&r.emoji))
         }),
     };
     Some(Converted {
@@ -1022,7 +1027,7 @@ fn to_mastodon_notification_type(kind: &str, reaction: Option<&str>) -> Option<&
         "mention" | "reply" => "mention",
         "repost" => "reblog",
         "quote" => "quote",
-        "reaction" if reaction == Some(FAVOURITE_REACTION) => "favourite",
+        "reaction" if reaction.is_some_and(is_favourite) => "favourite",
         "reaction" => EMOJI_REACTION_NOTIFICATION,
         _ => return None,
     })
@@ -1232,7 +1237,11 @@ mod tests {
     #[test]
     fn heart_reaction_notification_is_favourite() {
         assert_eq!(
-            to_mastodon_notification_type("reaction", Some("❤️")),
+            to_mastodon_notification_type("reaction", Some(FAVOURITE_REACTION)),
+            Some("favourite")
+        );
+        assert_eq!(
+            to_mastodon_notification_type("reaction", Some("\u{2764}\u{fe0f}")),
             Some("favourite")
         );
         assert_eq!(

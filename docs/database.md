@@ -221,6 +221,7 @@ Bsky 宛の DM は制約が違うので専用テーブルで扱う（fedi/local 
 ### `reactions`
 `UNIQUE(post_id, actor_id)`（Misskey と同じ1人1個）。
 - 記録・切り替えは `ReactionRepository::upsert` が1トランザクションで行う（`INSERT ... ON CONFLICT DO NOTHING` で新規を試み、既存なら `SELECT ... FOR UPDATE` で旧値を読んで `UPDATE` し、旧値を返す）。取り消し（`delete_local`）は `DELETE ... RETURNING` で消した行の `ap_activity_id`/`at_uri`/`emoji_url` を返す。旧値（AP の Undo や ATP の Like 削除の対象）を別の文で読むと、連打や同時操作で実際に上書き・削除した行とずれ、リモートに取り消されない Like が残る。
+- `content` の Unicode 絵文字は、異体字セレクタ（U+FE0F）を除いて保存する（`normalize_reaction_content`。Misskey と同じで、ZWJ で結合した絵文字はそのまま）。見た目の指定だけの不可視文字で、付くかどうかは入力元の実装次第なので、残すと同じ絵文字が別々に数えられる。`notifications.reaction` も同じ形。除かない版が書いた行も残りうるので、内容での照合（`actors_for_reaction`・`delete_local`・お気に入りの判定）は U+FE0F の有無を無視する。Bsky の DM（`dm_bsky_reactions`）は相手側の値と照合するので除かない。
 - `content`: Unicode 絵文字、またはカスタム絵文字の `:shortcode@host:`（Misskey と同じ）。ローカルは `:shortcode@.:`、Fedi 受信は reactor の解決済みドメイン（ワイヤ上のホストは信用しない）。ホストの無い `:shortcode:` はリモートから来た古いデータで、読み出し側でローカル相当と解釈する（ローカルの古いデータはマイグレーションで `@.` に書き換え済み）。AP の `tag[].name` はホスト無しの shortcode（`docs/protocols.md` 2節）。
 - `emoji_url`: カスタム絵文字の画像URL（Unicode は NULL）。upsert は `emoji_url` も上書きするので、書き込む3経路（`create_reaction`・AP の `handle_reaction`・ATP の `handle_inbound_like_create`）はカスタム絵文字なら必ず解決してから渡す（`None` を渡すと正しい値を消す）。
 - `id`: `posts`/`notifications` と同じ Snowflake（呼び出し側で採番）。`notifications.reaction_id` の重複排除と、プロフィールの投稿＋リアクション混合フィード（`GET /api/users/posts?includeReactions=true`）の時系列マージに使う。切り替え時は `id`/`created_at` も更新する（新しいイベントとして先頭に来る）。

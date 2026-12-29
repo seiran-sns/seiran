@@ -221,10 +221,10 @@ async fn repost_and_reaction_notify_the_local_author() {
         at_uri: None,
         dedupe_reaction_id: None,
     };
-    save_received_reaction(&pool, &hub, &reaction(remote, "👍"))
+    save_received_reaction(&pool, &hub, &reaction(remote, "\u{2764}\u{fe0f}"))
         .await
         .unwrap();
-    // 自分の投稿へのリアクションは保存するが通知しない。
+    // 異体字セレクタは保存時に除く。自分の投稿へのリアクションは保存するが通知しない。
     save_received_reaction(&pool, &hub, &reaction(local, "🎉"))
         .await
         .unwrap();
@@ -240,7 +240,7 @@ async fn repost_and_reaction_notify_the_local_author() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    let mut expected = vec![(remote, "👍".to_string()), (local, "🎉".to_string())];
+    let mut expected = vec![(remote, "\u{2764}".to_string()), (local, "🎉".to_string())];
     expected.sort();
     assert_eq!(reacted, expected);
 }

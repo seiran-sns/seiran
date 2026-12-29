@@ -13,10 +13,10 @@ use sqlx::PgPool;
 
 use crate::generate_snowflake_id;
 use crate::repository::{
-    DeletedReaction, FollowRepository, ListRepository, NewNotification, NewReaction,
-    NotificationKind, NotificationRepository, PgDmRepository, PgFollowRepository, PgListRepository,
-    PgNotificationRepository, PgPostRepository, PgReactionRepository, PostRepository,
-    ReactionRepository,
+    normalize_reaction_content, DeletedReaction, FollowRepository, ListRepository, NewNotification,
+    NewReaction, NotificationKind, NotificationRepository, PgDmRepository, PgFollowRepository,
+    PgListRepository, PgNotificationRepository, PgPostRepository, PgReactionRepository,
+    PostRepository, ReactionRepository,
 };
 use crate::streaming::{
     broadcast_reaction_change, ChannelScope, ReactionBroadcastRepos, ReactorChange, StreamHub,
@@ -322,7 +322,7 @@ pub struct ReceivedReaction<'a> {
     pub reactor: RemoteActor<'a>,
     /// `"like"` / `"emoji"`。
     pub reaction_type: &'a str,
-    /// 保存する正規形（Unicode 絵文字か `:shortcode@host:`）。
+    /// Unicode 絵文字か `:shortcode@host:`（異体字セレクタは保存時に除く）。
     pub content: &'a str,
     pub emoji_url: Option<&'a str>,
     pub ap_activity_id: Option<&'a str>,
@@ -339,6 +339,8 @@ pub async fn save_received_reaction(
     stream_hub: &StreamHub,
     reaction: &ReceivedReaction<'_>,
 ) -> Result<(), sqlx::Error> {
+    let content = normalize_reaction_content(reaction.content);
+    let content = content.as_ref();
     let reactions = PgReactionRepository::new(pool.clone());
     let saved = reactions
         .upsert(&NewReaction {
@@ -346,7 +348,7 @@ pub async fn save_received_reaction(
             post_id: reaction.post_id,
             actor_id: reaction.reactor.actor_id,
             reaction_type: reaction.reaction_type,
-            content: reaction.content,
+            content,
             ap_activity_id: reaction.ap_activity_id,
             at_uri: reaction.at_uri,
             emoji_url: reaction.emoji_url,
@@ -355,7 +357,7 @@ pub async fn save_received_reaction(
     tracing::info!(
         "[RemoteInbound] post {} に {} を記録 (actor_id={})",
         reaction.post_id,
-        reaction.content,
+        content,
         reaction.reactor.actor_id
     );
 
@@ -366,7 +368,7 @@ pub async fn save_received_reaction(
             &NewNotification {
                 notifier_actor_id: Some(reaction.reactor.actor_id),
                 note_id: Some(reaction.post_id),
-                reaction: Some(reaction.content),
+                reaction: Some(content),
                 reaction_emoji_url: reaction.emoji_url,
                 source_uri: reaction.ap_activity_id.or(reaction.at_uri),
                 reaction_id: reaction.dedupe_reaction_id,
@@ -379,7 +381,7 @@ pub async fn save_received_reaction(
             "reaction",
             serde_json::json!({
                 "postId": reaction.post_id.to_string(),
-                "emoji": reaction.content,
+                "emoji": content,
                 "emojiUrl": reaction.emoji_url,
                 "actor": reaction.reactor.event_json(),
             }),
@@ -394,7 +396,7 @@ pub async fn save_received_reaction(
         reaction.post_author_id,
         ReactorChange {
             actor_id: reaction.reactor.actor_id,
-            emoji: Some(reaction.content),
+            emoji: Some(content),
             previous_emoji: saved.previous.as_ref().map(|p| p.content.as_str()),
         },
     )
