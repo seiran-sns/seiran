@@ -10,13 +10,8 @@
   border-radius: 10px;
 }
 
-.label,
 .switch {
   font-size: 0.8rem;
-}
-
-.label {
-  color: var(--text-dim);
 }
 
 .account {

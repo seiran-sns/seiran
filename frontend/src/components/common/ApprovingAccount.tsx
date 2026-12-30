@@ -15,7 +15,6 @@ export default function ApprovingAccount({ disabled }: { disabled?: boolean }) {
   if (!user) return null;
   return (
     <div className={styles.box}>
-      <span className={styles.label}>{t("miauth:connect.account")}</span>
       <div className={styles.account}>
         <Avatar url={user.avatar_url} name={user.username} size={48} />
         <span className={styles.username}>@{user.username}</span>

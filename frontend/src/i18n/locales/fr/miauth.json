@@ -4,7 +4,6 @@
     "title": "Autoriser la connexion à l'application",
     "doneDescription": "Autorisé. Veuillez revenir à l'application.",
     "description": "{{appName}} demande l'accès à votre compte seiran.",
-    "account": "Vous autorisez avec ce compte",
     "authorizing": "Traitement...",
     "submit": "Autoriser"
   },
