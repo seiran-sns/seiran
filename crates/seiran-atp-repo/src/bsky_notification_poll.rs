@@ -45,8 +45,9 @@ const OVERLAP: chrono::Duration = chrono::Duration::minutes(10);
 const ACCOUNTS_REFRESH: Duration = Duration::from_secs(60);
 /// 積み終えた URI をユーザーごとにメモリへ覚えておく件数。毎回読む最新の1ページが収まればよい。
 const RECENT_URIS: usize = PAGE_LIMIT * 2;
-/// 同時に取得するユーザー数の上限。
-const MAX_CONCURRENT: usize = 16;
+/// 同時に取得するユーザー数の上限。AppView は robots.txt で、同時のリクエストを数本までに
+/// するよう求めている。
+const MAX_CONCURRENT: usize = 4;
 /// 1回の取得で遡るページ数の安全上限（AppView の応答の不具合で終わらなくなるのを防ぐ）。
 const MAX_PAGES: usize = 1000;
 /// `429` に `Retry-After` が無いときに待つ時間。
