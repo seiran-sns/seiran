@@ -14,6 +14,7 @@ import RecipientPicker, { RecipientChip } from "../components/dm/RecipientPicker
 import { useAuth } from "../contexts/AuthContext";
 import { useStreamingContext } from "../contexts/StreamingContext";
 import { useToast } from "../contexts/ToastContext";
+import { stripLinkMarkers } from "../lib/richTextPatterns";
 import { profilePath } from "../lib/format";
 import { applyReactionUpdate } from "../hooks/useNoteCardActions";
 import Modal from "../components/common/Modal";
@@ -295,7 +296,7 @@ export default function MessagesPage({ compose = false }: { compose?: boolean })
                     <EmojiText text={s.lastMessage.contentWarning} emojis={s.lastMessage.emojis} />
                   </>
                 ) : (
-                  <EmojiText text={s.lastMessage.text} emojis={s.lastMessage.emojis} />
+                  <EmojiText text={stripLinkMarkers(s.lastMessage.text)} emojis={s.lastMessage.emojis} />
                 )}
               </span>
             </span>

@@ -1004,7 +1004,7 @@ fedi/local のみのメッセージは通常投稿と同じ `reactions`（1メ�
 fedi/local のみのメッセージは通常の削除（`DELETE /api/notes/:id`）。Bsky 宛は相手のメッセージを削除できない仕様なので、`hide_dm_message`（`POST /api/dm/messages/:id/hide`）で閲覧者ごとに非表示にし（`dm_hidden_messages`）、`Job::BskyDmHide` で `chat.bsky.convo.deleteMessageForSelf` も送る。自分のメッセージにも相手のメッセージにも使える。
 
 ### Bsky受信ポーリング（`seiran-atp-repo::bsky_dm_poll`）
-`chat.bsky.convo` は Jetstream に乗らないので、`at_did`/`at_signing_key_pem` を持つ全ローカルアクターについて60秒ごとに `listConvos` → 会話ごとに `getMessages` を取り込む（DID 転入アカウントも自動的に対象）。`bsky_convo_links.last_synced_message_id` をカーソルにする。取り込んだメッセージは `direct` 投稿として保存して WS 配信する（自分が送ったものは `BskyDmSend` 側で保存済みなので飛ばす）。グループ会話は対象外。
+`chat.bsky.convo` は Jetstream に乗らないので、`at_did`/`at_signing_key_pem` を持つ全ローカルアクターについて60秒ごとに `listConvos` → 会話ごとに `getMessages` を取り込む（DID 転入アカウントも自動的に対象）。`bsky_convo_links.last_synced_message_id` をカーソルにする。取り込んだメッセージは `direct` 投稿として保存して WS 配信する（自分が送ったものは `BskyDmSend` 側で保存済みなので飛ばす）。グループ会話は対象外。リンクの facet は公開投稿と同じく内部リンクマーカー（6節）にして保存する（Bluesky のクライアントは長い URL を「…」で縮めた文字列を `text` に入れ、元の URL は facet にしか無い）。`bsky_convo_links.links_restored` が FALSE の会話は、1回だけ全メッセージを取り直して、facet を見ない版が取り込んだ本文にリンクを補う。
 
 - **初回同期**: `last_synced_message_id` が未設定の会話に限り、`getMessages` の `cursor` で過去へ遡る（転入で持ち込んだ長い履歴のため）。1会話あたり最大20ページ・2000件（`MAX_INITIAL_SYNC_PAGES`/`MAX_INITIAL_SYNC_MESSAGES`）。同期済みの会話は最新1ページだけを見る。
 - **リアクション同期**: 相手がリアクションを付け外ししても新着は増えないので、新着の有無によらず、取得した全メッセージの `reactions` で `dm_bsky_reactions` をメッセージ単位に置き換える（`sync_message_reactions` → `DmRepository::sync_bsky_reactions`）。

@@ -647,17 +647,48 @@ pub async fn bsky_dm_poll_accounts(
     .await
 }
 
-/// 会話の同期状態 `(スレッド起点の post_id, 最後に同期したメッセージID)`。
-pub async fn convo_link(
-    pool: &PgPool,
-    convo_id: &str,
-) -> Result<Option<(i64, Option<String>)>, sqlx::Error> {
+/// 会話の同期状態。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ConvoLink {
+    pub thread_root_post_id: i64,
+    pub last_synced_message_id: Option<String>,
+    /// 過去のメッセージに facet のリンクを補い終えたか。
+    pub links_restored: bool,
+}
+
+pub async fn convo_link(pool: &PgPool, convo_id: &str) -> Result<Option<ConvoLink>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT thread_root_post_id, last_synced_message_id FROM bsky_convo_links WHERE convo_id = $1",
+        "SELECT thread_root_post_id, last_synced_message_id, links_restored
+         FROM bsky_convo_links WHERE convo_id = $1",
     )
     .bind(convo_id)
     .fetch_optional(pool)
     .await
+}
+
+/// 取り込み済みのメッセージの本文を `from` から `to` に置き換え、置き換えた件数を返す。
+pub async fn replace_bsky_dm_body(
+    pool: &PgPool,
+    message_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query("UPDATE posts SET body = $3 WHERE bsky_message_id = $1 AND body = $2")
+        .bind(message_id)
+        .bind(from)
+        .bind(to)
+        .execute(pool)
+        .await
+        .map(|r| r.rows_affected())
+}
+
+/// 会話の過去のメッセージにリンクを補い終えたことを記録する。
+pub async fn mark_links_restored(pool: &PgPool, convo_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE bsky_convo_links SET links_restored = TRUE WHERE convo_id = $1")
+        .bind(convo_id)
+        .execute(pool)
+        .await
+        .map(|_| ())
 }
 
 /// 同期カーソル（最後に取り込んだメッセージ）を進める。

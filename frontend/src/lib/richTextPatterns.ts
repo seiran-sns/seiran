@@ -15,6 +15,16 @@ export const WORD_CHAR_RE = /[a-zA-Z0-9_]/;
  */
 const MARKDOWN_LINK_SOURCE = String.raw`\[(?<linkText>[^\]\n]+)\]\((?<linkUrl>https?://[^\s()]+|/(?!/)[^\s()]*)\)`;
 
+const MARKDOWN_LINK_RE = new RegExp(MARKDOWN_LINK_SOURCE, "g");
+
+/**
+ * Markdownリンク `[text](url)` を表示テキストだけにする。リンクを置けない1行の抜粋
+ * （メッセージ一覧の最新メッセージ等）で、記号がそのまま見えるのを防ぐ。
+ */
+export function stripLinkMarkers(text: string): string {
+  return text.replace(MARKDOWN_LINK_RE, "$<linkText>");
+}
+
 /** 生URL（`[text](url)` の外側で本文に直接書かれた URL）の自動リンク化。 */
 const URL_SOURCE = String.raw`(?<url>https?://[^\s<>()\[\]]+)`;
 
