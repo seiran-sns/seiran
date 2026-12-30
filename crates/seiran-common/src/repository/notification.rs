@@ -165,6 +165,8 @@ pub trait NotificationRepository: Send + Sync {
     /// `Repost`・`Reaction` は、同じ宛先・同じ通知元の同じ働きかけ（リポストは
     /// `repost_of_post_id`、リアクションは `note_id`+`reaction` が一致）の通知が
     /// `NOTIFICATION_REPEAT_SUPPRESS` 以内にあれば作らない。
+    /// `Reply`・`Quote`・`Mention` は、同じ投稿（`note_id`）についての同じ宛先への通知が
+    /// 既にあれば作らない。
     /// 戻り値は実際に通知を作ったか（ブロック・ミュート・重複・連打抑制で作らなかったら
     /// false）。ストリーミングへの通知イベントは true のときだけ流すこと（流すと抑制した
     /// 連打がトーストとして届いてしまう）。
@@ -198,9 +200,20 @@ pub trait NotificationRepository: Send + Sync {
     async fn count_unread(&self, recipient_actor_id: i64, cap: i64) -> Result<i64, sqlx::Error>;
 }
 
-/// 連打抑制の対象なら、抑制期間の始まり（これより大きい id の通知を「直近」とみなす）を返す。
+/// 同じ通知が既にあれば作らない種別なら、照合する範囲の始まり（これより大きい id の通知と
+/// 比べる）を返す。返信・引用・メンションは投稿1件につき宛先ごとに1件なので、投稿の時刻以降の
+/// 全部（同じ Bsky 投稿が Jetstream と AppView の通知一覧の両方から届く）。リポスト・
+/// リアクションは連打抑制の期間。
 /// 通知元の無いシステム通知や、元ポストが分からないリポスト（未解決の Announce）は対象外。
 fn repeat_suppress_since(n: &NewNotification<'_>) -> Option<i64> {
+    if let (
+        NotificationKind::Reply | NotificationKind::Quote | NotificationKind::Mention,
+        Some(note_id),
+        Some(_),
+    ) = (n.kind, n.note_id, n.notifier_actor_id)
+    {
+        return Some(crate::id::snowflake_id_floor(crate::id::snowflake_id_time(note_id)) - 1);
+    }
     let has_key = match n.kind {
         NotificationKind::Repost => n.repost_of_post_id.is_some(),
         NotificationKind::Reaction => n.note_id.is_some() && n.reaction.is_some(),
@@ -242,7 +255,8 @@ where
                  AND d.notifier_actor_id = $4
                  AND CASE $3
                          WHEN 'repost' THEN d.repost_of_post_id = $11
-                         ELSE d.note_id = $5 AND d.reaction = $6
+                         WHEN 'reaction' THEN d.note_id = $5 AND d.reaction = $6
+                         ELSE d.note_id = $5
                      END
            ))
          ON CONFLICT DO NOTHING",

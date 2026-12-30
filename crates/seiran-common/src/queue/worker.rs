@@ -587,6 +587,24 @@ async fn dispatch_job(job: Job, ctx: Arc<JobContext>) -> Result<(), JobError> {
                 .await
                 .map_err(JobError::from)
         }
+        Job::BskyNotificationProcess {
+            author_did,
+            at_uri,
+            cid,
+            record,
+            silent,
+        } => jobs::bsky_notification_process::handle(
+            jobs::bsky_notification_process::Notified {
+                author_did,
+                at_uri,
+                cid,
+                record,
+                silent,
+            },
+            ctx,
+        )
+        .await
+        .map_err(JobError::from),
         Job::SeiranPostEditFetch { at_uri } => jobs::seiran_post_edit_fetch::handle(at_uri, ctx)
             .await
             .map_err(JobError::from),
@@ -677,6 +695,7 @@ fn job_name(job: &Job) -> &'static str {
         Job::LinkCardEmbedResolve { .. } => "LinkCardEmbedResolve",
         Job::BskyGatesFetch { .. } => "BskyGatesFetch",
         Job::BskyPostEditApply { .. } => "BskyPostEditApply",
+        Job::BskyNotificationProcess { .. } => "BskyNotificationProcess",
         Job::SeiranPostEditFetch { .. } => "SeiranPostEditFetch",
         Job::RemoteInstanceInfoResolve { .. } => "RemoteInstanceInfoResolve",
         Job::FollowImportProcess { .. } => "FollowImportProcess",
@@ -873,6 +892,13 @@ fn retry_config_for(job: &Job) -> RetryConfig {
             max_attempts: 6,
             base_delay_ms: 5000,
             max_delay_ms: 80_000,
+        },
+        Job::BskyNotificationProcess { .. } => RetryConfig {
+            // 通知一覧からは二度と積まれない（処理済みとして記録される）ので、AppView の
+            // 一時的な不調（投稿者のプロフィールの取得失敗等）を数十分は待つ。
+            max_attempts: 8,
+            base_delay_ms: 5000,
+            max_delay_ms: 600_000,
         },
         Job::SeiranPostEditFetch { .. } => THREE_DAY_RETRY,
         Job::RemoteInstanceInfoResolve { .. } => RetryConfig {

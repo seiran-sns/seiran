@@ -409,7 +409,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **投稿の update**: 本文は使わず `Job::BskyPostEditApply` を積む。`seiranPost` があれば `Job::SeiranPostEditFetch` も積む（1節「投稿の編集の受信」）。
 - **投稿の delete**: `at://{did}/app.bsky.feed.post/{rkey}` に一致する投稿を論理削除する。URI をイベント発行元の DID から組み立てるので他人の投稿は指せない。未取り込みの投稿は無視する。
 - **Repost**: `handle_inbound_repost_create` がタイムライン投稿として保存する（AP の `Announce` と対称）。対象が未取り込みなら `app.bsky.feed.getPosts` で著者ごと取得してから `repost_of_post_id` でリンクする。`at_uri` はリポストレコード自体の URI、`visibility` は `public`。delete は投稿と同じ `at_uri` ベースの論理削除（`soft_delete_by_at_uri`）。対象がローカル投稿なら通知する。
-- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）だけが Jetstream 固有で、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
+- **AppView 直接取得（`fetch_single_bsky_post`/`upsert_bsky_post`）**: リポスト対象・検索結果・ピン留め同期・「開く」で使う。`BskyPost` は PostView の `record`（生 JSON）を持ち、保存は Jetstream と同じ `atp::ingest`（`parse_post_record`→`prepare_bsky_post`→`save_bsky_post`）を通る。したがって `seiranPost`（本文・絵文字・添付・CW・アンケート・リンクカード）、facets、返信・引用先の解決、拒否サーバーの判定、`LinkCardEmbedResolve`・ブリッジ結合のジョブ積み込みは経路によらず同じ。リアルタイム配信・通知と、拒否サーバーの働きかけの判定（`IngestMode::Received`）は向こうから届いたもの（Jetstream と通知一覧）だけで、AppView からこちらが取りに行く経路（`IngestMode::Fetched`）は拒否サーバーの制限を受けない。
 
 ### 返信許可（threadgate）・引用可否（postgate）
 リモート Bsky 投稿について、閲覧者が返信・引用できるかを評価し、NoteCard のボタンをグレーアウトする。
@@ -475,6 +475,17 @@ Fediverse 仕様のアンケート（選択肢2〜10・単一/複数選択・期
   - embed は詳細ページURL＋`#open_cw`、`title` は固定の `"Open"`、description/thumb 無し
   - 引用投稿でも CW を優先する（隠れた本文・添付・引用は seiran の詳細ページで見る）
   - URL 選択を使わないので `post_link_cards` に URL 選択のカードは入らない（チェックボックスのカードは AP 本文に追記される）
+
+### 通知一覧のポーリング（`seiran-atp-repo::bsky_notification_poll`）
+Jetstream の `wantedDids` は発行者の絞り込みなので、ローカルからフォローもリスト追加もされていない相手からの返信・引用・メンション・いいね・リポストは届かない。ローカルユーザー本人として（署名鍵による service-auth JWT）AppView の `app.bsky.notification.listNotifications` を取り、見つけたものを `Job::BskyNotificationProcess` に積む。
+
+- **対象者の選定**: 1ずつ進む番号を平均4秒ごとに発火させ、アクターの `id mod 5` が番号と一致するアクセス中のユーザー（20秒ごと）と、`id mod 300` が一致するユーザー（20分ごと）を取得する。番号の始まりは担当になった時刻から決める（0から始めると、再起動が続いたときに後ろの組へ番が回らない）。「アクセス中」は `seiran_common::presence`（`docs/architecture.md` 3節）。凍結・退会・DID 転出済み、DID 転入の投稿の取り込みが終わっていない（`atp_activation_pending`。反応の対象の投稿がまだ無い）アカウントは対象外。前回の取得が終わっていないユーザーは飛ばす。
+- **一覧の並び**: `indexedAt` の降順だけで、「この時刻以降」の指定は無い。`indexedAt` は `createdAt` と AppView の取り込み時刻の早い方なので、過去の日付のレコードは後から奥に入る。そのため処理済みかどうかは URI で判定し（`bsky_notifications_seen`）、時刻はどこまで遡るかを決めるのにだけ使う。過去の日付のレコードでも、読んだページの中にあれば拾える（前回の最新より10分以上奥で、かつ2ページ目以降に入ったものは拾えない）。
+- **遡る範囲**: 前回の最新の通知より10分以上古い通知に出会うまで（初回は最後まで）。ページの `cursor` は時刻だけで「これより前」を意味するので、境目と同じ時刻の残りを飛ばさないよう1ミリ秒重ねて読む。種類やミュートの絞り込みはページを切った後に行われるため、終わりは件数ではなく `cursor` の有無で判定する。
+- **進み具合**: ジョブに積む→処理済みに記録→最新の時刻（`bsky_notification_polls.last_indexed_at`）を進める、の順に、取り切ったときだけ行う。途中で止まっても次に同じところからやり直すので、停止時に取得の完了を待たない。書くのは担当のプロセスだけなので、最新の時刻・直近の URI・対象者の一覧（60秒ごとに取り直す）はメモリに持ち、新着が無い回は DB に触れない。
+- **処理（`atp::inbound`）**: 受け取りの規則は Jetstream と共通の関数に置く。相手がフォローされているかは問わないが、凍結済みと、ローカルからフォローされていない拒否サーバーの相手のものは捨てる。返信先・引用元が未取得なら AppView から遡って取る（Bluesky は返信の5つ上の投稿者にまで通知するので、間の投稿が要る）。通知するのは Jetstream と同じく直接の返信先・引用元・メンション先だけ。先に別の経路で保存されていても通知が無ければ作り、二重には作らない（通知は投稿・宛先・種別ごとに1件）。
+- **アカウント作成より前のもの**は保存だけして通知しない。DID 転入では他人のリポジトリにある反応は取り込めないので、これが過去の反応の復元を兼ねる。
+- フォローしていない相手の取り消し（いいねの解除・投稿の削除）は届かないので、反映されない。
 
 ### フォロワー検知ポーリング（`seiran-atp-repo::bsky_follower_poll`）
 Jetstream の `wantedDids` は発行者 DID の絞り込みなので、新たに自分をフォローしてきたアクターは事前に分からず検知できない。代わりに `app.bsky.graph.getFollowers`（認証不要）を Bsky 連携済みのローカルユーザーごとに `BSKY_FOLLOWER_POLL_INTERVAL_SECS`（既定60秒）間隔でポーリングし、`follows` との差分で新規フォローを検知する（`seiran-atp-repo::run` 内の常駐タスク）。

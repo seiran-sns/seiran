@@ -21,7 +21,7 @@ workspace は6 crate。実行バイナリは `seiran-server` だけで、他は 
 | `seiran-api` | Web API。カスタム API・Misskey 互換 API・MiAuth・XRPC・drive・admin。axum Router と `AppState` |
 | `seiran-federation-inbox` | AP の受信と公開エンドポイント（inbox・webfinger・actor・outbox・nodeinfo・featured/lists） |
 | `seiran-federation-worker` | ワーカーエンジンの起動だけ。ジョブの実処理は `seiran-common::jobs` |
-| `seiran-atp-repo` | Jetstream 購読（投稿・Like・Repost）、Bsky DM・フォロワー・ブロックのポーリング/監視 |
+| `seiran-atp-repo` | Jetstream 購読（投稿・Like・Repost）、Bsky DM・フォロワー・通知一覧・ブロックのポーリング/監視 |
 | `seiran-server` | `--role` に応じて上記を配線して起動する |
 
 `seiran-common` の主なモジュール:
@@ -82,7 +82,9 @@ HTTP を持つロールの待受ポートは既定 3000 で、環境変数 `SEIR
 
 **プロセス間の共有（`Messaging`）**: ジョブキュー・`StreamHub`（WebSocket へのリアルタイム配信）・subscribeRepos のコミットイベントの3つと、一度しか使えない値（ATP OAuth の DPoP 証明等の `jti`）の再利用の検出（`replay_guard::ReplayGuard`。別のプロセスへ送り直された証明も通さないため）は、`REDIS_URL` があればすべて Redis でプロセス間につなぎ、無ければプロセス内で完結させる。プロセス内で完結するのは `all` を1つだけ動かすときに限られる（split-role では worker が取り込んだ投稿が api の WebSocket に届かず、無停止更新では止める側の未処理ジョブが消える）。`REDIS_URL` を設定したのに繋がらないときは起動しない（黙ってプロセス内に切り替えると上の取りこぼしが起きるため）。配信は `event_bus::EventBus`: 送信を1本のタスクに通して Redis の Pub/Sub へ流し（同じプロセスから出たイベントの順序を保つ）、各プロセス（自分を含む）が購読して手元の購読者へ配る。Redis への送信に失敗したイベントは手元の購読者にだけ配る。
 
-**常駐処理の担当（`leader`）**: Jetstream 購読（投稿・いいね用とブロック監視用）・Bsky DM ポーリング・Bsky フォロワーポーリング・新規アカウントの DID 発行（「DNS TXT 登録完了待ち」の進行、`docs/protocols.md` 3節）は、複数のプロセスが動いていても1つだけが担当する。担当は PostgreSQL の advisory lock（セッションスコープ、`pg_try_advisory_lock(int4, int4)`。ジョブの重複排除が使う bigint のキーとはキー空間が重ならない）で決め、ロックを持つ接続が切れたら（10秒ごとに確認）担当を降りる。取れなかったプロセスは5秒ごとに取り直すので、担当のプロセスが止まると数秒で引き継ぐ。Redis の有無に依存しない。メディア GC・`car_bytes` の GC は1文の DELETE で完結し、重複しても害が無いので担当を決めない。DID 転入の入力待ちの処理（案内・警告メールと期限切れの打ち切り、API ロールで1分ごと）も担当を決めず、各段階を1文の UPDATE で「自分が担当する転入」として取ることで二重送信を防ぐ（`docs/account_migration.md` 4節）。止まった DID 転入のジョブの積み直し（3分ごと）も担当を決めない（積み直したジョブはロックで重複を防ぐ。`docs/account_migration.md` 3節）。
+**アクセス中のユーザー（`presence`）**: API へのアクセスと WebSocket の接続中（10秒ごと）に、ユーザーごとの30秒の印を付ける。付けるのは api、読むのは firehose（Bsky の通知一覧を確かめる間隔を決める。`docs/protocols.md`「通知一覧のポーリング」）なので、`Messaging` と同じく `REDIS_URL` があれば Redis の期限つきのキー、無ければプロセス内に置く。消えても間隔が延びるだけなので DB には書かない。
+
+**常駐処理の担当（`leader`）**: Jetstream 購読（投稿・いいね用とブロック監視用）・Bsky DM ポーリング・Bsky フォロワーポーリング・Bsky の通知一覧のポーリング・新規アカウントの DID 発行（「DNS TXT 登録完了待ち」の進行、`docs/protocols.md` 3節）は、複数のプロセスが動いていても1つだけが担当する。担当は PostgreSQL の advisory lock（セッションスコープ、`pg_try_advisory_lock(int4, int4)`。ジョブの重複排除が使う bigint のキーとはキー空間が重ならない）で決め、ロックを持つ接続が切れたら（10秒ごとに確認）担当を降りる。取れなかったプロセスは5秒ごとに取り直すので、担当のプロセスが止まると数秒で引き継ぐ。Redis の有無に依存しない。メディア GC・`car_bytes` の GC は1文の DELETE で完結し、重複しても害が無いので担当を決めない。DID 転入の入力待ちの処理（案内・警告メールと期限切れの打ち切り、API ロールで1分ごと）も担当を決めず、各段階を1文の UPDATE で「自分が担当する転入」として取ることで二重送信を防ぐ（`docs/account_migration.md` 4節）。止まった DID 転入のジョブの積み直し（3分ごと）も担当を決めない（積み直したジョブはロックで重複を防ぐ。`docs/account_migration.md` 3節）。
 
 **停止（graceful shutdown）**: SIGTERM（`docker stop`）か SIGINT を受けると `Messaging::shutdown` を発火し、各部分が手持ちの処理を終えてから止まる。
 - HTTP: 新しい接続の受け付けを止め、処理中のリクエストが終わるのを待つ（`with_graceful_shutdown`）。WebSocket（Misskey 互換・Mastodon 互換のストリーミング、subscribeRepos）はハンドラが Close（1012 Service Restart）を送って閉じる。クライアントとリレーは再接続し、新しいプロセスにつながる。

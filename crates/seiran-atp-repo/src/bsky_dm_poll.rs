@@ -21,7 +21,7 @@ use seiran_common::traits::JobQueue;
 use seiran_common::{CancellationToken, generate_snowflake_id};
 use sqlx::PgPool;
 
-use crate::firehose::resolve_or_upsert_bsky_actor;
+use seiran_common::atp::inbound::resolve_or_upsert_bsky_actor;
 
 const CHAT_SERVICE_HOST: &str = "https://api.bsky.chat";
 const CHAT_SERVICE_AUD: &str = "did:web:api.bsky.chat";

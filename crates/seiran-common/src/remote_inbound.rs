@@ -16,7 +16,7 @@ use crate::repository::{
     normalize_reaction_content, DeletedReaction, FollowRepository, ListRepository, NewNotification,
     NewReaction, NotificationKind, NotificationRepository, PgDmRepository, PgFollowRepository,
     PgListRepository, PgNotificationRepository, PgPostRepository, PgReactionRepository,
-    PostRepository, ReactionRepository,
+    PostRepository, ReactionRepository, ReactionUpsert,
 };
 use crate::streaming::{
     broadcast_reaction_change, ChannelScope, ReactionBroadcastRepos, ReactorChange, StreamHub,
@@ -148,7 +148,9 @@ async fn local_author_of(pool: &PgPool, post_id: Option<i64>) -> Option<i64> {
     }
 }
 
-async fn notify_post_targets(pool: &PgPool, stream_hub: &StreamHub, post: &ReceivedPost<'_>) {
+/// 返信・引用・メンションの通知だけを作る。同じ投稿の同じ宛先への同じ種別の通知が既にあれば
+/// 何も起きないので、保存済みの投稿に重ねて呼んでよい。
+pub async fn notify_post_targets(pool: &PgPool, stream_hub: &StreamHub, post: &ReceivedPost<'_>) {
     let targets = post_notice_targets(
         post.author.actor_id,
         local_author_of(pool, post.reply_to_post_id).await,
@@ -332,23 +334,19 @@ pub struct ReceivedReaction<'a> {
     pub dedupe_reaction_id: Option<i64>,
 }
 
-/// リアクションを保存し、投稿者へ通知し（自分の投稿へのリアクションは除く）、表示中の
-/// 画面へリアクション数の変化を配信する。
-pub async fn save_received_reaction(
+/// リアクションを保存する（通知・配信はしない）。
+pub async fn store_reaction(
     pool: &PgPool,
-    stream_hub: &StreamHub,
     reaction: &ReceivedReaction<'_>,
-) -> Result<(), sqlx::Error> {
+) -> Result<ReactionUpsert, sqlx::Error> {
     let content = normalize_reaction_content(reaction.content);
-    let content = content.as_ref();
-    let reactions = PgReactionRepository::new(pool.clone());
-    let saved = reactions
+    let saved = PgReactionRepository::new(pool.clone())
         .upsert(&NewReaction {
             id: generate_snowflake_id(chrono::Utc::now()),
             post_id: reaction.post_id,
             actor_id: reaction.reactor.actor_id,
             reaction_type: reaction.reaction_type,
-            content,
+            content: content.as_ref(),
             ap_activity_id: reaction.ap_activity_id,
             at_uri: reaction.at_uri,
             emoji_url: reaction.emoji_url,
@@ -360,6 +358,19 @@ pub async fn save_received_reaction(
         content,
         reaction.reactor.actor_id
     );
+    Ok(saved)
+}
+
+/// リアクションを保存し、投稿者へ通知し（自分の投稿へのリアクションは除く）、表示中の
+/// 画面へリアクション数の変化を配信する。
+pub async fn save_received_reaction(
+    pool: &PgPool,
+    stream_hub: &StreamHub,
+    reaction: &ReceivedReaction<'_>,
+) -> Result<(), sqlx::Error> {
+    let content = normalize_reaction_content(reaction.content);
+    let content = content.as_ref();
+    let saved = store_reaction(pool, reaction).await?;
 
     if reaction.post_author_id != reaction.reactor.actor_id {
         notify(

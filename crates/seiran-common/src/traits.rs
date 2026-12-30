@@ -360,6 +360,17 @@ pub enum Job {
     /// 確かめ、採用した版の内容を保存する。インデックスの反映が遅れていればリトライで待つ。
     BskyPostEditApply { at_uri: String, cid: String },
 
+    /// AppView の通知一覧（`listNotifications`）で見つけた、ローカルユーザーへの働きかけ
+    /// （返信・引用・メンション・いいね・リポスト）を保存して通知する。`silent` なら保存だけ
+    /// （DID 転入者が転入前に受け取っていたもの）。同じものを何度処理しても結果は変わらない。
+    BskyNotificationProcess {
+        author_did: String,
+        at_uri: String,
+        cid: String,
+        record: serde_json::Value,
+        silent: bool,
+    },
+
     /// 他 seiran の投稿の編集を反映する。ATP のレコードからは編集後の本文を復元できないので、
     /// 元サーバーの Note（`seiranPost`）を取りに行く。落ちていれば数日リトライする。
     SeiranPostEditFetch { at_uri: String },
@@ -602,6 +613,13 @@ mod tests {
             Job::BskyPostEditApply {
                 at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
                 cid: "bafytest".into(),
+            },
+            Job::BskyNotificationProcess {
+                author_did: "did:plc:test".into(),
+                at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),
+                cid: "bafytest".into(),
+                record: serde_json::json!({"text": "hi"}),
+                silent: false,
             },
             Job::SeiranPostEditFetch {
                 at_uri: "at://did:plc:test/app.bsky.feed.post/abc".into(),

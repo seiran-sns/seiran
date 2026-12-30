@@ -76,6 +76,79 @@ pub async fn post_id_by_at_uri(pool: &PgPool, at_uri: &str) -> Result<Option<i64
         .await
 }
 
+/// 働きかけてきたアクター（フォローされているかを問わない）の表示用情報。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct SenderRow {
+    pub id: i64,
+    pub username: String,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub is_local: bool,
+}
+
+pub async fn sender(pool: &PgPool, actor_id: i64) -> Result<Option<SenderRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, username, display_name, avatar_url, actor_type = 'local' AS is_local
+         FROM actors WHERE id = $1",
+    )
+    .bind(actor_id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// 保存済みの投稿の状態。
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct StoredPostState {
+    pub deleted: bool,
+}
+
+pub async fn stored_post_state(
+    pool: &PgPool,
+    at_uri: &str,
+) -> Result<Option<StoredPostState>, sqlx::Error> {
+    sqlx::query_as("SELECT deleted_at IS NOT NULL AS deleted FROM posts WHERE at_uri = $1 LIMIT 1")
+        .bind(at_uri)
+        .fetch_optional(pool)
+        .await
+}
+
+/// `at_uri` がローカルユーザーの投稿（削除済みを除く）ならその id。
+pub async fn local_post_id_by_at_uri(
+    pool: &PgPool,
+    at_uri: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT p.id FROM posts p JOIN actors a ON a.id = p.actor_id
+         WHERE p.at_uri = $1 AND p.deleted_at IS NULL AND a.actor_type = 'local'
+         LIMIT 1",
+    )
+    .bind(at_uri)
+    .fetch_optional(pool)
+    .await
+}
+
+/// このいいねを記録済みか。ローカルユーザーのリアクションは付けた時点で記録されているので、
+/// レコードの URI が違っても（まだ書き戻していなくても）記録済みとみなす。
+pub async fn like_is_known(
+    pool: &PgPool,
+    at_uri: &str,
+    post_id: i64,
+    liker_did: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM reactions WHERE at_uri = $1)
+             OR EXISTS (
+                 SELECT 1 FROM reactions r JOIN actors a ON a.id = r.actor_id
+                 WHERE r.post_id = $2 AND a.at_did = $3 AND a.actor_type = 'local'
+             )",
+    )
+    .bind(at_uri)
+    .bind(post_id)
+    .bind(liker_did)
+    .fetch_one(pool)
+    .await
+}
+
 pub async fn set_bsky_gates(
     pool: &PgPool,
     post_id: i64,

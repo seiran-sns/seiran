@@ -61,6 +61,7 @@ impl AuthedUser {
             .map_err(|e| ApiError::Internal(format!("アクター取得失敗: {}", e)).into_response())?
             .ok_or_else(|| ApiError::NotFound("ACTOR_NOT_FOUND").into_response())?;
 
+        state.presence.touch(actor.id);
         Ok(AuthedUser {
             user_id: auth_user.user_id,
             email: auth_user.email,

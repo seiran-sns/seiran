@@ -5,6 +5,7 @@ pub mod embed;
 pub mod facets;
 pub mod handle_resolve;
 pub mod image_embed;
+pub mod inbound;
 pub mod ingest;
 pub mod migration_client;
 pub mod migration_session;
@@ -18,10 +19,10 @@ pub mod service;
 pub mod service_auth;
 
 pub use client::{
-    create_atp_post, create_atp_session, fetch_atp_history, fetch_bsky_followers, fetch_bsky_gates,
-    fetch_bsky_list_members, fetch_bsky_profile, fetch_single_bsky_post, search_appview_posts,
-    upsert_bsky_post, upsert_bsky_post_deferring_gates, AppViewSearchOptions, AtpSession,
-    BskyFollowerProfile, BskyPinnedPostRef, BskyPost, BskyProfile,
+    appview_base_url, create_atp_post, create_atp_session, fetch_atp_history, fetch_bsky_followers,
+    fetch_bsky_gates, fetch_bsky_list_members, fetch_bsky_profile, fetch_single_bsky_post,
+    search_appview_posts, upsert_bsky_post, upsert_bsky_post_deferring_gates, AppViewSearchOptions,
+    AtpSession, BskyFollowerProfile, BskyPinnedPostRef, BskyPost, BskyProfile,
 };
 pub use did_resolve::{
     fetch_raw_did_document, resolve_atproto_verification_key, resolve_service_endpoint,

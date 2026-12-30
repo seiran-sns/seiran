@@ -353,6 +353,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 shared.messaging.stream_hub,
                 shared.messaging.job_queue,
                 did_provisioner,
+                shared.messaging.presence,
                 shutdown,
             )
             .await;
@@ -524,6 +525,7 @@ async fn run_all(shared: SharedResources) -> Result<(), Box<dyn std::error::Erro
         Arc::clone(&api_state.stream_hub),
         Arc::clone(&job_queue),
         Arc::clone(&api_state.did_provisioner),
+        Arc::clone(&api_state.presence),
         shutdown.clone(),
     ));
 

@@ -162,6 +162,7 @@
 - [x] **投稿のAP/ATPロスレス往復（`seiranPost`、#237）** — `docs/protocols.md` 5節
 - [x] **リモートseiranへのフォローのATP同期（#238）** — `docs/protocols.md`
 - [x] **Bskyリポストのタイムライン反映・リポスト/引用通知（#206）** — `docs/protocols.md` 8節
+- [x] **フォローしていない Bsky アカウントからの返信・引用・メンション・いいね・リポストの取り込み（#423）** — `docs/protocols.md`「通知一覧のポーリング」
 - [x] **ATP標準クライアントからの投稿・PDS各種XRPC（repo/sync/server/identity・プロキシ）** — `docs/protocols.md` 3・8節
 - [x] **拒否サーバー（弱いサーバーブロック。quarantine 相当の受信制限、Fedi・ATP PDS 対象）** — `docs/architecture.md`「拒否サーバー」
 
