@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
 import type { OAuthAuthorizeParams } from "../api/auth";
+import ApprovingAccount from "../components/common/ApprovingAccount";
 import styles from "./Auth.module.css";
 
 type Phase = "loading" | "confirm" | "authorizing" | "oob" | "error";
@@ -97,6 +98,7 @@ export default function OAuthConnectPage() {
             <p className={styles.description}>
               {t("miauth:connect.description", { appName: appName || t("miauth:connect.unknownApp") })}
             </p>
+            <ApprovingAccount disabled={phase === "authorizing"} />
             {error && <p className={styles.error}>{error}</p>}
             <button
               type="button"

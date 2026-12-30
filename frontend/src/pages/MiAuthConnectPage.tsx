@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
+import ApprovingAccount from "../components/common/ApprovingAccount";
 import styles from "./Auth.module.css";
 
 type Phase = "confirm" | "authorizing" | "done" | "error";
@@ -79,6 +80,7 @@ export default function MiAuthConnectPage() {
             <p className={styles.description}>
               {t("miauth:connect.description", { appName })}
             </p>
+            <ApprovingAccount disabled={phase === "authorizing"} />
             {error && <p className={styles.error}>{error}</p>}
             <button
               type="button"
