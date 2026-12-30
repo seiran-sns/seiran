@@ -151,6 +151,9 @@
     "emptyDefault": "게시물이 없습니다.",
     "gapLabel": "이 사이에 누락된 게시물이 있을 수 있습니다"
   },
+  "sharePage": {
+    "posted": "게시했습니다"
+  },
   "postComposer": {
     "deliverFediHint": "페디버스로 전송",
     "deliverBskyHint": "Bluesky로 전송",

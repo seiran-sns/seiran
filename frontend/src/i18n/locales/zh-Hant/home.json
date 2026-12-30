@@ -151,6 +151,9 @@
     "emptyDefault": "沒有貼文。",
     "gapLabel": "這裡可能有遺漏的貼文"
   },
+  "sharePage": {
+    "posted": "已發佈"
+  },
   "postComposer": {
     "deliverFediHint": "傳送到聯邦宇宙",
     "deliverBskyHint": "傳送到 Bluesky",

@@ -151,6 +151,9 @@
     "emptyDefault": "No posts.",
     "gapLabel": "Some posts may be missing here"
   },
+  "sharePage": {
+    "posted": "Posted"
+  },
   "postComposer": {
     "deliverFediHint": "Deliver to Fediverse",
     "deliverBskyHint": "Deliver to Bluesky",

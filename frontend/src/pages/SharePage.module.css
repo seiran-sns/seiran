@@ -1,0 +1,29 @@
+.wrap {
+  /* 本文入力欄を画面いっぱいに使うための余白の詰め方は、ホームの投稿フォーム
+   * （HomePage.module.css の .composerWrap）と同じ。 */
+  --composer-g: clamp(0px, (100vw - 568px) / 2, 16px);
+  padding: 16px var(--composer-g);
+}
+
+.done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.closeBtn {
+  background: var(--accent-strong);
+  border: 1px solid var(--accent-strong);
+  color: #fff;
+  border-radius: 20px;
+  padding: 8px 24px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--accent-hover);
+}

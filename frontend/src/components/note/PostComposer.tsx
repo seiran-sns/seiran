@@ -43,6 +43,7 @@ import { useBskyDeliveryDeferred } from "../../hooks/useMigrationImport";
 import { canPostPublic } from "../../lib/roles";
 import {
   clearComposerDraft,
+  type ComposerDraft,
   DraftPollExpiry,
   DraftTarget,
   loadComposerDraft,
@@ -100,6 +101,10 @@ interface PostComposerProps {
   quoteTo?: Note;
   /** 本文の初期値（ハッシュタグ入力済みでの投稿ダイアログ起動等）。 */
   initialText?: string;
+  /** 共有リンクが指定した初期内容（`SharePage`）。指定時は書きかけの下書きを読まず、書き込みも
+   * しない（保存済みの書きかけがリンクの内容を隠したり、リンクの内容で消えたりするため）。
+   * 公開範囲・配送先もリンクが決めたものなので、送信しても次回の既定値として記憶しない。 */
+  sharedContent?: Partial<ComposerDraft>;
   /** 指定時はこの予約投稿を編集する（予約一覧から開く）。予約日時を外して送ると今すぐ投稿する。
    * 返信先・引用元は `replyTo`・`quoteTo` に渡す。書きかけはローカルに保存しない。 */
   editingScheduled?: ScheduledPost;
@@ -255,6 +260,7 @@ export default function PostComposer({
   replyTo,
   quoteTo,
   initialText,
+  sharedContent,
   editingScheduled,
   onScheduled,
 }: PostComposerProps) {
@@ -284,16 +290,19 @@ export default function PostComposer({
   const replyToId = replyTo?.id;
   const quoteToId = quoteTo?.id;
   const editingScheduledId = editingScheduled?.id;
+  const isShared = sharedContent !== undefined;
   const draftTarget: DraftTarget | null = useMemo(() => {
     // 予約の編集は予約そのものが下書きなので、ローカルの書きかけ（新規・返信・引用の下書き）に
     // 書き込まない（書き込むと、同じ返信先への別の書きかけを予約の内容で上書きしてしまう）。
-    if (userId === undefined || editingScheduledId !== undefined) return null;
+    if (userId === undefined || editingScheduledId !== undefined || isShared) return null;
     if (replyToId !== undefined) return { mode: "reply", userId, postId: replyToId };
     if (quoteToId !== undefined) return { mode: "quote", userId, postId: quoteToId };
     return { mode: "compose", userId };
-  }, [userId, replyToId, quoteToId, editingScheduledId]);
-  const [initialDraft] = useState(() =>
-    editingScheduled
+  }, [userId, replyToId, quoteToId, editingScheduledId, isShared]);
+  const [initialDraft] = useState<Partial<ComposerDraft> | null>(() =>
+    sharedContent
+      ? sharedContent
+      : editingScheduled
       ? draftFromScheduledPost(editingScheduled)
       : draftTarget
         ? loadComposerDraft(draftTarget)
@@ -823,7 +832,7 @@ export default function PostComposer({
       setDraftVisibility(null);
       // 新規投稿・引用は、実際に送信した公開範囲・配送先を次回以降のデフォルトボタンとして
       // 記憶する（返信は親ポストから決まる専用のデフォルトを持つため対象外）。
-      if (!replyTo) {
+      if (!replyTo && !isShared) {
         setDefaultVisibility(v);
         saveComposerDefaults({ visibility: v, deliverFedi, deliverBsky });
       }

@@ -151,6 +151,9 @@
     "emptyDefault": "投稿がありません。",
     "gapLabel": "この間に取りこぼした投稿がある可能性があります"
   },
+  "sharePage": {
+    "posted": "投稿しました"
+  },
   "postComposer": {
     "deliverFediHint": "Fediverseに配送",
     "deliverBskyHint": "Blueskyに配送",

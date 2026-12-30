@@ -151,6 +151,9 @@
     "emptyDefault": "Aucun message.",
     "gapLabel": "Des messages sont peut-être manquants ici"
   },
+  "sharePage": {
+    "posted": "Publié"
+  },
   "postComposer": {
     "deliverFediHint": "Publier sur le Fédiverse",
     "deliverBskyHint": "Publier sur Bluesky",

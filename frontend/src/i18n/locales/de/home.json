@@ -151,6 +151,9 @@
     "emptyDefault": "Keine Beiträge.",
     "gapLabel": "Hier könnten Beiträge fehlen"
   },
+  "sharePage": {
+    "posted": "Veröffentlicht"
+  },
   "postComposer": {
     "deliverFediHint": "An das Fediverse senden",
     "deliverBskyHint": "An Bluesky senden",
