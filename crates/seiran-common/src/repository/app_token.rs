@@ -86,6 +86,14 @@ pub trait AppTokenRepository: Send + Sync {
         &self,
         misskey_hash: &str,
     ) -> Result<Option<(i64, String)>, sqlx::Error>;
+
+    /// Bearer の値が指すトークンのアプリ名。`jti` は値が JWT だった場合のトークンID。
+    /// 自社ログイン等、アプリのトークンでなければ `None`。
+    async fn find_client_name(
+        &self,
+        bearer: &str,
+        jti: Option<Uuid>,
+    ) -> Result<Option<String>, sqlx::Error>;
 }
 
 pub struct PgAppTokenRepository {
@@ -177,6 +185,22 @@ impl AppTokenRepository for PgAppTokenRepository {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)
+    }
+
+    async fn find_client_name(
+        &self,
+        bearer: &str,
+        jti: Option<Uuid>,
+    ) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT client_name FROM app_tokens
+             WHERE (id = $1 OR token_hash = $2 OR misskey_hash = $3) AND revoked_at IS NULL",
+        )
+        .bind(jti)
+        .bind(hash_app_token(bearer))
+        .bind(bearer)
+        .fetch_optional(&self.pool)
+        .await
     }
 }
 

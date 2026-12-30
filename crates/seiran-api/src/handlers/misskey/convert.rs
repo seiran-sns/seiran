@@ -19,9 +19,9 @@ use crate::handlers::notes::{
 use crate::AppState;
 
 use super::types::{
-    MisskeyDriveFile, MisskeyDriveFileProperties, MisskeyMeDetailed, MisskeyNote,
-    MisskeyNotification, MisskeyPoll, MisskeyPollChoice, MisskeyUserDetailed, MisskeyUserLite,
-    MisskeyUserRelations,
+    MisskeyAppNotification, MisskeyDriveFile, MisskeyDriveFileProperties, MisskeyMeDetailed,
+    MisskeyNote, MisskeyNotification, MisskeyPoll, MisskeyPollChoice, MisskeyUserDetailed,
+    MisskeyUserLite, MisskeyUserRelations,
 };
 
 /// 認証中アクターの回答選択肢を post_id → 選択肢indexes の形で一括取得する。
@@ -845,6 +845,11 @@ pub async fn build_notifications(
                     .and_then(|id| notifier_users.get(&id).cloned()),
                 repost_withdrawn: r.repost_withdrawn,
                 is_read: r.is_read,
+                app: r.app_body.map(|body| MisskeyAppNotification {
+                    body,
+                    header: r.app_header,
+                    icon: r.app_icon,
+                }),
             }
         })
         .collect()

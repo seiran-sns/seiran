@@ -36,7 +36,8 @@
       "receiveFollowRequest": "关注请求",
       "followRequestAccepted": "关注已通过",
       "moveRefollowed": "迁移（重新关注）",
-      "moveAlreadyFollowing": "迁移（已关注）"
+      "moveAlreadyFollowing": "迁移（已关注）",
+      "app": "应用通知"
     }
   }
 }

@@ -12,6 +12,10 @@ use sqlx::PgPool;
 /// （seiran-api の `interaction_cooldown`）が効かないため、受信側でも抑える。
 pub const NOTIFICATION_REPEAT_SUPPRESS: chrono::Duration = chrono::Duration::minutes(5);
 
+/// 連携アプリからの通知（`NotificationKind::App`）を1人あたり1分間に作れる件数。
+/// Misskey の `notifications/create` と同じ。
+const APP_NOTIFICATIONS_PER_MINUTE: i64 = 10;
+
 /// 通知の種別。Misskey 本家の `type` 値に合わせる
 /// （`follow` / `reaction` / `followRequestAccepted` / `mention` / `reply` /
 /// `repost` / `quote`）。`MoveRefollowed`/`MoveAlreadyFollowing` は Misskey API に無い
@@ -29,6 +33,9 @@ pub enum NotificationKind {
     Quote,
     MoveRefollowed,
     MoveAlreadyFollowing,
+    /// 連携アプリが本人宛てに自由な文面で送る通知（Misskey の `notifications/create`）。
+    /// `NotificationRepository::insert_app` で作る。
+    App,
 }
 
 impl NotificationKind {
@@ -44,6 +51,7 @@ impl NotificationKind {
             NotificationKind::Quote => "quote",
             NotificationKind::MoveRefollowed => "moveRefollowed",
             NotificationKind::MoveAlreadyFollowing => "moveAlreadyFollowing",
+            NotificationKind::App => "app",
         }
     }
 }
@@ -79,6 +87,10 @@ pub struct NotificationRow {
     /// リポスト通知のラッパー投稿が取り消し済み（論理削除）または物理削除済みか。
     /// リポスト以外の種別では常に false。
     pub repost_withdrawn: bool,
+    /// `App` の本文・見出し・アイコンの画像URL（他の種別では常に NULL）。
+    pub app_body: Option<String>,
+    pub app_header: Option<String>,
+    pub app_icon: Option<String>,
     pub is_read: bool,
     pub created_at: DateTime<Utc>,
 }
@@ -122,6 +134,14 @@ impl NewNotification<'_> {
     }
 }
 
+/// 連携アプリからの通知の中身（`NotificationRepository::insert_app` の入力）。
+#[derive(Debug, Clone, Copy)]
+pub struct NewAppNotification<'a> {
+    pub body: &'a str,
+    pub header: Option<&'a str>,
+    pub icon: Option<&'a str>,
+}
+
 #[async_trait]
 pub trait NotificationRepository: Send + Sync {
     /// 通知を1件記録する。`id` は呼び出し側で採番済みの snowflake ID
@@ -149,6 +169,15 @@ pub trait NotificationRepository: Send + Sync {
     /// false）。ストリーミングへの通知イベントは true のときだけ流すこと（流すと抑制した
     /// 連打がトーストとして届いてしまう）。
     async fn insert(&self, n: &NewNotification<'_>) -> Result<bool, sqlx::Error>;
+
+    /// 連携アプリからの通知を1件記録する。直近1分間の件数が上限に達していれば作らず
+    /// false を返す。`id` は `insert` と同じく採番済みの snowflake ID。
+    async fn insert_app(
+        &self,
+        id: i64,
+        recipient_actor_id: i64,
+        app: &NewAppNotification<'_>,
+    ) -> Result<bool, sqlx::Error>;
 
     /// 自分宛ての通知を新しい順に取得する（カーソルページネーション、`posts` の
     /// タイムライン系クエリと同じ `until_id`/`since_id` 規約）。
@@ -265,6 +294,40 @@ impl NotificationRepository for PgNotificationRepository {
         Ok(inserted)
     }
 
+    async fn insert_app(
+        &self,
+        id: i64,
+        recipient_actor_id: i64,
+        app: &NewAppNotification<'_>,
+    ) -> Result<bool, sqlx::Error> {
+        let since = crate::id::snowflake_id_time(id) - chrono::Duration::minutes(1);
+        // 件数の判定と INSERT は1文だが、並行する要求は互いの行が見えず上限を超えるので、
+        // 宛先ごとに直列化する。
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('notification_app', $1))")
+            .bind(recipient_actor_id)
+            .execute(&mut *tx)
+            .await?;
+        let result = sqlx::query(
+            "INSERT INTO notifications (id, recipient_actor_id, type, app_body, app_header, app_icon)
+             SELECT $1, $2, $3, $4, $5, $6
+             WHERE (SELECT COUNT(*) FROM notifications d
+                    WHERE d.recipient_actor_id = $2 AND d.id > $7 AND d.type = $3) < $8",
+        )
+        .bind(id)
+        .bind(recipient_actor_id)
+        .bind(NotificationKind::App.as_str())
+        .bind(app.body)
+        .bind(app.header)
+        .bind(app.icon)
+        .bind(crate::id::snowflake_id_floor(since))
+        .bind(APP_NOTIFICATIONS_PER_MINUTE)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     async fn list(
         &self,
         recipient_actor_id: i64,
@@ -278,7 +341,7 @@ impl NotificationRepository for PgNotificationRepository {
                     (n.type = 'repost' AND NOT EXISTS (
                         SELECT 1 FROM posts w WHERE w.id = n.note_id AND w.deleted_at IS NULL
                     )) AS repost_withdrawn,
-                    n.is_read, n.created_at
+                    n.app_body, n.app_header, n.app_icon, n.is_read, n.created_at
              FROM notifications n
              WHERE recipient_actor_id = $1
                AND id < COALESCE($2::bigint, 9223372036854775807)

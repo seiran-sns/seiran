@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "Eine Migration, die diese Stufe erreicht hat, kann nicht mehr abgebrochen werden",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "Nicht gelistete Beiträge können nur mit nicht gelisteter oder privater Sichtbarkeit zitiert werden",
   "CONFIRM_HANDLE_MISMATCH": "Das Bestätigungshandle stimmt nicht überein",
+  "NOTIFICATION_RATE_LIMITED": "Zu viele App-Benachrichtigungen. Bitte versuche es später erneut.",
   "CONTACT_RATE_LIMITED": "Sie haben das stündliche Limit für Erwähnungen, Antworten oder Zitate neuer Personen erreicht.",
   "CURRENT_PASSWORD_INCORRECT": "Das aktuelle Passwort ist falsch",
   "DID_ALREADY_REGISTERED": "Diese DID ist auf diesem Server bereits als lokales Konto registriert",

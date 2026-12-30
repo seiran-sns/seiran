@@ -36,7 +36,8 @@
       "receiveFollowRequest": "フォローリクエスト",
       "followRequestAccepted": "フォロー承認",
       "moveRefollowed": "引っ越し（再フォロー）",
-      "moveAlreadyFollowing": "引っ越し（フォロー済み）"
+      "moveAlreadyFollowing": "引っ越し（フォロー済み）",
+      "app": "アプリからの通知"
     }
   }
 }

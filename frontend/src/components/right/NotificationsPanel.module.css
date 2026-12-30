@@ -78,6 +78,25 @@
   color: var(--text-dim);
 }
 
+/* 連携アプリからの通知。文面は折り返して全部出す（続きを読む先のページが無いため）。 */
+.appIcon {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.appHeader,
+.appBody {
+  overflow-wrap: anywhere;
+}
+
+.appBody {
+  white-space: pre-wrap;
+}
+
 .avatarLink {
   display: inline-flex;
   flex: 0 0 auto;

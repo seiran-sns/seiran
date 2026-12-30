@@ -126,8 +126,8 @@ pub use media_file::{
 };
 pub use mute::{MuteRepository, MutedActorRow, PgMuteRepository};
 pub use notification::{
-    NewNotification, NotificationFilter, NotificationKind, NotificationRepository, NotificationRow,
-    PgNotificationRepository,
+    NewAppNotification, NewNotification, NotificationFilter, NotificationKind,
+    NotificationRepository, NotificationRow, PgNotificationRepository,
 };
 pub use password_reset::{PasswordResetRepository, PgPasswordResetRepository};
 pub use pinned_post::{PgPinnedPostsRepository, PinnedPostsRepository, MAX_PINNED_POSTS};

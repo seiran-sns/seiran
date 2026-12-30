@@ -1053,7 +1053,7 @@ export interface NotificationItem {
   // seiran内部では「リポスト」と呼ぶ種別もAPI上は "renote" で返す（バックエンド convert.rs で変換）。
   // "moveRefollowed" | "moveAlreadyFollowing" は Misskey本家に無いseiran独自拡張
   // （ActivityPub Move＝アカウント引っ越し受信時の再フォロー通知、`docs/protocols.md`参照）。
-  type: string; // "reaction" | "follow" | "receiveFollowRequest" | "followRequestAccepted" | "mention" | "reply" | "renote" | "quote" | "moveRefollowed" | "moveAlreadyFollowing"
+  type: string; // "reaction" | "follow" | "receiveFollowRequest" | "followRequestAccepted" | "mention" | "reply" | "renote" | "quote" | "moveRefollowed" | "moveAlreadyFollowing" | "app"
   userId?: string;
   user?: NotificationUser;
   /** `type === "reaction"` の場合のみ。カスタム絵文字は `:shortcode:` 形式。 */
@@ -1067,6 +1067,10 @@ export interface NotificationItem {
   /** `type === "renote"` でリポストが取り消し・削除済みの場合のみ true（seiran独自拡張）。
    * `note` は取り消し済みのラッパー（残っていなければリポスト元そのもの）。 */
   repostWithdrawn?: boolean;
+  /** `type === "app"`（連携アプリからの通知）の場合のみ。本文・見出し・アイコンの画像URL。 */
+  body?: string;
+  header?: string | null;
+  icon?: string | null;
   /**
    * `type === "reaction"` の場合は `reactionEmojis` にカスタム絵文字の画像URLが
    * 入っている場合のみ画像表示する（Unicode絵文字は入らない）。キーは Misskey

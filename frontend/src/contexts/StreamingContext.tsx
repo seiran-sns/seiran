@@ -144,6 +144,7 @@ const NOTIF_KINDS = new Set([
   "quote",
   "moveRefollowed",
   "moveAlreadyFollowing",
+  "app",
 ]);
 
 export function StreamingProvider({ children }: { children: React.ReactNode }) {

@@ -36,7 +36,8 @@
       "receiveFollowRequest": "Follow request",
       "followRequestAccepted": "Follow accepted",
       "moveRefollowed": "Moved (re-followed)",
-      "moveAlreadyFollowing": "Moved (already following)"
+      "moveAlreadyFollowing": "Moved (already following)",
+      "app": "App notifications"
     }
   }
 }

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { loginViaApi, registerUserViaApi } from "../fixtures/api-helpers";
+import { loginViaApi, registerUserViaApi, seedAuth } from "../fixtures/api-helpers";
 import { startStubS3Server } from "../fixtures/stub-s3-server";
 
 const ADMIN_USERNAME = "e2ebootstrap";
@@ -1082,4 +1082,41 @@ test("Misskey互換API: emojisは任意のオリジンのブラウザから読�
   expect(emojis.headers()["access-control-allow-origin"]).toBe("https://external.example");
   const meta = await request.get("/api/meta", { headers });
   expect(meta.headers()["access-control-allow-origin"]).toBeUndefined();
+});
+
+test("Misskey互換API: notifications/createの通知が一覧と通知画面に出る。見出し省略時はアプリ名、毎分10件まで", async ({
+  page,
+  request,
+}) => {
+  const user = await registerUserViaApi(request, "e2emkappnotif");
+  const tokenRes = await request.post("/api/account/app-tokens", {
+    headers: { Authorization: `Bearer ${user.token}` },
+    data: { name: "振り返りアプリ" },
+  });
+  expect(tokenRes.ok(), await tokenRes.text()).toBeTruthy();
+  const appToken = (await tokenRes.json()).token;
+  const create = (data: Record<string, unknown>) =>
+    request.post("/api/notifications/create", { data: { i: appToken, ...data } });
+
+  await seedAuth(page, user.token);
+  await page.goto("/notifications");
+  await expect(page.getByText("新しい通知はありません。")).toBeVisible({ timeout: 15_000 });
+
+  // 開いている通知画面に、読み込み直さなくても出る。本文の URL はリンクになる。
+  const first = await create({ header: "振り返りができました", body: "完成しました！\nhttps://example.com/wrapped" });
+  expect(first.status(), await first.text()).toBe(204);
+  await expect(page.getByText("振り返りができました")).toBeVisible();
+  await expect(page.getByRole("link", { name: "https://example.com/wrapped" })).toBeVisible();
+
+  expect((await create({ body: "見出しなし", icon: "javascript:alert(1)" })).status()).toBe(204);
+  const listRes = await request.post("/api/i/notifications", { data: { i: appToken } });
+  expect(await listRes.json()).toEqual([
+    expect.objectContaining({ type: "app", header: "振り返りアプリ", body: "見出しなし", icon: null }),
+    expect.objectContaining({ type: "app", header: "振り返りができました", icon: null }),
+  ]);
+
+  for (let i = 0; i < 8; i++) expect((await create({ body: `${i}` })).status()).toBe(204);
+  const limited = await create({ body: "11件目" });
+  expect(limited.status()).toBe(429);
+  expect((await limited.json()).error.code).toBe("NOTIFICATION_RATE_LIMITED");
 });
