@@ -36,7 +36,8 @@
       "receiveFollowRequest": "Demande d'abonnement",
       "followRequestAccepted": "Abonnement accepté",
       "moveRefollowed": "Déménagement (réabonné)",
-      "moveAlreadyFollowing": "Déménagement (déjà abonné)"
+      "moveAlreadyFollowing": "Déménagement (déjà abonné)",
+      "app": "Notifications d’applications"
     }
   }
 }

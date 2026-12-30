@@ -261,6 +261,18 @@ pub struct MisskeyNotification {
     /// 取得した時点で既読だったか。`markAsRead: true` の取得でも既読にする前の状態を返すので、
     /// クライアントは今回初めて見せる通知を見分けられる（seiran UI は新着として目立たせる）。
     pub is_read: bool,
+    /// `type == "app"` の場合のみ。
+    #[serde(flatten)]
+    pub app: Option<MisskeyAppNotification>,
+}
+
+/// 連携アプリからの通知の中身。本家のスキーマでは `header`・`icon` は「必須だが null 可」
+/// なので、無いときも省略せず null で出す。
+#[derive(Serialize, Clone)]
+pub struct MisskeyAppNotification {
+    pub body: String,
+    pub header: Option<String>,
+    pub icon: Option<String>,
 }
 
 /// `POST /api/users/following`（フォロー中一覧）の要素。Misskey 本家の `Following` エンティティ

@@ -19,6 +19,7 @@ export const NOTIFICATION_TYPES = [
   "followRequestAccepted",
   "moveRefollowed",
   "moveAlreadyFollowing",
+  "app",
 ] as const;
 
 export interface NotificationFilterState {

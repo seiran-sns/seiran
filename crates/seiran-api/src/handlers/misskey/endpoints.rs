@@ -8,7 +8,7 @@
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -86,7 +86,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use seiran_common::repository::actor_search::ActorOrigin;
-use seiran_common::repository::{Actor, FollowListRow, NotificationFilter, Page, ReferencingKinds};
+use seiran_common::repository::{
+    Actor, FollowListRow, NewAppNotification, NotificationFilter, Page, ReferencingKinds,
+};
 
 use crate::error::ApiError;
 use crate::handlers::actor_search::{
@@ -1595,12 +1597,83 @@ pub async fn drive_folders_create(
     })
 }
 
-/// POST /api/notifications/create。クライアント発の自由記述通知（本家Misskeyの
-/// `body`/`header`/`icon`）を受け取るが、`notifications`テーブルは固定種別のシステム
-/// 通知しか保持できないため受理のみして何もしない。
-pub async fn notifications_create(body: Option<Json<serde_json::Value>>) -> StatusCode {
-    let _ = body;
-    StatusCode::NO_CONTENT
+/// `POST /api/notifications/create` のリクエストボディ（本家 Misskey の paramDef と同じ）。
+#[derive(Deserialize)]
+pub struct NotificationsCreateBody {
+    pub body: String,
+    pub header: Option<String>,
+    pub icon: Option<String>,
+}
+
+/// 連携アプリからの通知の本文・見出しの上限（文字数）。超えた分は切り捨てる。
+const APP_NOTIFICATION_BODY_MAX: usize = 3000;
+const APP_NOTIFICATION_HEADER_MAX: usize = 256;
+/// アイコンの URL の上限（バイト数）。
+const APP_NOTIFICATION_ICON_MAX: usize = 2048;
+
+/// 保存できる文字列にする（PostgreSQL の TEXT は NUL を受け付けない）。
+fn clip_app_notification_text(text: &str, max: usize) -> String {
+    text.chars().filter(|c| *c != '\0').take(max).collect()
+}
+
+/// アイコンとして表示できる URL（http/https）か。
+fn is_app_notification_icon(url: &str) -> bool {
+    url.len() <= APP_NOTIFICATION_ICON_MAX
+        && !url.contains('\0')
+        && (url.starts_with("https://") || url.starts_with("http://"))
+}
+
+/// POST /api/notifications/create
+/// 連携アプリが、トークンの持ち主本人に自由な文面の通知を送る。`header` の指定が無ければ
+/// アプリ名を見出しにする（本家 Misskey と同じ）。
+pub async fn notifications_create(
+    user: AuthedUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<NotificationsCreateBody>,
+) -> Result<StatusCode, ApiError> {
+    let header = match body.header {
+        Some(header) => Some(header),
+        None => {
+            crate::middleware::auth::app_client_name(
+                &headers,
+                &state.local_auth,
+                state.app_tokens.as_ref(),
+            )
+            .await?
+        }
+    }
+    .map(|h| clip_app_notification_text(&h, APP_NOTIFICATION_HEADER_MAX));
+    let text = clip_app_notification_text(&body.body, APP_NOTIFICATION_BODY_MAX);
+    let icon = body.icon.filter(|url| is_app_notification_icon(url));
+
+    let id = seiran_common::generate_snowflake_id(chrono::Utc::now());
+    let created = state
+        .notifications
+        .insert_app(
+            id,
+            user.actor_id,
+            &NewAppNotification {
+                body: &text,
+                header: header.as_deref(),
+                icon: icon.as_deref(),
+            },
+        )
+        .await
+        .map_err(internal)?;
+    if !created {
+        return Err(ApiError::TooManyRequests(
+            "NOTIFICATION_RATE_LIMITED",
+            Some(60),
+        ));
+    }
+    // 中身は載せない。受け手はこれを合図に通知一覧を読み直す。
+    state.stream_hub.publish_event(
+        std::collections::HashSet::from([user.actor_id]),
+        "app",
+        serde_json::json!({}),
+    );
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, Default)]

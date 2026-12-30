@@ -224,3 +224,21 @@ pub async fn app_token_id(
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map(|o| o.id))
 }
+
+/// リクエストのトークンを発行したアプリの名前。自社ログインのトークンなら `None`。
+/// トークンの検証はしないので、認証済みのリクエストに対してだけ使う。
+pub async fn app_client_name(
+    headers: &HeaderMap,
+    auth: &LocalAuthProvider,
+    app_tokens: &dyn AppTokenRepository,
+) -> Result<Option<String>, ApiError> {
+    let bearer = bearer_token(headers)?;
+    let jti = auth
+        .verify_token_ignoring_exp(bearer)
+        .ok()
+        .map(|verified| verified.jti);
+    app_tokens
+        .find_client_name(bearer, jti)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))
+}

@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "A migration that has reached this stage can no longer be cancelled",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "Unlisted posts can only be quoted with unlisted or private visibility",
   "CONFIRM_HANDLE_MISMATCH": "The confirmation handle does not match",
+  "NOTIFICATION_RATE_LIMITED": "Too many app notifications. Please try again later.",
   "CONTACT_RATE_LIMITED": "You've reached the hourly limit for mentioning, replying to, or quoting new people.",
   "CURRENT_PASSWORD_INCORRECT": "Current password is incorrect",
   "DID_ALREADY_REGISTERED": "This DID is already registered as a local account on this server",

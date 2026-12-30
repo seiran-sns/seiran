@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "Una migración que ha llegado a esta etapa ya no se puede cancelar",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "Las publicaciones no listadas solo se pueden citar con visibilidad no listada o privada",
   "CONFIRM_HANDLE_MISMATCH": "El identificador de confirmación no coincide",
+  "NOTIFICATION_RATE_LIMITED": "Demasiadas notificaciones de aplicaciones. Inténtalo más tarde.",
   "CONTACT_RATE_LIMITED": "Has alcanzado el límite por hora de mencionar, responder o citar a nuevas personas.",
   "CURRENT_PASSWORD_INCORRECT": "La contraseña actual es incorrecta",
   "DID_ALREADY_REGISTERED": "Este DID ya está registrado como cuenta local en este servidor",

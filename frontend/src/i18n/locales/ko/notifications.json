@@ -36,7 +36,8 @@
       "receiveFollowRequest": "팔로우 요청",
       "followRequestAccepted": "팔로우 수락",
       "moveRefollowed": "이전(다시 팔로우)",
-      "moveAlreadyFollowing": "이전(이미 팔로우 중)"
+      "moveAlreadyFollowing": "이전(이미 팔로우 중)",
+      "app": "앱 알림"
     }
   }
 }

@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "이 단계까지 진행된 이전은 더 이상 취소할 수 없습니다",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "미등록 게시물은 미등록 또는 비공개 공개 범위로만 인용할 수 있습니다.",
   "CONFIRM_HANDLE_MISMATCH": "확인 핸들이 일치하지 않습니다.",
+  "NOTIFICATION_RATE_LIMITED": "앱 알림이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "CONTACT_RATE_LIMITED": "시간당 새로운 사용자 언급·답글·인용 한도에 도달했습니다.",
   "CURRENT_PASSWORD_INCORRECT": "현재 비밀번호가 올바르지 않습니다.",
   "DID_ALREADY_REGISTERED": "이 DID는 이미 이 서버의 로컬 계정으로 등록되어 있습니다",

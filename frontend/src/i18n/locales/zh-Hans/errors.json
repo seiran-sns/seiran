@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "已进行到此阶段的迁移无法再取消",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "不列出的帖子只能以不列出或私密可见度引用",
   "CONFIRM_HANDLE_MISMATCH": "确认句柄不匹配",
+  "NOTIFICATION_RATE_LIMITED": "应用通知过多，请稍后再试。",
   "CONTACT_RATE_LIMITED": "已达到每小时可提及/回复/引用新用户数量上限。",
   "CURRENT_PASSWORD_INCORRECT": "当前密码不正确",
   "DID_ALREADY_REGISTERED": "此 DID 已作为本服务器的本地账号注册",

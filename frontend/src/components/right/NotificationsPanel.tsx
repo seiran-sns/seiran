@@ -15,6 +15,7 @@ import RemoteImg from "../common/RemoteImg";
 import panel from "../common/Panel.module.css";
 import Avatar from "../note/Avatar";
 import EmojiText from "../note/EmojiText";
+import RichText from "../note/RichText";
 import DisplayName from "../common/DisplayName";
 import NoteHoverPreview from "../note/NoteHoverPreview";
 import UserContextMenu from "../note/UserContextMenu";
@@ -549,8 +550,36 @@ export default function NotificationsPanel({
     );
   }
 
+  // 連携アプリからの通知のカード。送り主のユーザーも対象ポストも無く、文面はアプリが決める。
+  // 重ねるまとまりには入らない（lib/notificationGroups.ts）。
+  const renderAppCard = (n: NotificationItem) => (
+    <li
+      key={n.id}
+      className={[styles.item, freshIds.has(n.id) && styles.fresh].filter(Boolean).join(" ")}
+      data-notification-id={n.id}
+      data-timeline-id={n.id}
+    >
+      {n.icon ? (
+        <RemoteImg className={styles.appIcon} src={n.icon} alt="" loading="lazy" prefer="proxy" />
+      ) : (
+        <UiIcon emoji="🔔" className={styles.icon} />
+      )}
+      <span className={styles.lines}>
+        {n.header && (
+          <strong className={styles.appHeader}>
+            <EmojiText text={n.header} />
+          </strong>
+        )}
+        <span className={styles.appBody}>
+          <RichText text={n.body ?? ""} />
+        </span>
+      </span>
+    </li>
+  );
+
   // 通知1件のカード。重ねるまとまりの中では li ではなく div にする（li は CardStack が持つ）。
   const renderCard = (n: NotificationItem, stacked: boolean) => {
+    if (n.type === "app") return renderAppCard(n);
     const { icon, iconUrl, i18nKey, who, whoEmojis, whoAcct, newHandle } = describeNotification(n, useEmojiReactions);
     const noteId = resolveTargetNoteId(n);
     const clickNoteId = resolveClickTargetNoteId(n);

@@ -292,13 +292,14 @@ Misskey 旧来 app 認証フロー専用の認可セッション（`docs/protoco
 Mastodon 互換 API のブックマーク（`docs/protocols.md` 7.1節）。本人だけの保存で、相手への通知や AP/ATP 配送は無い。`(actor_id, post_id)` は一意で、登録は `ON CONFLICT DO NOTHING`。`id`（snowflake）は一覧のカーソル（ブックマークした順）。投稿は論理削除されても行は残り、一覧取得時に `find_visible_posts_by_ids` が除く（物理削除・アクター削除は CASCADE）。
 
 ### `notifications`
-`type`: フォロー・リアクション・メンション・返信・リポスト・引用・`moveRefollowed`/`moveAlreadyFollowing`（seiran 独自）等。リポスト・引用の `note_id` は新しいリポスト/引用投稿。
+`type`: フォロー・リアクション・メンション・返信・リポスト・引用・`moveRefollowed`/`moveAlreadyFollowing`（seiran 独自）・`app` 等。リポスト・引用の `note_id` は新しいリポスト/引用投稿。
 
 - `source_uri`（ATP Like の `at_uri`、AP の activity id 等）の部分 UNIQUE で、Jetstream/AP の複線受信による重複を防ぐ。
 - `reaction_emoji_url`: 通知時点の絵文字画像URL（リアクションは1人1個なので、後で切り替えると過去の内容が分からなくなるため）。 `i/notifications` は `note.reactionEmojis` に加え、独自拡張フィールド `reactionEmojiUrl` としてもこの値を返す。対象ポストが削除済みだと `note` 自体が無く `reactionEmojis` から引けないため、フロントは `reactionEmojiUrl` を優先して絵文字を画像で出す。
 - `related_actor_id`: `move*` 専用の2つ目のアクター（移転先。`notifier_actor_id` が移転元）。
 - `reaction_id`（`reactions.id`、部分 UNIQUE）: 自分のリアクションが firehose で戻ってきたときの重複排除（`docs/protocols.md` 8節）。他人のリアクションでは NULL なので、絵文字の連投は妨げない。
 - `repost_of_post_id`（`posts` への FK、`ON DELETE SET NULL`）: リポスト通知の元ポスト。`note_id` のラッパーが取り消し・削除された後も通知から元ポストへたどるためと、連打抑制（下記）の判定キー。ラッパーが残っていなかった古いリポスト通知では NULL。
+- `app_body`・`app_header`・`app_icon`: 種別 `app`（連携アプリが送る通知、`docs/protocols.md` 7節の `notifications/create`）の本文・見出し・アイコンの画像URL。他の種別では NULL。`app` は `notifier_actor_id`・`note_id` を持たない。
 - 連打抑制: リポスト・リアクションの通知は、同じ宛先・同じ通知元で、リポストなら `repost_of_post_id`、リアクションなら `note_id`+`reaction` が一致する通知が5分以内にあれば作らない（`NotificationRepository::insert`、`docs/protocols.md` 8節）。直近の判定は Snowflake の `id` の範囲で行うので `idx_notifications_recipient` の範囲走査で済む。
 
 ### `actor_also_known_as`

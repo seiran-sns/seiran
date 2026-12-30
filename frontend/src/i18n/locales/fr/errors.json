@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "Une migration ayant atteint cette étape ne peut plus être annulée",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "Les messages non listés ne peuvent être cités qu'avec une visibilité non listée ou privée",
   "CONFIRM_HANDLE_MISMATCH": "Le handle de confirmation ne correspond pas",
+  "NOTIFICATION_RATE_LIMITED": "Trop de notifications d’applications. Veuillez réessayer plus tard.",
   "CONTACT_RATE_LIMITED": "Vous avez atteint la limite horaire de mentions, réponses ou citations de nouvelles personnes.",
   "CURRENT_PASSWORD_INCORRECT": "Le mot de passe actuel est incorrect",
   "DID_ALREADY_REGISTERED": "Ce DID est déjà enregistré en tant que compte local sur ce serveur",

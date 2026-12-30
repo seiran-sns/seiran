@@ -12,6 +12,7 @@
   "CANNOT_ABANDON_AFTER_PLC_SUBMIT": "已進行到此階段的移轉無法再取消",
   "CANNOT_QUOTE_UNLISTED_PUBLICLY": "不公開貼文只能以不公開或私密可見度引用",
   "CONFIRM_HANDLE_MISMATCH": "確認用的帳號代號不相符",
+  "NOTIFICATION_RATE_LIMITED": "應用程式通知過多，請稍後再試。",
   "CONTACT_RATE_LIMITED": "已達到每小時可提及／回覆／引用新使用者數量上限。",
   "CURRENT_PASSWORD_INCORRECT": "目前密碼不正確",
   "DID_ALREADY_REGISTERED": "此 DID 已作為本伺服器的本地帳號註冊",
