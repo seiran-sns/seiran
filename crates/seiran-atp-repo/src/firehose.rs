@@ -28,7 +28,9 @@ use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use tokio::time::sleep;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::heartbeat::{self, Backoff, Heartbeat};
 
 use seiran_common::jetstream_control::fetch_wanted_dids_touch;
 use seiran_common::repository::{
@@ -66,24 +68,25 @@ pub async fn run(
     job_queue: Arc<dyn JobQueue>,
     stop: CancellationToken,
 ) {
-    let mut backoff_secs = 2u64;
+    let mut backoff = Backoff::new();
 
     while !stop.is_cancelled() {
+        let started_at = tokio::time::Instant::now();
         match connect_and_process(&pool, &http, &stream_hub, &job_queue, &stop).await {
             Ok(()) => {
-                backoff_secs = 2;
+                backoff.reset();
             }
             Err(e) => {
+                let wait = backoff.after_failure(started_at);
                 tracing::error!(
                     "[Jetstream] エラー: {}。{}秒後に再接続します。",
                     e,
-                    backoff_secs
+                    wait.as_secs()
                 );
                 tokio::select! {
                     _ = stop.cancelled() => {}
-                    _ = sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = sleep(wait) => {}
                 }
-                backoff_secs = (backoff_secs * 2).min(120);
             }
         }
     }
@@ -214,9 +217,7 @@ async fn connect_and_process(
         url
     );
 
-    let (mut ws_stream, _) = connect_async(&url)
-        .await
-        .map_err(|e| format!("WebSocket 接続失敗: {}", e))?;
+    let mut ws_stream = heartbeat::connect(&url).await?;
     ws_stream
         .send(Message::Text(options_update))
         .await
@@ -229,27 +230,14 @@ async fn connect_and_process(
     let mut wanted_dids_poll = tokio::time::interval(WANTED_DIDS_POLL_INTERVAL);
     wanted_dids_poll.tick().await; // 初回tickは即座に発火するので消費しておく
 
+    let mut heartbeat = Heartbeat::start();
+
     loop {
         tokio::select! {
-            msg = ws_stream.next() => {
-                let Some(msg) = msg else { break; };
-                let msg = msg.map_err(|e| format!("WebSocket 受信エラー: {}", e))?;
-
-                if let Message::Text(text) = msg {
-                    let time_us = serde_json::from_str::<JetstreamTimeUs>(&text).ok().map(|t| t.time_us);
-                    if let Some(time_us) = time_us
-                        && last_saved_at.elapsed() >= JETSTREAM_CURSOR_SAVE_INTERVAL
-                    {
-                        save_jetstream_cursor(pool, time_us).await;
-                        last_saved_at = tokio::time::Instant::now();
-                    }
-
-                    if let Err(e) = process_message(&text, pool, http, stream_hub, job_queue).await {
-                        tracing::error!("[Jetstream] メッセージ処理エラー（スキップ）: {}", e);
-                    }
-                    last_time_us = time_us.or(last_time_us);
-                }
-            }
+            // 上から順に確かめる。途絶えの判定は、届いているメッセージを読み終えてから行う
+            // （`Heartbeat`）。受信が続いても他の処理に番が回るよう、停止と購読条件の更新は
+            // 受信より先に置く。
+            biased;
             _ = stop.cancelled() => {
                 // 処理し終えたイベントまでを保存し、引き継いだプロセスがその続きから読む。
                 if let Some(time_us) = last_time_us {
@@ -278,6 +266,39 @@ async fn connect_and_process(
                     .map_err(|e| format!("options_update 送信失敗: {}", e))?;
                 wanted_dids_touch = touch;
                 tracing::info!("[Jetstream] wantedDidsを更新しました（{}件）。", dids.len());
+            }
+            msg = ws_stream.next() => {
+                let Some(msg) = msg else { break; };
+                let msg = msg.map_err(|e| format!("WebSocket 受信エラー: {}", e))?;
+                heartbeat.received(matches!(msg, Message::Text(_)));
+
+                if let Message::Text(text) = msg {
+                    let time_us = serde_json::from_str::<JetstreamTimeUs>(&text).ok().map(|t| t.time_us);
+                    if let Some(time_us) = time_us
+                        && last_saved_at.elapsed() >= JETSTREAM_CURSOR_SAVE_INTERVAL
+                    {
+                        save_jetstream_cursor(pool, time_us).await;
+                        last_saved_at = tokio::time::Instant::now();
+                    }
+
+                    if let Err(e) = process_message(&text, pool, http, stream_hub, job_queue).await {
+                        tracing::error!("[Jetstream] メッセージ処理エラー（スキップ）: {}", e);
+                    }
+                    last_time_us = time_us.or(last_time_us);
+                }
+            }
+            alive = heartbeat.tick() => {
+                if let Err(e) = alive {
+                    // 最後に受信したところから読み直す。
+                    if let Some(time_us) = last_time_us {
+                        save_jetstream_cursor(pool, time_us).await;
+                    }
+                    return Err(e);
+                }
+                ws_stream
+                    .send(Message::Ping(Vec::new()))
+                    .await
+                    .map_err(|e| format!("ping 送信失敗: {}", e))?;
             }
         }
     }

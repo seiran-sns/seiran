@@ -14,12 +14,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use tokio::time::sleep;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::heartbeat::{self, Backoff, Heartbeat};
 
 use seiran_common::CancellationToken;
 use seiran_common::repository::{
@@ -47,23 +49,24 @@ pub async fn run(
     http: Arc<reqwest::Client>,
     stop: CancellationToken,
 ) {
-    let mut backoff_secs = 2u64;
+    let mut backoff = Backoff::new();
     while !stop.is_cancelled() {
+        let started_at = tokio::time::Instant::now();
         match connect_and_process(&pool, &job_queue, &http, &stop).await {
             Ok(()) => {
-                backoff_secs = 2;
+                backoff.reset();
             }
             Err(e) => {
+                let wait = backoff.after_failure(started_at);
                 tracing::error!(
                     "[Jetstream/BlockWatch] エラー: {}。{}秒後に再接続します。",
                     e,
-                    backoff_secs
+                    wait.as_secs()
                 );
                 tokio::select! {
                     _ = stop.cancelled() => {}
-                    _ = sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = sleep(wait) => {}
                 }
-                backoff_secs = (backoff_secs * 2).min(120);
             }
         }
     }
@@ -121,18 +124,19 @@ async fn connect_and_process(
     }
     tracing::info!("[Jetstream/BlockWatch] 接続中: {}", url);
 
-    let (mut ws_stream, _) = connect_async(&url)
-        .await
-        .map_err(|e| format!("WebSocket 接続失敗: {}", e))?;
+    let mut ws_stream = heartbeat::connect(&url).await?;
 
     tracing::info!("[Jetstream/BlockWatch] 接続成功。イベント受信中...");
 
     let mut last_saved_at = tokio::time::Instant::now() - CURSOR_SAVE_INTERVAL;
     let mut last_time_us: Option<i64> = None;
 
+    let mut heartbeat = Heartbeat::start();
+
     loop {
         let msg = tokio::select! {
-            msg = ws_stream.next() => msg,
+            // 途絶えの判定は、届いているメッセージを読み終えてから行う（`Heartbeat`）。
+            biased;
             _ = stop.cancelled() => {
                 // 処理し終えたイベントまでを保存し、引き継いだプロセスがその続きから読む。
                 if let Some(time_us) = last_time_us {
@@ -141,9 +145,25 @@ async fn connect_and_process(
                 tracing::info!("[Jetstream/BlockWatch] 停止します。");
                 return Ok(());
             }
+            msg = ws_stream.next() => msg,
+            alive = heartbeat.tick() => {
+                if let Err(e) = alive {
+                    // 最後に受信したところから読み直す。
+                    if let Some(time_us) = last_time_us {
+                        save_cursor(pool, time_us).await;
+                    }
+                    return Err(e);
+                }
+                ws_stream
+                    .send(Message::Ping(Vec::new()))
+                    .await
+                    .map_err(|e| format!("ping 送信失敗: {}", e))?;
+                continue;
+            }
         };
         let Some(msg) = msg else { break };
         let msg = msg.map_err(|e| format!("WebSocket 受信エラー: {}", e))?;
+        heartbeat.received(matches!(msg, Message::Text(_)));
         let Message::Text(text) = msg else { continue };
 
         let time_us = serde_json::from_str::<JetstreamTimeUs>(&text)

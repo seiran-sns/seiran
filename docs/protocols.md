@@ -402,6 +402,7 @@ accessJwt で任意コレクションに書き込める。`authenticate_atp_writ
 - **凍結アクター**: 投稿の保存対象判定に `suspended_at IS NULL` を含め、リポスト・いいねも凍結済みなら破棄する。ATP には署名アクセス拒否に相当する仕組みが無いため、取り込み抑止が実質的な enforcement。
 - **拒否サーバー**: 投稿者・リポストした人・いいねした人の PDS ホスト（`actors.pds_host`）が拒否サーバーなら、AP 受信と同じ規則で捨てる。投稿は返信先・引用元・メンション facet のローカルユーザー本人がフォローしていなければ捨て、リポストは対象投稿の著者がローカルからフォローされていなければ捨て（AppView から取得する場合も保存前に判定する）、いいねは対象投稿のローカルの著者がフォローしていなければ捨てる。フォロワー検知（`bsky_follower_poll`）は記録だけして通知せず、Bsky DM（`bsky_dm_poll`）は相手をフォローしていなければ会話を取り込まない。
 - **担当**: 複数のプロセスが動いていても1つだけが接続する（`seiran_common::leader`、advisory lock。`docs/architecture.md` 3節）。担当を降りるとき（停止・ロック接続の切断）は処理し終えたイベントまでのカーソルを保存し、引き継いだプロセスがその続きから読む。
+- **無応答の検知（`seiran-atp-repo::heartbeat`）**: 受信を待つだけでは、相手が消えても気づけない。30秒ごとに ping を送り、何も受信しない状態が75秒続いたら再接続する。接続は生きているのにイベントだけ届かないこともあるので、イベントが10分間1件も無ければ ping に応答があっても再接続する（静かなだけでも cursor の続きから読むので害は無い）。ブロック監視用の接続（10節）も同じ。
 - **cursor**: 処理済みイベントの `time_us` を `site_settings` に5秒ごとに保存し、再接続時に引き継ぐ。
 - **投稿**: 同梱の `record.text`/`record.createdAt` をそのまま使う。`embed.images`/`video`/`recordWithMedia` は CDN URL を組み立てて添付保存する。`embed.external` のうち GIF ピッカー由来（Tenor/Klipy）は `t.gifs.bsky.app`/`k.gifs.bsky.app` の MP4（Klipy は WebM）URL に変換して添付にし、それ以外は `post_link_cards`（`position=0`）に保存する。`external` には iframe 情報が無いので、保存後に `Job::LinkCardEmbedResolve`（LOW）が oEmbed discovery で `embed_src`/`embed_type` を後から埋める。`record.facets` は6節の方式で処理する。
 - **GIFアニメ**: GIF ピッカー由来（上記）と、GIF の直接アップロード由来（動画パイプラインで MP4 化され `embed.video` に `presentation:"gif"` が付く）の2系統がある。どちらも `post_attachments.is_gif=TRUE` で保存し、フロントは自動再生・ミュート・ループ・コントロール無しで表示する。

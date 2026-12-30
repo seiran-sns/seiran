@@ -20,6 +20,7 @@ pub mod bsky_follower_poll;
 pub mod bsky_notification_poll;
 pub mod did_provision_poll;
 pub mod firehose;
+mod heartbeat;
 
 /// Jetstream 購読・Bsky のポーリング・DID 発行の定時処理を動かし、`shutdown` が発火してすべて止まったら戻る。
 ///
