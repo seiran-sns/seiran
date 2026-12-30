@@ -28,7 +28,7 @@ use seiran_common::repository::{
 };
 use seiran_common::traits::JobQueue;
 
-use crate::firehose::resolve_or_upsert_bsky_actor;
+use seiran_common::atp::inbound::resolve_or_upsert_bsky_actor;
 
 const JETSTREAM_BLOCK_URL: &str =
     "wss://jetstream1.us-east.bsky.network/subscribe?wantedCollections=app.bsky.graph.block";

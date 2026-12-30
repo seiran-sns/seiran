@@ -12,7 +12,7 @@ use crate::traits::JobQueue;
 
 /// Bsky AppView のベース URL。未設定時は本番の公開AppView。
 /// E2E テストではローカルのスタブサーバーに向けるために使う。
-fn appview_base_url() -> String {
+pub fn appview_base_url() -> String {
     std::env::var("ATP_APPVIEW_URL")
         .unwrap_or_else(|_| "https://api.bsky.app".to_string())
         .trim_end_matches('/')

@@ -28,6 +28,7 @@ pub mod auth_rate_limit;
 pub mod block;
 pub mod bookmark;
 pub mod bsky_ingest;
+pub mod bsky_notification_poll;
 pub mod denied_host;
 pub mod did_provision;
 pub mod dm;

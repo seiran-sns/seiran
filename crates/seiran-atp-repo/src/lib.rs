@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use seiran_common::did_provision::DidProvisioner;
 use seiran_common::leader::{LeaderTask, run_as_leader};
+use seiran_common::presence::Presence;
 use seiran_common::traits::JobQueue;
 use seiran_common::{CancellationToken, StreamHub};
 use sqlx::PgPool;
@@ -16,6 +17,7 @@ use sqlx::PgPool;
 pub mod bsky_block_watch;
 pub mod bsky_dm_poll;
 pub mod bsky_follower_poll;
+pub mod bsky_notification_poll;
 pub mod did_provision_poll;
 pub mod firehose;
 
@@ -29,6 +31,7 @@ pub async fn run(
     stream_hub: Arc<StreamHub>,
     job_queue: Arc<dyn JobQueue>,
     did_provisioner: Arc<DidProvisioner>,
+    presence: Arc<Presence>,
     shutdown: CancellationToken,
 ) {
     tracing::info!("[seiran-atp-repo] Firehose リスナーを起動します。");
@@ -109,6 +112,23 @@ pub async fn run(
             },
         )
     };
+    let notification_poll = {
+        let (pool, http, queue) = (pool.clone(), Arc::clone(&http), Arc::clone(&job_queue));
+        run_as_leader(
+            pool.clone(),
+            LeaderTask::BskyNotificationPoll,
+            shutdown.clone(),
+            move |stop| {
+                bsky_notification_poll::run(
+                    pool.clone(),
+                    Arc::clone(&http),
+                    Arc::clone(&queue),
+                    Arc::clone(&presence),
+                    stop,
+                )
+            },
+        )
+    };
     let did_provision = run_as_leader(pool, LeaderTask::DidProvision, shutdown, move |stop| {
         did_provision_poll::run(Arc::clone(&did_provisioner), stop)
     });
@@ -117,6 +137,7 @@ pub async fn run(
         block_watch,
         dm_poll,
         follower_poll,
+        notification_poll,
         did_provision
     );
     tracing::info!("[seiran-atp-repo] 停止しました。");

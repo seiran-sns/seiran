@@ -34,6 +34,8 @@ pub enum LeaderTask {
     BskyFollowerPoll = 4,
     /// 「DNS TXT 登録完了待ち」アカウントの DID 発行。
     DidProvision = 5,
+    /// AppView の通知一覧のポーリング。
+    BskyNotificationPoll = 6,
 }
 
 /// ロックを取れなかったときに取り直すまでの間隔。

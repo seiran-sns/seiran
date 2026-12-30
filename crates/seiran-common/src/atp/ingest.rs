@@ -4,7 +4,7 @@
 //! `app.bsky.feed.post` のレコードをここで解析（`parse_post_record`）・準備
 //! （`prepare_bsky_post`）・保存（`save_bsky_post`）する。`seiranPost`（本文・絵文字・添付・
 //! CW・アンケート・リンクカード）の解釈もここ 1 か所なので、取得経路によって投稿の中身が
-//! 変わらない。保存した後のリアルタイム配信・通知は Jetstream だけが行う。
+//! 変わらない。保存した後のリアルタイム配信・通知は、向こうから届いたもの（`crate::atp::inbound`）だけに行う。
 
 use std::sync::Arc;
 

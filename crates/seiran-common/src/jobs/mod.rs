@@ -18,6 +18,7 @@ pub mod bsky_dm_send;
 pub mod bsky_gates_fetch;
 pub mod bsky_image_variant;
 pub mod bsky_list_membership_resolve;
+pub mod bsky_notification_process;
 pub mod bsky_post_commit_deferred;
 pub mod bsky_post_edit_apply;
 pub mod bsky_video_poll;

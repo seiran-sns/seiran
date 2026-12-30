@@ -39,6 +39,7 @@ ID の採番は2系統:
 | `pinned_posts` | ピン留め投稿 |
 | `hashtags` / `post_hashtags` / `pinned_hashtags` | ハッシュタグ、ポストとの m:n、ホームへのピン留め |
 | `post_recipients` / `dm_read_states` / `bsky_convo_links` | DM の宛先、既読カーソル、Bsky convoId の対応 |
+| `bsky_notification_polls` / `bsky_notifications_seen` | AppView の通知一覧のポーリングの進み具合（ユーザーごとの最新の通知の時刻、ジョブに積み終えた通知の URI） |
 | `atp_records` / `atp_blocks` / `atp_repo_events` | ATP の非 post レコード、MST のブロックストア、`subscribeRepos` のイベントログ |
 | `atp_deferred_writes` | DID 転入の有効化まで積んでおく ATP への書き込み |
 | `atp_self_settings_backfill` | self レコードのプライバシー設定を `actors` へまだ反映していない既存ローカルアクター |

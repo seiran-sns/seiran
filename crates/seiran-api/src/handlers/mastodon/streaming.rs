@@ -376,6 +376,7 @@ async fn send_all(socket: &mut WebSocket, frames: Vec<Message>) -> bool {
 }
 
 async fn handle(mut socket: WebSocket, state: AppState, actor_id: i64, initial: Vec<Stream>) {
+    let _present = state.presence.hold(actor_id);
     let mut rx = state.stream_hub.subscribe();
     let shutdown = state.shutdown.clone();
     let mut conn = Connection {

@@ -1,9 +1,9 @@
 //! プロセスの外とつながる配信路（ジョブキュー・WebSocket へのリアルタイム配信・
-//! subscribeRepos のコミットイベント）と、一度しか使えない値の再利用の検出、プロセスの停止の
-//! 合図をまとめたもの。
+//! subscribeRepos のコミットイベント）と、一度しか使えない値の再利用の検出、アクセス中のユーザーの記録、
+//! プロセスの停止の合図をまとめたもの。
 //!
 //! 1プロセスで1回だけ作り、そのプロセスのすべてのロールで共有する。`REDIS_URL` があれば
-//! 3つの配信路と再利用の検出をすべて Redis でプロセス間につなぎ、無ければプロセス内で完結させる。
+//! 3つの配信路・再利用の検出・アクセス中のユーザーの記録をすべて Redis でプロセス間につなぎ、無ければプロセス内で完結させる。
 
 use std::sync::Arc;
 
@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::atp::AtpCommitEvent;
 use crate::event_bus::EventBus;
+use crate::presence::Presence;
 use crate::replay_guard::ReplayGuard;
 use crate::streaming::StreamHub;
 use crate::traits::JobQueue;
@@ -22,6 +23,8 @@ pub struct Messaging {
     pub atp_events: Arc<EventBus<AtpCommitEvent>>,
     /// 一度しか使えない値（DPoP 証明等）の再利用の検出。
     pub replay_guard: Arc<ReplayGuard>,
+    /// いまアクセス中のローカルユーザー。
+    pub presence: Arc<Presence>,
     /// 発火したら、新しい仕事を受け付けずに手持ちの処理を終えて止まる。
     pub shutdown: CancellationToken,
 }
@@ -50,11 +53,15 @@ impl Messaging {
         let replay_guard = ReplayGuard::connect(redis.as_ref())
             .await
             .map_err(|e| format!("Redis（再利用の検出）に接続できません: {}", e))?;
+        let presence = Presence::connect(redis.as_ref())
+            .await
+            .map_err(|e| format!("Redis（アクセス中のユーザー）に接続できません: {}", e))?;
         Ok(Self {
             job_queue,
             stream_hub: Arc::new(stream_hub),
             atp_events: Arc::new(atp_events),
             replay_guard: Arc::new(replay_guard),
+            presence: Arc::new(presence),
             shutdown,
         })
     }
@@ -66,6 +73,7 @@ impl Messaging {
             stream_hub: Arc::new(StreamHub::new()),
             atp_events: Arc::new(EventBus::local(16)),
             replay_guard: Arc::new(ReplayGuard::local()),
+            presence: Arc::new(Presence::local()),
             shutdown: CancellationToken::new(),
         }
     }

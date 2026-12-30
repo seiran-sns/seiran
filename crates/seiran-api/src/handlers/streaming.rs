@@ -128,6 +128,7 @@ pub(crate) fn restart_close_message() -> Message {
 }
 
 async fn handle_stream(mut socket: WebSocket, actor_id: i64, user_id: i64, state: AppState) {
+    let _present = state.presence.hold(actor_id);
     let mut rx = state.stream_hub.subscribe();
     let mut ping = tokio::time::interval(Duration::from_secs(30));
     // クライアント指定の subscription id（uuid文字列）-> 購読チャンネル。

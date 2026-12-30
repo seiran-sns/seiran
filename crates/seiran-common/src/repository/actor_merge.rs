@@ -103,6 +103,16 @@ pub const ACTOR_REFERENCES: &[ActorReference] = &[
         unique: &[key(&["post_id"])],
     },
     ActorReference {
+        table: "bsky_notification_polls",
+        column: "actor_id",
+        unique: &[key(&[])],
+    },
+    ActorReference {
+        table: "bsky_notifications_seen",
+        column: "actor_id",
+        unique: &[key(&["at_uri"])],
+    },
+    ActorReference {
         table: "dm_bsky_reactions",
         column: "actor_id",
         unique: &[key(&["post_id", "content"])],

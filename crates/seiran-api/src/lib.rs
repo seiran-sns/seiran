@@ -168,6 +168,8 @@ pub struct AppState {
     pub webauthn: Arc<Webauthn>,
     /// DPoP 証明・クライアント認証 JWT の `jti` の再利用の検出（ATP OAuth）。
     pub replay_guard: Arc<seiran_common::replay_guard::ReplayGuard>,
+    /// いまアクセス中のローカルユーザー（Bsky の通知を確かめる間隔を決める）。
+    pub presence: Arc<seiran_common::presence::Presence>,
 }
 
 /// `enqueue_remote_follow_list_sync` の重複投入防止クールダウン（#229）。
@@ -815,6 +817,7 @@ pub async fn init_state(
         stream_hub,
         atp_events,
         replay_guard,
+        presence,
         shutdown,
     } = messaging;
     let local_auth = Arc::new(LocalAuthProvider::new(secrets.jwt_secret_bytes()));
@@ -983,6 +986,7 @@ pub async fn init_state(
         totp,
         webauthn,
         replay_guard,
+        presence,
     }
 }
 
