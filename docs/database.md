@@ -210,7 +210,7 @@ DM は `visibility='direct'` の投稿として `posts` に格納し、Misskey �
 - `post_recipients`: 宛先（`post_id`/`actor_id` の UNIQUE）。Bsky 宛は1対1のみという制約はアプリ層で検証する。
 - `posts.thread_root_post_id`: 同じ起点を持つ `direct` 投稿の集合をメッセージセッションの単位にする。INSERT 時に再帰で遡らず、親が `direct` なら親の値をコピーし、そうでなければ自分の ID（伝播コピー）。メッセージ履歴はこの値で束ねて `id` 昇順に並べる（ツリーにしない）。
 - `dm_read_states`: `(actor_id, thread_root_post_id)` PK のスレッド別の最終既読ポストID。
-- `bsky_convo_links`: スレッド起点と Bsky convoId の対応（`getConvoForMembers` の呼び出しを減らす）。`last_synced_message_id` は受信ポーリングのカーソル。
+- `bsky_convo_links`: スレッド起点と Bsky convoId の対応（`getConvoForMembers` の呼び出しを減らす）。`last_synced_message_id` は受信ポーリングのカーソル。`links_restored` は過去のメッセージにリンクを補い終えたか（`docs/protocols.md` 9節）。
 - `posts.bsky_message_id`: Bsky 側のメッセージID。部分 UNIQUE で受信ポーリングの再実行による重複取り込みを防ぐ。送信したメッセージにも `sendMessage` の応答から書き戻す（`addReaction` に必要なため）。
 
 ### `dm_bsky_reactions` / `dm_hidden_messages`

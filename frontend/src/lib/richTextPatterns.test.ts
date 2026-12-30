@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HASHTAG_LINK_TEXT_RE, RICH_TEXT_SOURCE } from "./richTextPatterns";
+import { HASHTAG_LINK_TEXT_RE, RICH_TEXT_SOURCE, stripLinkMarkers } from "./richTextPatterns";
 
 function matchAll(text: string): string[] {
   const re = new RegExp(RICH_TEXT_SOURCE, "gu");
@@ -78,5 +78,17 @@ describe("HASHTAG_LINK_TEXT_RE", () => {
 
   it("純数字のみは#タグ形状として扱わない", () => {
     expect(HASHTAG_LINK_TEXT_RE.test("#2026")).toBe(false);
+  });
+});
+
+describe("stripLinkMarkers", () => {
+  it("リンクを表示テキストだけにする", () => {
+    expect(stripLinkMarkers("見て [example.com/a...](https://example.com/abc) と [@a](/@a@b.test)")).toBe(
+      "見て example.com/a... と @a",
+    );
+  });
+
+  it("リンクでない文字列は変えない", () => {
+    expect(stripLinkMarkers("[メモ] https://example.com/ (参考)")).toBe("[メモ] https://example.com/ (参考)");
   });
 });

@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use seiran_common::atp::sign_service_auth_jwt;
+use seiran_common::atp::{apply_bsky_facets, sign_service_auth_jwt};
 use seiran_common::repository::{DmRepository, PgDmRepository, dm};
 use seiran_common::streaming::StreamHub;
 use seiran_common::traits::JobQueue;
@@ -133,7 +133,16 @@ async fn sync_convo(
     let Some(peer_did) = direct_convo_peer_did(convo, account.did) else {
         return Ok(());
     };
-    let (mut current_thread_root, last_synced) = load_convo_link(pool, convo_id).await?;
+    let link = dm::convo_link(pool, convo_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if link.as_ref().is_some_and(|l| !l.links_restored) {
+        restore_message_links(pool, http, account, convo_id).await?;
+    }
+    let (mut current_thread_root, last_synced) = match link {
+        Some(l) => (Some(l.thread_root_post_id), l.last_synced_message_id),
+        None => (None, None),
+    };
     let (mut new_messages, all_fetched_messages) =
         fetch_convo_messages(http, account, convo_id, last_synced).await?;
 
@@ -203,9 +212,10 @@ async fn sync_convo(
             }
             continue;
         }
+        let body = message_body(m);
         let received = ReceivedMessage {
             msg_id: &msg_id,
-            text: m.get("text").and_then(|v| v.as_str()).unwrap_or_default(),
+            text: &body,
             sent_at: m
                 .get("sentAt")
                 .and_then(|v| v.as_str())
@@ -254,18 +264,54 @@ fn direct_convo_peer_did(convo: &serde_json::Value, local_did: &str) -> Option<S
         .map(str::to_string)
 }
 
-/// 会話の同期状態（スレッド起点の post_id, 最後に同期したメッセージID）を読む。
-async fn load_convo_link(
+fn message_text(message: &serde_json::Value) -> &str {
+    message
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+}
+
+/// 保存する本文。公開投稿と同じく、リンクの facet を `[表示テキスト](URL)` にする。Bluesky の
+/// クライアントは長い URL を「…」で縮めた文字列を `text` に入れ、元の URL は facet にしか
+/// 持たないので、`text` だけを保存するとリンク先が失われる。
+fn message_body(message: &serde_json::Value) -> String {
+    let facets = message
+        .get("facets")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    apply_bsky_facets(message_text(message), facets).0
+}
+
+/// facet を見ない版が取り込んだメッセージの本文に、リンクを補う。会話ごとに1回だけ行う
+/// （`bsky_convo_links.links_restored`）。
+async fn restore_message_links(
     pool: &PgPool,
+    http: &reqwest::Client,
+    account: &LocalChatAccount<'_>,
     convo_id: &str,
-) -> Result<(Option<i64>, Option<String>), String> {
-    let existing = dm::convo_link(pool, convo_id)
+) -> Result<(), String> {
+    let (_, messages) = fetch_convo_messages(http, account, convo_id, None).await?;
+    let mut restored = 0;
+    for m in &messages {
+        let (Some(id), text) = (m.get("id").and_then(|v| v.as_str()), message_text(m)) else {
+            continue;
+        };
+        let body = message_body(m);
+        if body != text {
+            restored += dm::replace_bsky_dm_body(pool, id, text, &body)
+                .await
+                .map_err(|e| format!("本文の更新失敗: {}", e))?;
+        }
+    }
+    dm::mark_links_restored(pool, convo_id)
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(match existing {
-        Some((root, last)) => (Some(root), last),
-        None => (None, None),
-    })
+        .map_err(|e| format!("リンクの復元の記録失敗: {}", e))?;
+    tracing::info!(
+        "[BskyDmPoll] convo_id={} の過去のメッセージ{}件にリンクを補いました",
+        convo_id,
+        restored
+    );
+    Ok(())
 }
 
 /// 会話のメッセージを取得し、（前回同期以降の新着, 取得した全メッセージ）を返す（新しい順）。
@@ -358,6 +404,7 @@ async fn fetch_convo_messages(
 /// 相手から受信した DM メッセージ1件。
 struct ReceivedMessage<'a> {
     msg_id: &'a str,
+    /// リンクを内部リンクマーカーにした本文（`message_body`）。
     text: &'a str,
     sent_at: chrono::DateTime<chrono::Utc>,
 }
@@ -562,4 +609,33 @@ async fn persist_cursor(
     dm::advance_convo_cursor(pool, thread_root, convo_id, msg_id)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortened_url_keeps_its_destination() {
+        let message = serde_json::json!({
+            "text": "これ見て example.com/very/long/pa... です",
+            "facets": [{
+                "index": { "byteStart": 13, "byteEnd": 40 },
+                "features": [{
+                    "$type": "app.bsky.richtext.facet#link",
+                    "uri": "https://example.com/very/long/path/to/page",
+                }],
+            }],
+        });
+        assert_eq!(
+            message_body(&message),
+            "これ見て [example.com/very/long/pa...](https://example.com/very/long/path/to/page) です"
+        );
+    }
+
+    #[test]
+    fn message_without_facets_is_unchanged() {
+        let message = serde_json::json!({ "text": "こんにちは" });
+        assert_eq!(message_body(&message), "こんにちは");
+    }
 }
