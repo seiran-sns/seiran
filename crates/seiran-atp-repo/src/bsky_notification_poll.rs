@@ -45,9 +45,9 @@ const OVERLAP: chrono::Duration = chrono::Duration::minutes(10);
 const ACCOUNTS_REFRESH: Duration = Duration::from_secs(60);
 /// 積み終えた URI をユーザーごとにメモリへ覚えておく件数。毎回読む最新の1ページが収まればよい。
 const RECENT_URIS: usize = PAGE_LIMIT * 2;
-/// 同時に取得するユーザー数の上限。AppView は robots.txt で、同時のリクエストを数本までに
-/// するよう求めている。
-const MAX_CONCURRENT: usize = 4;
+/// 同時に取得するユーザー数の上限。AppView は制限の値を公開していないので、`429` のログ
+/// （`[BskyNotificationPoll] 429`）を見て調整する。
+const MAX_CONCURRENT: usize = 16;
 /// 1回の取得で遡るページ数の安全上限（AppView の応答の不具合で終わらなくなるのを防ぐ）。
 const MAX_PAGES: usize = 1000;
 /// `429` に `Retry-After` が無いときに待つ時間。
@@ -373,16 +373,19 @@ impl Poller {
                 .await
                 .map_err(|e| e.to_string())?;
             if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                let wait = resp
+                let retry_after = resp
                     .headers()
                     .get(reqwest::header::RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse().ok())
+                    .and_then(|v| v.parse().ok());
+                let wait = retry_after
                     .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs)
                     .min(MAX_RETRY_AFTER);
                 tracing::warn!(
-                    "[BskyNotificationPoll] actor_id={}: AppView のレート制限。全員の取得を{}秒休みます",
+                    "[BskyNotificationPoll] 429 actor_id={} 同時取得数={} Retry-After={:?}: 全員の取得を{}秒休みます",
                     account.actor_id,
+                    MAX_CONCURRENT - self.permits.available_permits(),
+                    retry_after,
                     wait.as_secs()
                 );
                 self.pause(wait);
