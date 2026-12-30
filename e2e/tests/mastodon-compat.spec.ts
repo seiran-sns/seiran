@@ -63,7 +63,7 @@ test("Mastodon互換API: 承認画面で許可するとOOBの認可コードが�
   await page.goto(`/oauth/authorize?${query}`);
   await expect(page).toHaveURL(/\/oauth-connect\?/);
   await expect(page.getByText("E2E Mastodon Client", { exact: false })).toBeVisible();
-  await page.getByRole("button").click();
+  await page.getByRole("button", { name: "連携を承認する" }).click();
 
   const codeInput = page.locator("input[readonly]");
   await expect(codeInput).toHaveValue(/^[0-9a-f]{64}$/);
