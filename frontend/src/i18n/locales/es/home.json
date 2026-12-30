@@ -151,6 +151,9 @@
     "emptyDefault": "Sin publicaciones.",
     "gapLabel": "Puede que falten publicaciones aquí"
   },
+  "sharePage": {
+    "posted": "Publicado"
+  },
   "postComposer": {
     "deliverFediHint": "Enviar al Fediverso",
     "deliverBskyHint": "Enviar a Bluesky",

@@ -38,6 +38,7 @@ const GuidesSettingsPage = lazy(() => import("./pages/GuidesSettingsPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProfileEditPage = lazy(() => import("./pages/ProfileEditPage"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const SharePage = lazy(() => import("./pages/SharePage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const SuspendedAccountPage = lazy(() => import("./pages/SuspendedAccountPage"));
 const AppTokensSettingsPage = lazy(() => import("./pages/AppTokensSettingsPage"));
@@ -126,6 +127,15 @@ function AppRoutes() {
           element={
             <RequireAuth>
               <SearchPage />
+            </RequireAuth>
+          }
+        />
+        {/* 外部のサイト・アプリの共有リンク。Misskey と同じパスで受ける。 */}
+        <Route
+          path="/share"
+          element={
+            <RequireAuth>
+              <SharePage />
             </RequireAuth>
           }
         />

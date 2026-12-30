@@ -1144,3 +1144,55 @@ test("MiAuthの承認画面: 承認するアカウントを表示し、別のア
   await page.getByRole("button", { name: "連携を承認する" }).click();
   await expect(page.getByText("認可されました。アプリに戻ってください。")).toBeVisible();
 });
+
+test("共有フォーム: リンクの内容を入れて開き、書きかけの下書きを変えずに投稿できる", async ({
+  page,
+  request,
+}) => {
+  const alice = await registerUserViaApi(request, "e2emkshare");
+  const query = new URLSearchParams({
+    title: "振り返り",
+    text: "まとめ #wrapped",
+    url: "https://example.com/wrapped",
+    visibility: "followers",
+    localOnly: "1",
+  });
+  // 未ログインで開いても、ログイン後に同じ内容で開く。
+  await page.goto(`/share?${query}`);
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  const back = new URL(page.url()).searchParams.get("redirect")!;
+
+  const me = await request.get("/api/auth/me", {
+    headers: { Authorization: `Bearer ${alice.token}` },
+  });
+  const draftKey = `seiran:draft:compose:${(await me.json()).id}`;
+  const draft = JSON.stringify({ text: "書きかけ", attachments: [], linkCardUrls: [] });
+  await page.evaluate(
+    ([token, key, value]) => {
+      window.localStorage.setItem("seiran_token", token);
+      window.localStorage.setItem(key, value);
+    },
+    [alice.token, draftKey, draft],
+  );
+  await page.goto(back);
+
+  const editor = page.locator('[contenteditable="true"]');
+  await expect(editor).toContainText("[ 振り返り ]", { timeout: 15_000 });
+  await expect(editor).toContainText("まとめ #wrapped");
+  await expect(editor).toContainText("https://example.com/wrapped");
+  await expect(editor).not.toContainText("書きかけ");
+
+  const created = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/notes/create",
+  );
+  await editor.press("Control+Enter");
+  const sent = (await created).request().postDataJSON();
+  expect(sent).toMatchObject({
+    text: "[ 振り返り ]\nまとめ #wrapped\nhttps://example.com/wrapped",
+    visibility: "followers_only",
+    deliver_to_fedi: false,
+    deliver_to_bsky: false,
+  });
+  await expect(page.getByText("投稿しました")).toBeVisible();
+  expect(await page.evaluate((k) => window.localStorage.getItem(k), draftKey)).toBe(draft);
+});
