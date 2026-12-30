@@ -51,6 +51,10 @@ const MAX_CONCURRENT: usize = 16;
 const MAX_PAGES: usize = 1000;
 /// `429` に `Retry-After` が無いときに待つ時間。
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// `Retry-After` に従う上限（異常に長い値で止まり続けないようにする）。
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
+/// 同じページでこの回数続けて `429` を返されたら、その回は諦める。
+const MAX_RATE_LIMITED: u32 = 5;
 /// これより新しい通知は、過去の通知の遡りより先に処理する。
 const FRESH: chrono::Duration = chrono::Duration::hours(1);
 
@@ -194,18 +198,27 @@ impl Poller {
         self.progress.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn is_paused(&self) -> bool {
-        self.paused_until
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_some_and(|until| until > Instant::now())
+    /// AppView のレート制限で休んでいる間、再開してよい時刻まで待つ。待つ間に別の取得が
+    /// 休みを延ばすことがあるので、明けるまで確かめ直す。
+    async fn wait_while_paused(&self) {
+        loop {
+            let until = *self.paused_until.lock().unwrap_or_else(|e| e.into_inner());
+            match until {
+                Some(until) if until > Instant::now() => tokio::time::sleep_until(until).await,
+                _ => return,
+            }
+        }
+    }
+
+    /// 全ユーザーの取得を `wait` だけ休む（制限は接続元の単位で掛かりうるため）。
+    fn pause(&self, wait: Duration) {
+        let until = Instant::now() + wait;
+        let mut paused = self.paused_until.lock().unwrap_or_else(|e| e.into_inner());
+        *paused = (*paused).max(Some(until));
     }
 
     async fn poll(&self, account: &PollAccount) -> Result<(), String> {
         let _permit = self.permits.acquire().await.map_err(|e| e.to_string())?;
-        if self.is_paused() {
-            return Ok(());
-        }
         let progress = self
             .lock_progress()
             .get(&account.actor_id)
@@ -338,41 +351,52 @@ impl Poller {
         Ok(all)
     }
 
+    /// 1ページ取得する。レート制限に当たったら、休んでから同じページを取り直す（そのユーザーの
+    /// 回を捨てると、長い遡りが最初のページからやり直しになるため）。
     async fn fetch_page(
         &self,
         account: &PollAccount,
         cursor: Option<&str>,
     ) -> Result<Page, String> {
-        let jwt =
-            sign_service_auth_jwt(&account.signing_key_pem, &account.did, APPVIEW_AUD, METHOD)
+        for _ in 0..MAX_RATE_LIMITED {
+            self.wait_while_paused().await;
+            // JWT の期限は60秒なので、待った後に作る。
+            let jwt =
+                sign_service_auth_jwt(&account.signing_key_pem, &account.did, APPVIEW_AUD, METHOD)
+                    .map_err(|e| e.to_string())?;
+            let resp = self
+                .http
+                .get(page_url(&appview_base_url(), cursor))
+                .bearer_auth(jwt)
+                .send()
+                .await
                 .map_err(|e| e.to_string())?;
-        let resp = self
-            .http
-            .get(page_url(&appview_base_url(), cursor))
-            .bearer_auth(jwt)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let wait = resp
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse().ok())
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_RETRY_AFTER);
-            *self.paused_until.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(Instant::now() + wait);
-            return Err(format!(
-                "AppView のレート制限。{}秒休みます",
-                wait.as_secs()
-            ));
+            if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                let wait = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse().ok())
+                    .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs)
+                    .min(MAX_RETRY_AFTER);
+                tracing::warn!(
+                    "[BskyNotificationPoll] actor_id={}: AppView のレート制限。全員の取得を{}秒休みます",
+                    account.actor_id,
+                    wait.as_secs()
+                );
+                self.pause(wait);
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(format!("listNotifications 失敗 status={}", resp.status()));
+            }
+            let raw: RawPage = resp.json().await.map_err(|e| e.to_string())?;
+            return Ok(Page::from(raw));
         }
-        if !resp.status().is_success() {
-            return Err(format!("listNotifications 失敗 status={}", resp.status()));
-        }
-        let raw: RawPage = resp.json().await.map_err(|e| e.to_string())?;
-        Ok(Page::from(raw))
+        Err(format!(
+            "レート制限が{}回続いたため、次の番に回します",
+            MAX_RATE_LIMITED
+        ))
     }
 }
 
@@ -457,6 +481,26 @@ impl From<RawPage> for Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn paused_poller_waits_until_the_longest_pause_ends() {
+        let poller = Poller {
+            pool: PgPool::connect_lazy("postgres://unused").unwrap(),
+            http: Arc::new(reqwest::Client::new()),
+            job_queue: Arc::new(seiran_common::queue::InMemoryJobQueue::new()),
+            in_flight: Mutex::new(HashSet::new()),
+            progress: Mutex::new(HashMap::new()),
+            permits: Semaphore::new(1),
+            paused_until: Mutex::new(None),
+        };
+        let start = Instant::now();
+        poller.wait_while_paused().await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        poller.pause(Duration::from_secs(60));
+        poller.pause(Duration::from_secs(5));
+        poller.wait_while_paused().await;
+        assert!(start.elapsed() >= Duration::from_secs(60));
+    }
 
     #[test]
     fn present_users_are_due_every_5_slots_and_others_every_300() {
