@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, getErrorMessage } from "../api/client";
+import ApprovingAccount from "../components/common/ApprovingAccount";
 import styles from "./Auth.module.css";
 
 type Phase = "loading" | "confirm" | "authorizing" | "done" | "error";
@@ -103,6 +104,7 @@ export default function MisskeyConnectPage() {
                 appName: appName || t("miauth:connect.unknownApp"),
               })}
             </p>
+            <ApprovingAccount disabled={phase === "loading" || phase === "authorizing"} />
             {error && <p className={styles.error}>{error}</p>}
             <button
               type="button"

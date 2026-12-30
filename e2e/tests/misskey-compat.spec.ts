@@ -1120,3 +1120,27 @@ test("Misskey互換API: notifications/createの通知が一覧と通知画面に
   expect(limited.status()).toBe(429);
   expect((await limited.json()).error.code).toBe("NOTIFICATION_RATE_LIMITED");
 });
+
+test("MiAuthの承認画面: 承認するアカウントを表示し、別のアカウントでログインし直しても同じ承認画面へ戻る", async ({
+  page,
+  request,
+}) => {
+  const alice = await registerUserViaApi(request, "e2emkconna");
+  const bob = await registerUserViaApi(request, "e2emkconnb");
+  // seedAuth は再読み込みのたびにトークンを書き戻すので、ログインし直す流れでは使わない。
+  await page.goto("/login");
+  await page.evaluate((t) => window.localStorage.setItem("seiran_token", t), alice.token);
+
+  const path = `/connect/${crypto.randomUUID()}?name=TestApp`;
+  await page.goto(path);
+  await expect(page.getByText(`@${alice.username}`, { exact: true })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "別のアカウントでログインする" }).click();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await page.evaluate((t) => window.localStorage.setItem("seiran_token", t), bob.token);
+  await page.goto(new URL(page.url()).searchParams.get("redirect")!);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByText(`@${bob.username}`, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "連携を承認する" }).click();
+  await expect(page.getByText("認可されました。アプリに戻ってください。")).toBeVisible();
+});

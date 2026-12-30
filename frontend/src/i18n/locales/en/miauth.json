@@ -4,6 +4,7 @@
     "title": "Authorize app connection",
     "doneDescription": "Authorized. Please return to the app.",
     "description": "{{appName}} is requesting access to your seiran account.",
+    "account": "You are approving as",
     "authorizing": "Processing...",
     "submit": "Authorize"
   },
